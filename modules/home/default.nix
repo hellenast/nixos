@@ -57,11 +57,15 @@
     bibata-cursors     # cursor theme (home.pointerCursor above)
     bitwarden-desktop  # password manager
 
-    # Wine prefix manager, for Windows apps without a Linux build (Rave, so
-    # far). Each app gets its own isolated prefix. The 32-bit graphics and
-    # audio support Wine needs is already on for Steam (system/hardware.nix,
-    # desktop/audio.nix).
-    bottles
+    # Wine prefix manager, for Windows apps and games without a Linux build
+    # (Rave, Niflheim, ...). Each app gets its own isolated prefix. The
+    # 32-bit graphics and audio support Wine needs is already on for Steam
+    # (system/hardware.nix, desktop/audio.nix).
+    #
+    # removeWarningPopup: upstream only supports its Flatpak, so the nixpkgs
+    # build otherwise shows an "Unsupported Environment" dialog on every
+    # launch. It's only a warning; this build works fine.
+    (bottles.override { removeWarningPopup = true; })
   ];
 
   # --- Keyboard: ' + c gives ç ---

@@ -36,6 +36,7 @@ Two options tried and dropped first, in case either is fixed upstream:
 ## Roblox (`roblox.nix`)
 
 - Sober installs from Flathub and updates daily and on every boot. Sign into Roblox inside Sober on first launch.
+- Sober gets the PipeWire socket and `SDL_AUDIO_DRIVER=pipewire,alsa`, so its audio talks to PipeWire directly. Without them, the voice-chat mic chopped and cut out for other players while the same mic was clean in Discord. Override changes only apply to a freshly started Sober, so quit it completely and reopen it after a deploy. To check which path it uses, look for Sober in `wpctl status` or `pw-top` while voice chat is unmuted: a node named `sober` (or similar) is the PipeWire path, `ALSA plug-in [sober]` is the old ALSA/PulseAudio path.
 
 ## CrossMacro and Roblox anti-AFK (`crossmacro.nix`)
 

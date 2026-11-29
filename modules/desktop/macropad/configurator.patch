@@ -1,0 +1,350 @@
+diff -ru a/linux/configurador-gui.py b/linux/configurador-gui.py
+--- a/linux/configurador-gui.py
++++ b/linux/configurador-gui.py
+@@ -26,6 +26,8 @@
+ import tkinter as tk
+ from tkinter import ttk
+ 
++import k884x
++
+ LOCAL_PROFILE = os.path.expanduser("~/.config/macropad-configurador/perfil-514c-8850.json")
+ 
+ OUT_LEN = 65
+@@ -141,6 +143,11 @@
+     "insert": 0x49, "home": 0x4A, "pageup": 0x4B, "delete": 0x4C,
+     "end": 0x4D, "pagedown": 0x4E, "right": 0x4F, "left": 0x50,
+     "down": 0x51, "up": 0x52,
++    # Keys of Japanese/Korean keyboards (HID "International 1-5", "LANG 1"):
++    # real key codes that do nothing on a western layout, so they're free
++    # to bind.
++    "intl1": 0x87, "intl2": 0x88, "intl3": 0x89, "intl4": 0x8A,
++    "intl5": 0x8B, "lang1": 0x90,
+ }
+ MODS = {"ctrl": 0xF1, "shift": 0xF2, "alt": 0xF3, "win": 0xF4,        "rctrl": 0xF5, "rshift": 0xF6, "ralt": 0xF7, "rwin": 0xF8}
+ MEDIA = {"volumeup": 0xE9, "volumedown": 0xEA, "mute": 0xE2,
+@@ -167,62 +174,35 @@
+ 
+ 
+ def decode_record_macro(raw):
+-    """Convierte un registro 0xFA de tecla a texto de macro (o None si está vacío).
++    """A read-back record (0xFA) as macro text, or None when it's empty.
+ 
+-    Layout verificado contra el pad real (lectura 0xFA):
+-      raw[2]=slot, raw[3]=capa, raw[4]=tipo (1=teclas, 2=media, 3=mouse)
+-      teclas : raw[6]=cantidad, códigos en 9+3*i
+-      media  : raw[9]=código
+-      mouse  : md = raw[5:], md[4]=mod, md[7]=botón, md[16]=rueda
++    This pad's firmware stores bindings in the 884x layout (k884x.py), not
++    in the 3-byte groups upstream decodes here.
+     """
+-    if len(raw) < 10 or raw[1] != 0xFA:
+-        return None
+-    kind = raw[4]
++    kind, data = k884x.decode(raw)
+ 
+-    if kind == 2:
+-        return REV_MEDIA.get(raw[9])
++    if kind == "media":
++        return REV_MEDIA.get(data)
+ 
+-    if kind == 3:
+-        md = raw[5:]
+-        if len(md) < 17:
+-            return None
+-        mods = [REV_MODS[md[4]]] if md[4] in REV_MODS else []
+-        wheel = md[16]
+-        if wheel:
+-            act = "wheelup" if wheel < 128 else "wheeldown"
++    if kind == "mouse":
++        mods = [name for name, bit in k884x.MOUSE_MODIFIERS.items() if data["modifier"] == bit]
++        if data["wheel"]:
++            act = "wheelup" if data["wheel"] > 0 else "wheeldown"
+         else:
+-            act = {1: "click", 2: "rclick", 4: "mclick"}.get(md[7])
++            act = {1: "click", 2: "rclick", 4: "mclick"}.get(data["buttons"])
+         if not act:
+             return None
+         return "-".join(mods + [act])
+ 
+-    if kind != 1:
++    if kind != "keys":
+         return None
+-    count = raw[6]
+-    if count > 18:
+-        count = 18
+-    codes = []
+-    for i in range(count):
+-        idx = 9 + 3 * i
+-        if idx >= len(raw):
+-            break
+-        codes.append(raw[idx])
+     segs = []
+-    mods = []
+-    for c in codes:
+-        if c == 0:
+-            continue
+-        if 0xF1 <= c <= 0xF8:
+-            mods.append(REV_MODS[c])
+-            continue
+-        key = REV_KEY.get(c, f"<{c}>")
+-        segs.append("-".join(mods + [key]) if mods else key)
+-        mods = []
+-    if mods:
+-        segs.append("-".join(mods))
+-    if not segs:
+-        return None
+-    return ",".join(segs)
++    for modifiers, code in data:
++        names = [name for bit, name in enumerate(k884x.MODIFIER_NAMES) if modifiers >> bit & 1]
++        if code:
++            names.append(REV_KEY.get(code, f"<{code}>"))
++        segs.append("-".join(names))
++    return ",".join(segs) or None
+ 
+ 
+ def parse_binding(s):
+@@ -265,29 +245,32 @@
+ 
+ 
+ def build_record(slot, layer1, parsed):
++    """The record that sets a control, in the 884x layout (k884x.py)."""
+     kind, data = parsed
+     if kind == "empty":
+-        return [0x03, 0xFD, slot, layer1, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00]
++        return k884x.keys_record(slot, layer1, [])
+     if kind == "media":
+-        return [0x03, 0xFD, slot, layer1, 0x02, 0x00, 0x01, 0x00, 0x00, data]
++        return k884x.media_record(slot, layer1, data)
+     if kind == "mouse":
+         action, mods = data
+-        md = [0] * 17
+-        md[0] = 1
+-        md[1] = 4
+-        if mods:
+-            md[4] = MOUSE_MODS[mods[0]]
++        modifier = k884x.MOUSE_MODIFIERS[mods[0]] if mods else 0
+         what, val = MOUSE_ACTIONS[action]
+         if what == "click":
+-            md[7] = val
+-        else:
+-            md[16] = val & 0xFF            # +1 / 0xFF (-1)
+-        return [0x03, 0xFD, slot, layer1, 0x03] + md
+-    count = len(data)
+-    rec = [0x03, 0xFD, slot, layer1, 0x01, 0x00, count]
++            return k884x.click_record(slot, layer1, val, modifier)
++        return k884x.wheel_record(slot, layer1, val, modifier)
++    # parse_binding gives the modifiers as markers (0xF1-0xF8) in front of
++    # the key they belong to; this layout wants them as bits next to it.
++    accords = []
++    modifiers = 0
+     for c in data:
+-        rec += [0x00, 0x00, c]
+-    return rec
++        if 0xF1 <= c <= 0xF8:
++            modifiers |= 1 << (c - 0xF1)
++            continue
++        accords.append((modifiers, c))
++        modifiers = 0
++    if modifiers:
++        accords.append((modifiers, 0))
++    return k884x.keys_record(slot, layer1, accords)
+ 
+ 
+ class Pad:
+@@ -301,9 +284,12 @@
+         path, caps = find_target()
+         if not path:
+             return "No se encontró el pad 514c:8850"
+-        h = _open(path)
+-        if not h:
+-            return "No se pudo abrir el device (%s)" % os.strerror(errno.EACCES)
++        try:
++            h = _open(path)
++        except OSError as e:
++            # Opening can fail (no permission, pad just unplugged); the
++            # caller expects a message, not an exception.
++            return "No se pudo abrir el device (%s)" % e.strerror
+         self.h, self.path = h, path
+         return None
+ 
+@@ -320,8 +306,9 @@
+         path, caps = find_target()
+         if not path:
+             return "No se encontró el pad 514c:8850"
+-        self.h = _open(path)
+-        if not self.h:
++        try:
++            self.h = _open(path)
++        except OSError:
+             return "No se pudo reabrir el device"
+         self.path = path
+         return None
+@@ -342,33 +329,18 @@
+         rec = build_record(slot, layer1, parsed)
+         if self.send(rec):
+             raise RuntimeError("write falló")
+-        if self.send([0x03, 0xFD, 0xFE, 0xFF]):
+-            raise RuntimeError("terminador falló")
++        for msg in k884x.FINISH:
++            if self.send(msg):
++                raise RuntimeError("terminador falló")
+ 
+     def led_write(self, layer0, mode, rgb):
+-        if self.send([0x03, 0xFB, 0xFB, 0xFB]):
+-            raise RuntimeError("preamble write failed")
+-        pkt = [0x03, 0xFE, 0xB0, layer0 & 0xFF, mode & 0xFF]
+-        for _ in range(17):
+-            pkt += [rgb[0] & 0xFF, rgb[1] & 0xFF, rgb[2] & 0xFF]
+-        if self.send(pkt):
+-            raise RuntimeError("LED record write failed")
+-        if self.send([0x03, 0xFD, 0xFE, 0xFF]):
+-            raise RuntimeError("LED commit failed")
++        # Upstream's lighting records belong to the other firmware, like
++        # its key records did. Nothing is sent until this pad's own format
++        # is known.
++        raise RuntimeError("la iluminación todavía no está soportada en este firmware")
+ 
+     def led_colors(self, layer0, mode, colors):
+-        """spokino LED record with per-LED colors. colors = 17 (r,g,b) tuplas."""
+-        if len(colors) != 17:
+-            raise ValueError("necesito exactamente 17 colores")
+-        if self.send([0x03, 0xFB, 0xFB, 0xFB]):
+-            raise RuntimeError("preamble write failed")
+-        pkt = [0x03, 0xFE, 0xB0, layer0 & 0xFF, mode & 0xFF]
+-        for (r, g, b) in colors:
+-            pkt += [r & 0xFF, g & 0xFF, b & 0xFF]
+-        if self.send(pkt):
+-            raise RuntimeError("LED record write failed")
+-        if self.send([0x03, 0xFD, 0xFE, 0xFF]):
+-            raise RuntimeError("LED commit failed")
++        raise RuntimeError("la iluminación todavía no está soportada en este firmware")
+ 
+     def identity(self):
+         if self.send([0x03, 0xFB, 0xFB, 0xFB]):
+diff -ru a/linux/server.py b/linux/server.py
+--- a/linux/server.py
++++ b/linux/server.py
+@@ -177,7 +177,7 @@
+                 slot = int(slot_s)
+             except ValueError:
+                 continue
+-            if slot >= mcore.KNOB_BASE:
++            if slot >= mcore.KNOB_BASE and slot not in profile[layer]:
+                 profile[layer][slot] = text
+     PROFILE = profile
+     return profile
+@@ -219,6 +219,16 @@
+         self.end_headers()
+         self.wfile.write(body)
+ 
++    def _own_page(self):
++        """True when the request comes from the app's own page. Any web page
++        open in a browser can send requests to a port on this machine, and
++        without this check one could rewrite the pad's keys."""
++        hosts = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
++        if self.headers.get("Host", "") not in hosts:
++            return False
++        origin = self.headers.get("Origin")
++        return origin is None or origin in [f"http://{h}" for h in hosts]
++
+     def _read_json(self):
+         try:
+             length = int(self.headers.get("Content-Length", 0))
+@@ -227,6 +237,8 @@
+             return {}
+ 
+     def do_GET(self):
++        if not self._own_page():
++            return self._json({"error": "forbidden"}, 403)
+         if self.path.startswith("/api/backups"):
+             return self._json({"backups": backup_list()})
+         if self.path.startswith("/api/state"):
+@@ -243,6 +255,8 @@
+         return super().do_GET()
+ 
+     def do_POST(self):
++        if not self._own_page() or self.headers.get("Origin") is None:
++            return self._json({"error": "forbidden"}, 403)
+         data = self._read_json()
+         try:
+             with STATE_LOCK:
+diff -ru a/linux/webapp_gtk.py b/linux/webapp_gtk.py
+--- a/linux/webapp_gtk.py
++++ b/linux/webapp_gtk.py
+@@ -12,7 +12,7 @@
+ import gi
+ gi.require_version("Gtk", "3.0")
+ gi.require_version("WebKit2", "4.1")
+-from gi.repository import Gtk, WebKit2, GLib  # noqa: E402
++from gi.repository import Gtk, WebKit2  # noqa: E402
+ 
+ PORT = int(os.environ.get("MACROPAD_PORT", "8799"))
+ URL = f"http://127.0.0.1:{PORT}/"
+@@ -50,19 +50,6 @@
+ 
+         self.connect("destroy", Gtk.main_quit)
+         self.connect("key-press-event", self._on_key)
+-        # hooks de desarrollo: `touch /tmp/macropad-snapshot` => PNG de la vista
+-        GLib.timeout_add(600, self._watch_snapshot)
+-        GLib.timeout_add(300, self._watch_eval)
+-
+-    def _watch_snapshot(self):
+-        flag = "/tmp/macropad-snapshot"
+-        if os.path.exists(flag):
+-            try:
+-                os.remove(flag)
+-            except OSError:
+-                pass
+-            self._snapshot()
+-        return True
+ 
+     def _on_key(self, _widget, event):
+         # F5 / Ctrl+R recargan; F11 pantalla completa
+@@ -78,47 +65,8 @@
+             else:
+                 self.fullscreen()
+             return True
+-        if event.keyval == Gdk.KEY_F12:
+-            self._snapshot()
+-            return True
+         return False
+ 
+-    def _watch_eval(self):
+-        """Ejecuta el JS de /tmp/macropad-eval y deja el resultado en .out."""
+-        if os.path.exists("/tmp/macropad-eval"):
+-            try:
+-                with open("/tmp/macropad-eval") as f:
+-                    js = f.read()
+-                os.remove("/tmp/macropad-eval")
+-            except OSError:
+-                js = ""
+-            if js.strip():
+-                self.web.run_javascript(js, None, self._on_eval, None)
+-        return True
+-
+-    def _on_eval(self, webview, result, _data):
+-        try:
+-            value = webview.run_javascript_finish(result)
+-            out = value.get_js_value().to_string() if value else ""
+-        except Exception as exc:
+-            out = "ERROR: %s" % exc
+-        with open("/tmp/macropad-eval.out", "w") as f:
+-            f.write(out)
+-
+-    def _snapshot(self, path="/tmp/opencode/app-shot.png"):
+-        self.web.get_snapshot(WebKit2.SnapshotRegion.VISIBLE,
+-                              WebKit2.SnapshotOptions.NONE,
+-                              None, self._on_snapshot, path)
+-
+-    def _on_snapshot(self, webview, result, path):
+-        try:
+-            surface = webview.get_snapshot_finish(result)
+-            surface.write_to_png(path)
+-            print("snapshot:", path, flush=True)
+-        except Exception as exc:  # pragma: no cover
+-            print("snapshot failed:", exc, flush=True)
+-
+-
+ def main():
+     if not server_up():
+         print("Backend no disponible: iniciá server.py primero", file=sys.stderr)

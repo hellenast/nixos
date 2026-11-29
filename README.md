@@ -17,7 +17,7 @@ secrets/             sops-encrypted secrets (safe to commit)
 modules/
   default.nix        the list of system modules
   system/            disk, boot, GPU, hardware, users, nix, memory, power, secrets
-  desktop/           Hyprland session, audio, caelestia (system side), Thunar, Flatpak
+  desktop/           Hyprland session, audio, caelestia (system side), Thunar, Flatpak, macro pad
   apps/              dev tooling, Claude Code, Amazfit watch
   gaming/            Steam (+ Millennium theme), Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR
   virtualisation/    Windows VM + its virtual mic, Waydroid
@@ -41,6 +41,7 @@ docs/
   - [Caelestia theming](docs/theming.md) — Spotify, Spotube, Vesktop, VSCodium, Zen, Helium, ZapZap, Beeper, Steam
   - [Gaming](docs/gaming.md) — Steam/GameMode, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR
   - [VMs and containers](docs/virtualisation.md) — Windows VM / Dubbing AI, Waydroid
+  - [Macro pad](docs/macropad.md) — soundboard, app and desktop profiles, flashing the pad
 
 ## Deploying
 

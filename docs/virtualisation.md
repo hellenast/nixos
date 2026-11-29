@@ -20,6 +20,8 @@ A Windows 10 VM for the Dubbing AI voice changer, which needs real Windows kerne
 
 `audio-routing.nix` already makes the remapped `DubbingAI_Mic` source the system default input, so apps that use "the default mic" (Sober, ZapZap, ...) pick it up without per-app selection.
 
+That one stream is all the VM's sound, and all of it becomes the microphone: the changed voice and Dubbing AI's soundboard alike. Nothing from the VM plays on the host's speakers, so a soundboard sound is heard by the others but not by you. The macro pad's sound keys make it audible while it plays, and are how the soundboard is used from the host at all ([macropad.md](macropad.md)).
+
 ### Changing the VM
 
 Edits to the VM definition in `windows-vm.nix` take effect on its next cold start, not on rebuild: NixVirt's default would apply them by force-stopping the running VM, so it's set not to (`restart = false`). A host reboot does it (Windows is shut down cleanly, then started with the new definition), or shutting the VM down and starting it again in virt-manager. Restarting from inside Windows isn't enough: that keeps the same QEMU process, and with it the old definition.

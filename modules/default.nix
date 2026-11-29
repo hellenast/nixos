@@ -32,6 +32,10 @@
     # Needed by apps/amazfit.nix, gaming/roblox.nix and home/apps/spotify.nix
     # (Flatpak installs; nix-flatpak's user-scope one still needs this).
     ./desktop/flatpak.nix
+    # Its binds go into home/hyprland.nix's Hyprland config. The soundboard
+    # profile plays through virtualisation/windows-vm.nix's VM, but the rest
+    # works without it.
+    ./desktop/macropad.nix
 
     # --- Apps ---
     ./apps/dev.nix

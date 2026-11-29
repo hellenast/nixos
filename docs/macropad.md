@@ -81,11 +81,19 @@ Edit `profiles` at the top of `modules/desktop/macropad.nix` and deploy. Each pr
 
 - **Perfiles** lists backups. "NixOS layout" is this config's layout; *Escribir* writes it to the pad, the same as `macropad flash`.
 - Changing a key's combination in the app breaks its bind, since Hyprland still waits for the old one. Change what a control *does* in the module instead.
-- **LEDs** doesn't work yet: the app's lighting commands are for another firmware (Notes, below), so they're switched off here and it reports an error.
+- **LEDs** doesn't apply to this pad: the tab sets a colour per key, which this firmware doesn't have, so it's switched off here and reports an error. Lighting is set as described below.
 
-`macropad` is the same thing from a terminal: `probe`, `backup NAME`, `flash [FILE]`, `restore FILE`, `watch`.
+`macropad` is the same thing from a terminal: `probe`, `backup NAME`, `flash [FILE]`, `led N COLOUR [EFFECT]`, `restore FILE`, `watch`.
 
 The pad's factory settings are saved in `~/.config/macropad-configurador/backups/factory-raw-2026-11-29.json`; `macropad restore` with that file puts them back (WASD-style keys on profile 1, F13–F24 on profile 2).
+
+## Lighting
+
+Each profile has its own lighting, and the firmware only offers a fixed palette: white, red, orange, yellow, green, cyan, blue, purple. There is no free RGB and nothing per key.
+
+- A profile's `light` in `modules/desktop/macropad.nix` is its colour, written by `macropad flash`. Profile 1 is orange, the nearest the palette has to the Tartarus's 255 85 0, and profile 2 is white. A profile without `light` keeps whatever it has.
+- `macropad led 1 orange` sets one profile directly. An effect can follow the colour: `on` (the default, every key lit), `off`, `press` (only the pressed key lights), `wave` and `wave-reverse` (a press sends a wave across the keys).
+- The pad can't report its lighting, so this is the one setting that isn't read back after writing, and the factory backup doesn't include it.
 
 ## Notes
 

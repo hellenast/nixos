@@ -14,8 +14,14 @@ ch57x-keyboard-tool calls 884x:
     kind 3, mouse:  [modifier, buttons, dx, dy, wheel], where `count` is 1
                     for a click and 4 for the wheel
 
+A profile's lighting is one more record, in slot B0 with kind 8, whose only
+content is a byte at offset 12: a colour out of a fixed palette in the high
+half, an effect in the low half. The LEDs are RGB, but the firmware takes no
+other colours, and nothing per key.
+
 Reading a profile back (`03 FA`) returns the same records with FA in place
-of FE. Written in the other firmware's layout, a record is stored as
+of FE. The lighting record isn't among them: what a profile's lighting is
+set to can't be read. Written in the other firmware's layout, a record is stored as
 garbage and the key goes dead, with no error from the pad. `looks_right`
 is the check that a pad really speaks this dialect.
 
@@ -49,6 +55,21 @@ MOUSE_MODIFIERS = {"ctrl": 1, "shift": 2, "alt": 4}
 # After each binding: makes the pad store it.
 FINISH = ([0x03, 0xAA, 0xAA], [0x03, 0xFD, 0xFE, 0xFF], [0x03, 0xAA, 0xAA])
 
+# Lighting. The palette is the firmware's; any other colour number shows as
+# white.
+LED_SLOT = 0xB0
+KIND_LED = 8
+COLOURS = {"white": 0, "red": 1, "orange": 2, "yellow": 3, "green": 4, "cyan": 5, "blue": 6, "purple": 7}
+EFFECTS = {
+    "off": 0,           # dark
+    "on": 1,            # every key lit
+    "wave": 2,          # dark; a press sends a wave across the keys
+    "wave-reverse": 3,  # the same, the other way
+    "press": 4,         # dark; only the pressed key lights
+}
+# After a lighting record. No AA AA around it, unlike a binding.
+LED_FINISH = ([0x03, 0xFD, 0xFE, 0xFF],)
+
 
 def _header(slot, layer, kind):
     return [0x03, WRITE, slot, layer, kind, 0, 0, 0, 0, 0]
@@ -78,6 +99,11 @@ def click_record(slot, layer, buttons, modifier=0):
 
 def wheel_record(slot, layer, delta, modifier=0):
     return _header(slot, layer, KIND_MOUSE) + [4, modifier, 0, 0, 0, delta & 0xFF]
+
+
+def led_record(layer, colour, effect):
+    """The lighting of one profile, by palette colour and effect name."""
+    return _header(LED_SLOT, layer, KIND_LED) + [1, 0, COLOURS[colour] << 4 | EFFECTS[effect]]
 
 
 def looks_right(raw):

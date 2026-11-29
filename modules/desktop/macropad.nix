@@ -22,6 +22,11 @@ let
   # Three profiles of twelve keys, in reading order as the pad sits on the
   # desk (three per row, top row first), and two knobs that each turn left,
   # turn right and press. `null` leaves a control doing nothing.
+  #
+  # A profile's `light` is the colour its keys are lit in: white, red,
+  # orange, yellow, green, cyan, blue or purple, which is all the pad's
+  # firmware knows. Without one, `macropad flash` leaves that profile's
+  # lighting as it is.
 
   # Run a command.
   exec = command: { lua = "hl.dsp.exec_cmd(${builtins.toJSON command})"; };
@@ -100,6 +105,9 @@ let
   profiles = [
     {
       name = "soundboard";
+      # The Tartarus's colour (255 85 0 in Polychromatic), as near as the
+      # pad's palette gets.
+      light = "orange";
       keys = sounds;
       knob1 = volumeKnob;
       # Microphone volume; press to cut off whatever sound is playing.
@@ -108,6 +116,7 @@ let
 
     {
       name = "apps";
+      light = "white";
       keys = [
         (app "class:^(vesktop)$" (launch "vesktop"))
         (app "class:(?i)^(beeper.*)$" (launch "beepertexts"))
@@ -244,6 +253,12 @@ let
       (binding: lib.nameValuePair (padCombination binding)
         "profile ${toString binding.profile} (${binding.profileName}), ${binding.control.label}")
       bindings);
+    lighting = lib.listToAttrs (lib.concatLists (lib.imap1 (number: profile:
+      lib.optional (profile ? light) (lib.nameValuePair (toString number) {
+        colour = profile.light;
+        effect = "on";
+      })
+    ) profiles));
   });
 
   bindLines = lib.concatMapStrings (binding: lib.optionalString (binding.action != null) (

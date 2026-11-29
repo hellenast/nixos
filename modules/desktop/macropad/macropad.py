@@ -3,6 +3,7 @@
   macropad probe          what the pad says it is, and what it's set to
   macropad backup NAME    save its settings as a backup the app can load
   macropad flash [FILE]   write a layout to the pad, then read it back
+  macropad led N COLOUR   set the lighting of profile N
   macropad restore FILE   write a backup's exact records back to the pad
   macropad watch          show what the pad sends as its keys are pressed
 
@@ -13,8 +14,12 @@ write the same bytes. A layout is a JSON file in the app's backup format:
   {"name": "...", "layers": {"1": {"<slot>": "ctrl-f13", ...}, "2": ..., "3": ...}}
 
 Slots 1-12 are the keys, 16-18 the first knob (left turn, press, right turn)
-and 19-21 the second. `flash` without a file uses the layout this NixOS
-config generates (desktop/macropad.nix).
+and 19-21 the second. A layout may also set profiles' lighting:
+
+  "lighting": {"1": {"colour": "orange", "effect": "on"}}
+
+`flash` without a file uses the layout this NixOS config generates
+(desktop/macropad.nix).
 """
 import argparse
 import importlib.util
@@ -113,6 +118,32 @@ def load_layout(path):
     return data, layers
 
 
+def lighting_of(data, path):
+    """{layer: (colour, effect)} from a layout's "lighting", checked."""
+    result = {}
+    for layer_text, light in (data.get("lighting") or {}).items():
+        layer = int(layer_text)
+        colour, effect = light.get("colour", "white"), light.get("effect", "on")
+        if layer not in LAYERS or colour not in k884x.COLOURS or effect not in k884x.EFFECTS:
+            die(f"{path}: profile {layer_text} can't be lit {colour!r} with effect {effect!r}")
+        result[layer] = (colour, effect)
+    return result
+
+
+def write_lighting(pad, lighting):
+    """Send the lighting records. The pad can't report its lighting, so
+    this is the one write that isn't read back."""
+    for layer, (colour, effect) in sorted(lighting.items()):
+        for message in ([k884x.led_record(layer, colour, effect)], k884x.LED_FINISH):
+            for part in message:
+                if pad.send(part):
+                    die("a write failed; run it again")
+        # The firmware shows a seam between two settings that arrive while
+        # an effect is still running.
+        time.sleep(0.3)
+        print(f"profile {layer} lighting: {colour}, {effect} (the pad can't confirm this one)")
+
+
 def save_backup(name, slug, records):
     """The app's backup format (`layers`), plus the raw records, which is
     what `restore` writes back: text can't express every setting."""
@@ -205,11 +236,14 @@ def prepare(pad, force):
 
 
 def cmd_flash(args):
-    _, layers = load_layout(args.layout)
+    data, layers = load_layout(args.layout)
     if not layers:
         die(f"{args.layout} has no layers")
+    # A single slot is a test of that slot; lighting stays out of it.
+    lighting = {} if args.slot else lighting_of(data, args.layout)
     if args.profile:
         layers = {layer: binds for layer, binds in layers.items() if layer == args.profile}
+        lighting = {layer: light for layer, light in lighting.items() if layer == args.profile}
     if args.slot:
         layers = {layer: {slot: text for slot, text in binds.items() if slot == args.slot}
                   for layer, binds in layers.items()}
@@ -230,6 +264,9 @@ def cmd_flash(args):
     if args.dry_run:
         for (layer, slot, text), record in zip(writes, records):
             print(f"profile {layer} {control_name(slot)} {text:18} {bytes(record).hex(' ')}")
+        for layer, (colour, effect) in sorted(lighting.items()):
+            print(f"profile {layer} lighting   {colour + ', ' + effect:18} "
+                  f"{bytes(k884x.led_record(layer, colour, effect)).hex(' ')}")
         return
 
     pad = open_pad()
@@ -239,6 +276,7 @@ def cmd_flash(args):
     print(f"wrote {len(writes)} bindings")
 
     current = as_text(read_records(pad, keys, knobs))
+    write_lighting(pad, lighting)
     pad.close()
     wrong = [(layer, slot, text, current.get(layer, {}).get(slot))
              for layer, slot, text in writes if current.get(layer, {}).get(slot) != text]
@@ -248,6 +286,13 @@ def cmd_flash(args):
         die(f"{len(wrong)} bindings didn't read back as written")
     print(f"read back all {len(writes)}: as written")
     remember_locally(layers)
+
+
+def cmd_led(args):
+    pad = open_pad()
+    prepare(pad, args.force)
+    write_lighting(pad, {args.profile: (args.colour, args.effect)})
+    pad.close()
 
 
 def cmd_restore(args):
@@ -360,6 +405,13 @@ def main():
     flash.add_argument("--dry-run", action="store_true", help="print the bytes without touching the pad")
     flash.add_argument("--force", action="store_true", help="write even if the pad isn't a 12-key, 2-knob one")
     flash.set_defaults(run=cmd_flash)
+
+    led = commands.add_parser("led", help="set the lighting of one profile")
+    led.add_argument("profile", type=int, choices=LAYERS)
+    led.add_argument("colour", choices=sorted(k884x.COLOURS), help="the firmware's palette; no other colours exist")
+    led.add_argument("effect", nargs="?", default="on", choices=sorted(k884x.EFFECTS, key=k884x.EFFECTS.get))
+    led.add_argument("--force", action="store_true", help="write even if the pad isn't a 12-key, 2-knob one")
+    led.set_defaults(run=cmd_led)
 
     restore = commands.add_parser("restore", help="write a backup's exact records back to the pad")
     restore.add_argument("backup", help="a file made by `macropad backup`")

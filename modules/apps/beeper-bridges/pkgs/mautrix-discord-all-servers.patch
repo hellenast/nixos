@@ -1,0 +1,53 @@
+Bridge every Discord server in full, without being asked.
+
+mautrix-discord leaves each server unbridged until `guilds bridge <id>` is
+sent to its bot, and has no setting to change that. With this, a server
+still at the "nothing" mode is bridged with all its channels as soon as the
+bridge sees it: at startup, and when the account joins one.
+
+`guilds unbridge <id>` leaves the server at "if-portal-exists" instead of
+"nothing", so one unbridged by hand stays that way (with no rooms left, the
+two behave the same). `guilds bridge <id> --entire` brings it back.
+
+--- a/user.go
++++ b/user.go
+@@ -1031,6 +1031,14 @@
+ func (user *User) handleGuild(meta *discordgo.Guild, timestamp time.Time, isInSpace bool) {
+ 	guild := user.bridge.GetGuildByID(meta.ID, true)
+ 	guild.UpdateInfo(user, meta)
++	// Bridge every guild in full unless it was unbridged by hand (which leaves
++	// it at if-portal-exists rather than nothing, see fnUnbridgeGuild).
++	if guild.BridgingMode == database.GuildBridgeNothing && guild.MXID == "" && !meta.Unavailable {
++		user.log.Info().Str("guild_id", guild.ID).Msg("Bridging guild automatically")
++		if err := user.bridgeGuildMeta(guild, meta, true); err != nil {
++			user.log.Error().Err(err).Str("guild_id", guild.ID).Msg("Failed to bridge guild automatically")
++		}
++	}
+ 	if len(meta.Channels) > 0 {
+ 		for _, ch := range meta.Channels {
+ 			if !user.channelIsBridgeable(ch) {
+@@ -1519,6 +1527,10 @@
+ 		return errors.New("guild not found")
+ 	}
+ 	meta, _ := user.Session.State.Guild(guildID)
++	return user.bridgeGuildMeta(guild, meta, everything)
++}
++
++func (user *User) bridgeGuildMeta(guild *Guild, meta *discordgo.Guild, everything bool) error {
+ 	err := guild.CreateMatrixRoom(user, meta)
+ 	if err != nil {
+ 		return err
+--- a/commands.go
++++ b/commands.go
+@@ -623,6 +623,11 @@
+ 	} else if err := ce.User.unbridgeGuild(ce.Args[0]); err != nil {
+ 		ce.Reply("Error unbridging guild: %v", err)
+ 	} else {
++		// Not "nothing", which handleGuild would bridge again.
++		if guild := ce.Bridge.GetGuildByID(ce.Args[0], false); guild != nil {
++			guild.BridgingMode = database.GuildBridgeIfPortalExists
++			guild.Update()
++		}
+ 		ce.Reply("Successfully unbridged guild")
+ 	}
+ }

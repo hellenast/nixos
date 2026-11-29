@@ -30,7 +30,12 @@ let
   signal = pkgs.mautrix-signal.override { withGoolm = true; };
   linkedin = pkgs.callPackage ./pkgs/mautrix-linkedin.nix { };
   olm = pkgs.olm.overrideAttrs (old: { meta = old.meta // { knownVulnerabilities = [ ]; }; });
-  discord = pkgs.mautrix-discord.override { inherit olm; };
+  # Patched to bridge every server, and every channel in it, on its own: as
+  # shipped, each server has to be asked for with a bot command, with no
+  # setting for it.
+  discord = (pkgs.mautrix-discord.override { inherit olm; }).overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./pkgs/mautrix-discord-all-servers.patch ];
+  });
 
   # One bridge per account type, except Discord: its bridge (still the older,
   # pre-bridgev2 kind) takes one login each, so the second Discord account

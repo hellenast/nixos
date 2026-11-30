@@ -44,6 +44,9 @@
     # Only one machine may run it at a time (docs/beeper-bridges.md): the laptops
     # leave it out, and the desktop will once the cloud server takes over.
     ./apps/beeper-bridges.nix
+    # Needs system/secrets.nix, for its Discord bot token. One machine is
+    # enough: the laptops leave it out.
+    ./apps/jockie-guard.nix
 
     # --- Gaming ---
     ./gaming/steam.nix

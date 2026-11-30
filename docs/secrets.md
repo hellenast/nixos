@@ -1,6 +1,6 @@
 # Secrets
 
-Secrets are managed with [sops-nix](https://github.com/Mic92/sops-nix) (`modules/system/secrets.nix`). Currently there's one: the ProtonVPN WireGuard config ([protonvpn.md](protonvpn.md)).
+Secrets are managed with [sops-nix](https://github.com/Mic92/sops-nix) (`modules/system/secrets.nix`). Currently there are two: the ProtonVPN WireGuard config ([protonvpn.md](protonvpn.md)) in `secrets/secrets.yaml`, and the Discord bot token of `modules/apps/jockie-guard.nix` in `secrets/jockie-guard.yaml`.
 
 ## How it works
 
@@ -31,3 +31,9 @@ SOPS_AGE_KEY_FILE=/path/to/key.txt sops secrets/secrets.yaml
 ```
 
 (or without the variable if the key is at sops' default lookup path). It opens the decrypted file in `$EDITOR` and re-encrypts on save. Deploy as usual afterwards — the deploy command copies `secrets/` too ([deploying.md](deploying.md)).
+
+`secrets/jockie-guard.yaml` is edited the same way, and re-encrypted with `sops updatekeys` after a key change like `secrets.yaml`. To replace the bot token without the private key at hand (after a "Reset Token" in Discord's developer portal), write a new file instead — encrypting only needs the public key in `.sops.yaml`:
+
+```
+printf 'discord-jockie-guard-token: "%s"\n' '<token>' > /tmp/t.yaml && nix shell nixpkgs#sops -c sops encrypt --filename-override secrets/jockie-guard.yaml /tmp/t.yaml > secrets/jockie-guard.yaml; rm /tmp/t.yaml
+```

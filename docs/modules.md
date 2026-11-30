@@ -22,7 +22,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`nix.nix`** — Flakes, unfree packages, daily garbage collection (keeps a week), nix-ld for prebuilt binaries.
 - **`memory.nix`** — Lower `vm.swappiness`, zram as compressed in-RAM swap ahead of the disk swapfile, and earlyoom to kill runaway processes before the desktop freezes.
 - **`power.nix`** — From the machine's `isLaptop`. Desktop: sleep, suspend and hibernate disabled outright; lid switch ignored. Laptop: suspend on lid close (unless docked), no hibernation, UPower, power-profiles-daemon, and thermald on Intel.
-- **`secrets.nix`** — sops-nix: decrypts `secrets/secrets.yaml` into root-only files under `/run/secrets/` at activation. Currently holds the ProtonVPN WireGuard config. See [secrets.md](secrets.md).
+- **`secrets.nix`** — sops-nix: decrypts `secrets/secrets.yaml` into root-only files under `/run/secrets/` at activation. Currently holds the ProtonVPN WireGuard config; `apps/jockie-guard.nix` adds its Discord bot token from `secrets/jockie-guard.yaml`. See [secrets.md](secrets.md).
 
 ## `desktop/`
 
@@ -40,6 +40,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`ai.nix`** — Claude Code, mainly for `claude rc` (remote control from phone/browser).
 - **`amazfit.nix`** — Amazfish (Flatpak) for an Amazfit GTR2e watch, a packaged `huami-token`, and `amazfit-get-key.sh` to fetch the watch's pairing key.
 - **`beeper-bridges.nix`** — Beeper's bridges (WhatsApp, 2× Discord, LinkedIn, Signal) self-hosted, so their accounts don't count against Beeper's account limit, with every Discord server and channel bridged without being asked for (a patch to the bridge), and voice message transcription with a local Whisper (GPU when there is one) that shows in the Beeper apps. One machine at a time: the laptops leave it out. See [beeper-bridges.md](beeper-bridges.md).
+- **`jockie-guard.nix`** — A small Discord bot ("Jockie Guard") that keeps the Jockie Music bot in the "Rei do céu" server on exactly its two roles, `ROBÔ` and `Jockie Music`: every 10 seconds it looks at the bot's roles and removes whatever someone added. Starts at boot; desktop only. Its token is a sops secret ([secrets.md](secrets.md)).
 
 ## `gaming/`
 

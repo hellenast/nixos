@@ -2,7 +2,7 @@
 
 `modules/network/protonvpn.nix` gives per-app split tunnelling: a dedicated network namespace with its own WireGuard tunnel. Only apps started through a "<Name> (VPN)" launcher (or `protonvpn-run <cmd>`) use the VPN; everything else keeps the normal route.
 
-- Which apps get a VPN launcher is the `apps` list near the top of `protonvpn.nix` (Vesktop is there already). Edit it and redeploy; each entry gets a "<Name> (VPN)" launcher next to its normal one.
+- Which apps get a VPN launcher is the `apps` list near the top of `protonvpn.nix` (Vesktop and qBittorrent are there already). Edit it and redeploy; each entry gets a "<Name> (VPN)" launcher next to its normal one.
 - The tunnel comes up by itself at every boot (`protonvpn-netns` and `protonvpn-wg` are both wanted by `multi-user.target`).
 - The WireGuard config (private key included) lives encrypted in `secrets/secrets.yaml` and is decrypted at activation into `/run/secrets/protonvpn.conf` (root-only, gone on reboot) by `modules/system/secrets.nix`. That needs the age private key installed first — see [secrets.md](secrets.md).
 
@@ -54,6 +54,8 @@ The last command should print the ProtonVPN server's IP, not my real one.
 ## 6. Launch VPN-only apps
 
 Use the "<Name> (VPN)" entries in the app launcher (e.g. "Vesktop (VPN)") instead of the plain ones — those run through `protonvpn-run`. Which apps get one is controlled by the `apps` list near the top of `modules/network/protonvpn.nix`.
+
+Magnet links and `.torrent` files open in "qBittorrent (VPN)" by themselves (`modules/home/apps/qbittorrent.nix` makes it their default handler). The plain "qBittorrent" launcher is still there and does not use the VPN. Only one qBittorrent runs at a time, so a link opened while the plain one is running is handed to that one: close it first.
 
 ## Changing server/country later
 

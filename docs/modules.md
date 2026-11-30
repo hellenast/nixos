@@ -79,6 +79,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`apps/zapzap.nix`** — ZapZap (WhatsApp): WhatsApp Web CSS and a patched Qt palette, both from the scheme.
 - **`apps/beeper.nix`** — Beeper (one inbox for WhatsApp, Telegram, Signal, Discord, ...), themed through its own custom CSS file, rendered from the scheme.
 - **`apps/media.nix`** — VLC (default for video/audio), Krita, Drawing, Webcamoid.
+- **`apps/qbittorrent.nix`** — qBittorrent, coloured from the scheme through its own copy of qtengine + the Darkly style. Magnet links and `.torrent` files open in the "qBittorrent (VPN)" launcher where `network/protonvpn.nix` is installed, in plain qBittorrent elsewhere.
 - **`apps/calculator.nix`** — GNOME Calculator, themed by caelestia's GTK theming as a libadwaita app, with the TLS module its currency rates need.
 
 The manual steps each of these needs are in [manual-setup.md](manual-setup.md) and the pages it links.

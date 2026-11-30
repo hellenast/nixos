@@ -19,6 +19,7 @@
     ./apps/zapzap.nix
     ./apps/beeper.nix
     ./apps/media.nix
+    ./apps/qbittorrent.nix
     ./apps/calculator.nix
   ];
 

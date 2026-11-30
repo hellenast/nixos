@@ -39,17 +39,24 @@ let
   # Each entry gets a "<Name> (VPN)" launcher next to the app's normal one,
   # running the same command inside the namespace. This doesn't install the
   # app: `command` must already be on $PATH (e.g. vesktop, from
-  # home/apps/vesktop.nix).
+  # home/apps/vesktop.nix). `mimeTypes` is for apps that open links or
+  # files: the launcher then takes them as arguments and can be set as the
+  # handler for those types (home/apps/qbittorrent.nix does).
   apps = [
     { name = "Vesktop"; command = "vesktop"; icon = "vesktop"; }
-    # { name = "qBittorrent"; command = "qbittorrent"; icon = "qbittorrent"; }
+    {
+      name = "qBittorrent"; command = "qbittorrent"; icon = "qbittorrent";
+      mimeTypes = [ "x-scheme-handler/magnet" "application/x-bittorrent" ];
+    }
   ];
 
   # Session variables a GUI app needs to work inside the namespace: display
-  # connection, D-Bus/PulseAudio session, cursor theme and size.
+  # connection, D-Bus/PulseAudio session, cursor theme and size, and for Qt
+  # apps the platform (Wayland) and theme plugin.
   passthroughEnvVars = [
     "WAYLAND_DISPLAY" "DISPLAY" "XDG_RUNTIME_DIR" "DBUS_SESSION_BUS_ADDRESS"
     "PULSE_SERVER" "XCURSOR_THEME" "XCURSOR_SIZE" "GTK_THEME"
+    "QT_QPA_PLATFORM" "QT_QPA_PLATFORMTHEME"
   ];
 
   protonvpnRun = pkgs.writeShellScriptBin "protonvpn-run" ''
@@ -74,9 +81,11 @@ let
   vpnDesktopItems = map (app: pkgs.makeDesktopItem {
     name = "protonvpn-${app.command}";
     desktopName = "${app.name} (VPN)";
-    exec = "${protonvpnRun}/bin/protonvpn-run ${app.command}";
+    exec = "${protonvpnRun}/bin/protonvpn-run ${app.command}"
+      + lib.optionalString (app ? mimeTypes) " %U";
     icon = app.icon or app.command;
     categories = [ "Network" ];
+    mimeTypes = app.mimeTypes or [ ];
   }) apps;
 in
 {

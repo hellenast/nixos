@@ -66,6 +66,13 @@ How the integrations plug in (`modules/home/caelestia.nix`):
 - Beeper's **Open CSS file in editor** edits the rendered file, which the next scheme change overwrites; changes belong in the template in `beeper.nix`. **Reset CSS** deletes the link, so Beeper runs unthemed until the next rebuild puts it back.
 - The onboarding and login screens' illustrations are images and keep their own colours.
 
+## qBittorrent (`home/apps/qbittorrent.nix`)
+
+- Nothing to do by hand. It's themed by caelestia's Qt theming: the CLI writes the colours and a config to `~/.config/qtengine/` on every scheme change, and the dots set `QT_QPA_PLATFORMTHEME=qtengine`.
+- That only does something for an app that can load the qtengine plugin and the Darkly style the config names. Neither is installed desktop-wide, so the module puts both on qBittorrent's own plugin path, and other Qt apps are left as they were.
+- Not live: restart qBittorrent to see a new scheme.
+- The toolbar shows icons only. qtengine's own default makes toolbar labels overlap, so the module's copy is patched; right-click the toolbar to pick another style.
+
 ## Steam (`gaming/steam.nix`)
 
 - Millennium (Steam client modding) plus the Material theme with its Matugen colour option, fed by the `steam-material.css` template. Colours and light/dark follow scheme changes live — the theme re-reads its colour file every 1.5s.

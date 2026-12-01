@@ -209,8 +209,17 @@ let
         "1342872474374901770"  # DESENVOLVEDORES
         "1495544698964807720"  # Membro
       ];
-      # DONO is left as it is, with or without.
-      ignore = [ "1503156514574176388" ];
+      # Left as they are, with or without: DONO, and the level roles, which
+      # a bot hands out as she chats and would hand out again.
+      ignore = [
+        "1503156514574176388"  # DONO
+        "1517184150723887226"  # ♱ Novato perdido ♰️
+        "1517184151587917977"  # ✧ Astronauta ✧
+        "1517184150270902543"  # ✭ Servo Galáctico ✭
+        "1517184149612396655"  # ✘ Divindade Suprema ✘
+        "1517184148471550132"  # ༒ Guardião Celestial ༒
+        "1517184147456786613"  # ❦ Deus Cósmico ❦
+      ];
     }
   ];
 

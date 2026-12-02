@@ -37,6 +37,10 @@ Two options tried and dropped first, in case either is fixed upstream:
 
 - Sober installs from Flathub and updates daily and on every boot. Sign into Roblox inside Sober on first launch.
 - Sober gets the PipeWire socket and `SDL_AUDIO_DRIVER=pipewire,alsa`, so its audio talks to PipeWire directly. Without them, the voice-chat mic chopped and cut out for other players while the same mic was clean in Discord. Override changes only apply to a freshly started Sober, so quit it completely and reopen it after a deploy. To check which path it uses, look for Sober in `wpctl status` or `pw-top` while voice chat is unmuted: a node named `sober` (or similar) is the PipeWire path, `ALSA plug-in [sober]` is the old ALSA/PulseAudio path.
+- **The frame rate cap is 165 FPS** instead of Roblox's 60, as long as "Maximum Frame Rate" in Roblox's settings is on Default. Picking a rate there (60, 120, 144 or 240) still works and is kept; going back to Default gives 165 again. Shift+F5 in a game shows the FPS counter.
+  - The number is `fpsCap` at the top of `modules/gaming/roblox.nix`.
+  - Roblox only reads the cap when it starts, so a change to `fpsCap`, or going back to Default in the menu, shows after closing Roblox and opening it again. On a fresh install that means the second launch: the first one creates Roblox's settings file.
+  - It works by rewriting `FramerateCap` in `~/.var/app/org.vinegarhq.Sober/data/sober/appData/GlobalBasicSettings_13.xml` whenever Roblox saves it with the default (`-1`): the `roblox-fps-cap` user path unit and service. `journalctl --user -u roblox-fps-cap` shows its runs. If the cap is back at 60 after a Roblox update, check that file still has a `FramerateCap` line.
 
 ## CrossMacro and Roblox anti-AFK (`crossmacro.nix`)
 

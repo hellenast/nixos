@@ -1,4 +1,4 @@
-{ config, pkgs, username, ... }:
+{ config, pkgs, lib, username, ... }:
 
 # Input Remapper: a GUI for changing what each key or button of one
 # specific input device does. Here that's mainly the Razer Tartarus Pro
@@ -15,6 +15,10 @@
 # the normal keyboard layout.
 let
   package = config.services.input-remapper.package;
+
+  # The keypad's name in Input Remapper (`input-remapper-control
+  # --list-devices`), which is also its presets folder.
+  keypad = "Razer Razer Tartarus Pro";
 
   # --- Presets ---
   # The presets kept in this repo. The folder mirrors the app's own presets
@@ -36,7 +40,93 @@ let
   # The preset each device loads at login and when plugged in. Only added
   # for devices that don't have one yet, so a choice made in the app wins.
   autoload = {
-    "Razer Razer Tartarus Pro" = "Layout";
+    ${keypad} = "Default";
+  };
+
+  # --- Presets per Roblox game ---
+  # The preset the keypad switches to while Roblox is in a given game, for
+  # games that need a key the keypad doesn't have. The number is the game's
+  # universe id (docs/gaming.md says how to find it); the name is a preset
+  # of the keypad, kept in the presets folder above like any other.
+  robloxPresets = {
+    # FLATS: emotes are on G. Key 15 sends G there instead of F.
+    "10604516070" = "Flats";
+  };
+
+  # Sober is one window for every Roblox game, so only its log says which
+  # game is open: a "[FLog::GameJoinLoadTime]" line with the universe id on
+  # every join (teleports between a game's own places included), and a
+  # "returnToLuaApp" line when it goes back to Roblox's home screen. This
+  # follows the log and switches the keypad's preset to match. If a Roblox
+  # update changes those lines, this stops switching and the keypad just
+  # keeps its usual preset.
+  robloxPresetWatcher = pkgs.writeShellApplication {
+    name = "input-remapper-roblox-presets";
+    runtimeInputs = [ package pkgs.coreutils pkgs.gnugrep pkgs.procps ];
+    text = ''
+      device=${lib.escapeShellArg keypad}
+      # Sober starts a new log every launch and points latest.log at it.
+      log="$HOME/.var/app/org.vinegarhq.Sober/data/sober/sober_logs/latest.log"
+      presets="''${XDG_CONFIG_HOME:-$HOME/.config}/input-remapper-2/presets/$device"
+
+      preset_for() {
+        case "$1" in
+      ${lib.concatStrings (lib.mapAttrsToList
+        (id: preset: "${id}) echo ${lib.escapeShellArg preset} ;;\n") robloxPresets)}
+          *) echo "" ;;
+        esac
+      }
+
+      # The preset for the game Roblox is in, and the one this last switched
+      # to. Empty is the keypad's usual one, its autoload preset.
+      wanted=""
+      applied=""
+
+      apply() {
+        [ "$wanted" != "$applied" ] || return 0
+        if [ -z "$wanted" ]; then
+          echo "Back to the usual preset"
+          input-remapper-control --command autoload --device "$device" || true
+        elif [ -f "$presets/$wanted.json" ]; then
+          echo "Switching to preset $wanted"
+          input-remapper-control --command start --device "$device" --preset "$wanted" || true
+        else
+          echo "Preset $wanted doesn't exist in $presets" >&2
+        fi
+        applied=$wanted
+      }
+
+      # Stopping the service puts the usual preset back.
+      trap 'exit 0' TERM INT
+      trap 'wanted=""; apply' EXIT
+
+      # Started with Roblox already in a game, the log's earlier lines say
+      # which, so it's read from the top. Nothing is switched until the lines
+      # stop coming for 2 seconds, which skips over that history and over the
+      # quick joins of a teleport.
+      while true; do
+        if IFS= read -r -t 2 line; then
+          case "$line" in
+            *"[FLog::SingleSurfaceApp] returnToLuaApp:"*)
+              wanted=""
+              ;;
+            *"[FLog::GameJoinLoadTime]"*universeid:*)
+              id=''${line##*universeid:}
+              wanted=$(preset_for "''${id%%[!0-9]*}")
+              ;;
+          esac
+        else
+          # Above 128 is read's timeout; anything else is the log reader dying.
+          [ $? -gt 128 ] || exit 1
+          # Closing Roblox while in a game leaves no line in the log.
+          if [ -n "$wanted" ] && ! pgrep -x sober >/dev/null; then
+            wanted=""
+          fi
+          apply
+        fi
+      done < <(tail -F -n +1 "$log" 2>/dev/null \
+        | grep -a --line-buffered -F -e "[FLog::GameJoinLoadTime]" -e "[FLog::SingleSurfaceApp] returnToLuaApp:")
+    '';
   };
 
   # A first config.json. Without one, the app takes its presets for
@@ -70,6 +160,19 @@ in
         ExecStart = "${package}/bin/input-remapper-control --command autoload";
         Restart = "on-failure";
         RestartSec = 3;
+      };
+      Install.WantedBy = [ "default.target" ];
+    };
+
+    # --- Presets per Roblox game ---
+    # Switches the keypad's preset by the Roblox game being played (see
+    # robloxPresets). Always running: it waits for Sober's log to show up.
+    systemd.user.services.input-remapper-roblox-presets = {
+      Unit.Description = "Switch the keypad's Input Remapper preset by Roblox game";
+      Service = {
+        ExecStart = "${robloxPresetWatcher}/bin/input-remapper-roblox-presets";
+        Restart = "on-failure";
+        RestartSec = 5;
       };
       Install.WantedBy = [ "default.target" ];
     };

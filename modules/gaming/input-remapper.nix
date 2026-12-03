@@ -19,6 +19,8 @@ let
   # The keypad's name in Input Remapper (`input-remapper-control
   # --list-devices`), which is also its presets folder.
   keypad = "Razer Razer Tartarus Pro";
+  # Its USB vendor and product id (`lsusb`).
+  keypadUsb = { vendor = "1532"; product = "0244"; };
 
   # --- Presets ---
   # The presets kept in this repo. The folder mirrors the app's own presets
@@ -137,6 +139,27 @@ let
     '';
   };
 
+  # --- The keypad's own keys, hidden from the desktop ---
+  # A udev rule (added to the Hotplug ones below) that makes libinput, and
+  # so Hyprland, ignore the keypad's two real keyboard devices. Only what
+  # Input Remapper sends out for them is seen. The daemon and OpenRazer read
+  # the devices directly, so neither is affected, and the scroll wheel is a
+  # third, mouse device the rule doesn't match.
+  #
+  # Without it, a preset swap could leave a key held down for good. The
+  # daemon swaps presets by stopping one injector and starting another, and
+  # in between the keypad is ungrabbed for up to a few hundred ms. A key
+  # pressed then reached Hyprland with its factory meaning (W, or Alt for
+  # the round button), and its release went only to the new injector.
+  # Hyprland merges held keys and modifiers across keyboards, so that one
+  # never-released W made it drop W from every keyboard, and a never-released
+  # Alt turned every Super shortcut into Super+Alt, until the keypad was
+  # replugged. The swaps for Roblox games (below) made that easy to hit.
+  #
+  # The price: with no preset running (the daemon down, say), the keypad's
+  # keys do nothing instead of sending their factory keys.
+  keypadRawIgnored = ''ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", DEVPATH!="/devices/virtual/*", ENV{ID_VENDOR_ID}=="${keypadUsb.vendor}", ENV{ID_MODEL_ID}=="${keypadUsb.product}", ENV{ID_INPUT_KEYBOARD}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"'';
+
   # A first config.json. Without one, the app takes its presets for
   # version 0.0.0 ones and runs every old-format migration over them, which
   # rewrites these. Stating the installed version skips that.
@@ -224,6 +247,7 @@ in
   # covers input-remapper's own output devices, which upstream skips too.
   services.udev.extraRules = ''
     ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", DEVPATH!="/devices/virtual/*", ENV{ID_PATH}!="platform-sound", RUN+="${package}/bin/input-remapper-control --command autoload --device $env{DEVNAME}"
+    ${keypadRawIgnored}
   '';
 
   # The rest of upstream's udev rules, which is safe to take as-is: it tags

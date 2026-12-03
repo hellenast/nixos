@@ -44,13 +44,21 @@ let
   };
 
   # --- Presets per Roblox game ---
-  # The preset the keypad switches to while Roblox is in a given game, for
-  # games that need a key the keypad doesn't have. The number is the game's
-  # universe id (docs/gaming.md says how to find it); the name is a preset
-  # of the keypad, kept in the presets folder above like any other.
+  # The preset the keypad switches to while Roblox is in a game, so the
+  # emote wheel has a key: the keypad's letters stop at F, and emotes are
+  # past that. Names are presets of the keypad, kept in the presets folder
+  # above like any other.
+  #
+  # Every game gets this one: Roblox's own emote wheel is on ".", which
+  # key 07 sends instead of Q.
+  robloxPreset = "Roblox";
+  # Games with their own emote key get their own preset, by the game's
+  # universe id (docs/gaming.md says how to find it).
   robloxPresets = {
-    # FLATS: emotes are on G. Key 15 sends G there instead of F.
+    # FLATS: emotes are on G, which key 07 sends there. It runs under two
+    # universe ids; Roblox only gives the first one's name.
     "10604516070" = "Flats";
+    "10778706655" = "Flats";
   };
 
   # Sober is one window for every Roblox game, so only its log says which
@@ -73,7 +81,7 @@ let
         case "$1" in
       ${lib.concatStrings (lib.mapAttrsToList
         (id: preset: "${id}) echo ${lib.escapeShellArg preset} ;;\n") robloxPresets)}
-          *) echo "" ;;
+          *) echo ${lib.escapeShellArg robloxPreset} ;;
         esac
       }
 
@@ -165,8 +173,9 @@ in
     };
 
     # --- Presets per Roblox game ---
-    # Switches the keypad's preset by the Roblox game being played (see
-    # robloxPresets). Always running: it waits for Sober's log to show up.
+    # Switches the keypad's preset while Roblox is in a game, and by which
+    # game (see robloxPreset and robloxPresets). Always running: it waits
+    # for Sober's log to show up.
     systemd.user.services.input-remapper-roblox-presets = {
       Unit.Description = "Switch the keypad's Input Remapper preset by Roblox game";
       Service = {

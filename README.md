@@ -32,7 +32,7 @@ docs/
 - [Getting started](docs/getting-started.md) — adapting this repo to your own machines
 - [Machines](docs/machines.md) — the desktop and the laptops, and what each machine's variables do
 - [Self-hosted Beeper bridges](docs/beeper-bridges.md) — Beeper's bridges and voice message transcription on the desktop, later an Oracle Cloud VM
-- [Deploying and updating](docs/deploying.md) — the deploy command, keeping things up to date
+- [Deploying and updating](docs/deploying.md) — the `deploy` command, keeping things up to date
 - [Installing from scratch](docs/installing.md) — full-disk-encrypted reinstall with disko
 - [Modules](docs/modules.md) — what every module does
 - [Manual setup](docs/manual-setup.md) — everything `nixos-rebuild` can't do for you
@@ -46,7 +46,7 @@ docs/
 ## Deploying
 
 ```
-sudo rm -rf /etc/nixos/modules /etc/nixos/hosts && sudo cp -r ~/nixos/*.nix ~/nixos/flake.lock ~/nixos/modules ~/nixos/hosts ~/nixos/secrets /etc/nixos/ && cd /etc/nixos && sudo nixos-rebuild switch --flake .#
+deploy
 ```
 
-See [docs/deploying.md](docs/deploying.md) for what this does and doesn't copy.
+It copies the repo from `~/nixos` to `/etc/nixos`, rebuilds from there and lists what changed. See [docs/deploying.md](docs/deploying.md) for what it does and doesn't copy, and for the same steps by hand on a machine that doesn't have the command yet.

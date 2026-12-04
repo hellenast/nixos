@@ -2,7 +2,16 @@
 
 ## Deploying
 
-The repo lives in `~/nixos`; the system is built from a copy in `/etc/nixos`:
+The repo lives in `~/nixos`; the system is built from a copy in `/etc/nixos`. The `deploy` command (`modules/system/nix.nix`) makes that copy, rebuilds, and then lists the packages that were added, removed or changed version:
+
+```
+deploy              # rebuild and switch to it now
+deploy boot         # rebuild, and use it from the next boot
+deploy test         # switch now, but boot the old one next time
+deploy dry-build    # only show what would be built
+```
+
+Run it as your own user; it asks for `sudo` itself. By hand, which is also how the first deploy goes on a machine that doesn't have the command yet, it's:
 
 ```
 sudo rm -rf /etc/nixos/modules /etc/nixos/hosts && sudo cp -r ~/nixos/*.nix ~/nixos/flake.lock ~/nixos/modules ~/nixos/hosts ~/nixos/secrets /etc/nixos/ && cd /etc/nixos && sudo nixos-rebuild switch --flake .#
@@ -31,7 +40,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 - System-wide apps (Sober, Amazfish): daily, plus a catch-up on every boot (`modules/desktop/flatpak.nix`). Sober refuses to launch on a stale build, hence the frequency.
 - Spotify (user-scope): weekly (`modules/home/apps/spotify.nix`). An update undoes spicetify's patch until the next `spicetify apply`, which runs on every scheme change — if Spotify looks unthemed right after an update, change the wallpaper once or run `spicetify apply`.
 
-**Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on its own — a bad bump is worth reviewing, and deploying needs `sudo` anyway. `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; deploy afterwards once it looks fine.
+**Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on its own — a bad bump is worth reviewing, and deploying needs `sudo` anyway. `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
 
 **Manually pinned sources** move only when their rev/hash is edited by hand, after reading the new version — `nix flake update` leaves them alone, because the rev is in the `.nix` file itself rather than only in `flake.lock`: Millennium (`flake.nix` input URL), the Steam Material theme (`modules/gaming/steam.nix`), CaelestiaZen (`modules/home/apps/zen.nix`).
 

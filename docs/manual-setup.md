@@ -40,6 +40,10 @@ Topic pages:
 
 - direnv loads a project's own tools when the shell enters its folder. A project needs an `.envrc` (one line, `use nix` next to a `shell.nix`, or `use flake`), and `direnv allow` run once in that folder, and again whenever the `.envrc` changes.
 
+## System monitor (`home/apps/system-monitor.nix`)
+
+- Mission Center's first start shows "Enabling Additional Values": CPU power draw, per-process network usage and fan speeds need extra permissions that its **Run Additional Setup** button sets up. Everything else works without them; **Close** skips it.
+
 ## Bottles (`home/default.nix`)
 
 - Each Windows app (Rave, etc.) needs its own bottle, created in the Bottles GUI, with the app's `.exe` run inside it to install.

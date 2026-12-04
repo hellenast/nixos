@@ -21,6 +21,7 @@
     ./apps/media.nix
     ./apps/qbittorrent.nix
     ./apps/calculator.nix
+    ./apps/system-monitor.nix
   ];
 
   home.username = username;

@@ -83,5 +83,6 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`apps/media.nix`** — VLC (default for video/audio), Krita, Drawing, Webcamoid.
 - **`apps/qbittorrent.nix`** — qBittorrent, coloured from the scheme through its own copy of qtengine + the Darkly style. Magnet links and `.torrent` files open in the "qBittorrent (VPN)" launcher where `network/protonvpn.nix` is installed, in plain qBittorrent elsewhere.
 - **`apps/calculator.nix`** — GNOME Calculator, themed by caelestia's GTK theming as a libadwaita app, with the TLS module its currency rates need.
+- **`apps/system-monitor.nix`** — Mission Center, a graphical system monitor: CPU, memory, disk, network and GPU graphs, and the running apps and processes. Themed by caelestia's GTK theming.
 
 The manual steps each of these needs are in [manual-setup.md](manual-setup.md) and the pages it links.

@@ -40,9 +40,9 @@ Topic pages:
 
 - direnv loads a project's own tools when the shell enters its folder. A project needs an `.envrc` (one line, `use nix` next to a `shell.nix`, or `use flake`), and `direnv allow` run once in that folder, and again whenever the `.envrc` changes.
 
-## System monitor (`home/apps/system-monitor.nix`)
+## System monitor (`desktop/system-monitor.nix`)
 
-- Mission Center's first start shows "Enabling Additional Values": CPU power draw, per-process network usage and fan speeds need extra permissions that its **Run Additional Setup** button sets up. Everything else works without them; **Close** skips it.
+- Mission Center's first start shows "Enabling Additional Values", offering to set up CPU power draw, per-process network usage and fan speeds. **Close** it: the module already sets up the first two, fan speeds show for every sensor the kernel loaded on its own, and the **Run Additional Setup** button can't work on NixOS (it fails with "Error executing /tmp/missioncenter-magpie-setup: No such file or directory").
 
 ## Bottles (`home/default.nix`)
 

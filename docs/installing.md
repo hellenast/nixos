@@ -13,6 +13,8 @@ My machine was originally installed without disk encryption; `modules/system/dis
    - `/var/lib/sops-nix/key.txt` — the age private key. Without it, `secrets/secrets.yaml` can't be read after the reinstall and you'll have to generate a new key and re-encrypt ([secrets.md](secrets.md)).
 
    Copy them somewhere separate, or plan to reinstall Windows / regenerate the key / redo Waydroid apps from scratch.
+
+   The nightly backup ([backups.md](backups.md)) already holds the home folder's own files, the age key and the Beeper bridges' data, but by design not games, downloads, the Windows VM's disk or Waydroid: check what it leaves out before relying on it for a reinstall, and that the backup's password is somewhere outside this machine.
 2. **Make the install stick** (below): the installer ISO, plus this repo and a copy of the age key.
 3. Boot the machine from it, in UEFI mode.
 

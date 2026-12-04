@@ -33,6 +33,7 @@ docs/
 - [Machines](docs/machines.md) — the desktop and the laptops, and what each machine's variables do
 - [Self-hosted Beeper bridges](docs/beeper-bridges.md) — Beeper's bridges and voice message transcription on the desktop, later an Oracle Cloud VM
 - [Deploying and updating](docs/deploying.md) — the `deploy` command, keeping things up to date
+- [Backups](docs/backups.md) — nightly, encrypted, to Proton Drive; restoring
 - [Installing from scratch](docs/installing.md) — full-disk-encrypted reinstall with disko
 - [Modules](docs/modules.md) — what every module does
 - [Manual setup](docs/manual-setup.md) — everything `nixos-rebuild` can't do for you

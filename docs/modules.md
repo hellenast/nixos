@@ -23,6 +23,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`memory.nix`** — Lower `vm.swappiness`, zram as compressed in-RAM swap ahead of the disk swapfile, and earlyoom to kill runaway processes before the desktop freezes.
 - **`power.nix`** — From the machine's `isLaptop`. Desktop: sleep, suspend and hibernate disabled outright; lid switch ignored. Laptop: suspend on lid close (unless docked), no hibernation, UPower, power-profiles-daemon, and thermald on Intel.
 - **`secrets.nix`** — sops-nix: decrypts `secrets/secrets.yaml` into root-only files under `/run/secrets/` at activation. Currently holds the ProtonVPN WireGuard config; `apps/jockie-guard.nix` adds its Discord bot token from `secrets/jockie-guard.yaml`. Also installs `sops` and `age`, for editing the secrets. See [secrets.md](secrets.md).
+- **`backup.nix`** — Nightly backups to Proton Drive: restic snapshots (encrypted, a week of dailies, a month of weeklies, half a year of monthlies) of the home folder without games, downloads and caches, plus the age key and the Beeper bridges' data, uploaded with Proton's own client. Adds the `backup` command (run one now, list snapshots, `backup restore <path>` to get a file or folder back) and `proton-drive`, Proton's client. Needs a one-time sign-in. See [backups.md](backups.md).
 
 ## `desktop/`
 

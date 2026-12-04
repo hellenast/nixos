@@ -10,6 +10,7 @@ Topic pages:
 - [VMs and containers](virtualisation.md) — Windows VM / Dubbing AI, Waydroid
 - [Macro pad](macropad.md) — writing the layout to the pad, the soundboard keybinds in Dubbing AI
 - [Self-hosted Beeper bridges](beeper-bridges.md) — bridge and transcriber logins, the Oracle VM
+- [Backups](backups.md) — signing in to Proton Drive, keeping a copy of the backup's password
 
 ## Every fresh install / new machine
 

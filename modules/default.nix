@@ -20,9 +20,8 @@
     ./system/memory.nix
     ./system/power.nix
     ./system/disk-health.nix
-    # Needed by network/protonvpn.nix and apps/jockie-guard.nix.
-    # fresh-install.sh leaves all three out if it can't find the age key
-    # (docs/installing.md).
+    # Needed by network/protonvpn.nix. fresh-install.sh leaves both out if
+    # it can't find the age key (docs/installing.md).
     ./system/secrets.nix
     # Nightly backups to Proton Drive (docs/backups.md). Does nothing on a
     # machine until `proton-drive auth login` has been run on it once.
@@ -49,9 +48,6 @@
     # Only one machine may run it at a time (docs/beeper-bridges.md): the laptops
     # leave it out, and the desktop will once the cloud server takes over.
     ./apps/beeper-bridges.nix
-    # Needs system/secrets.nix, for its Discord bot token. One machine is
-    # enough: the laptops leave it out.
-    ./apps/jockie-guard.nix
 
     # --- Gaming ---
     ./gaming/steam.nix

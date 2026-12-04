@@ -18,7 +18,7 @@ modules/
   default.nix        the list of system modules
   system/            disk, boot, GPU, hardware, users, nix (+ the deploy command), memory, power, disk health, secrets, backups
   desktop/           Hyprland session, audio, caelestia (system side), Thunar, GNOME Disks, Flatpak, macro pad
-  apps/              dev tooling, Claude Code, Amazfit watch, self-hosted Beeper bridges, Jockie Guard (Discord bot)
+  apps/              dev tooling, Claude Code, Amazfit watch, self-hosted Beeper bridges
   gaming/            Steam (+ Millennium theme), Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR
   virtualisation/    Windows VM + its virtual mic, Waydroid
   network/           ProtonVPN split tunnel, Tor

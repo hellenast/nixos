@@ -34,6 +34,7 @@ Topic pages:
 ## Claude Code (`apps/ai.nix`)
 
 - Log in once with `claude` → `/login`, with a claude.ai account (remote control needs a subscription login, not an API key). After that, `claude rc` in any project directory starts a session that can be picked up from the Claude app or claude.ai/code.
+- Its VSCodium extension comes with `home/apps/vscodium.nix` and uses the same login.
 
 ## Bottles (`home/default.nix`)
 

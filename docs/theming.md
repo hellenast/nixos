@@ -35,6 +35,7 @@ How the integrations plug in (`modules/home/caelestia.nix`):
 ## VSCodium (`home/apps/vscodium.nix`)
 
 - The dots' theme extension is installed once from its `.vsix` and then left alone, so it can keep regenerating its own theme file. To move to a new extension version, delete `~/.vscode-oss/extensions/soramanew.caelestia-vscode-integration-*` so it reinstalls.
+- The other extensions a new install starts with are the `extensions` list in `vscodium.nix` (Nix IDE and Claude Code). They're installed the same way, only when missing, and VSCodium keeps them up to date itself afterwards. Extensions added from the Extensions panel stay on that machine; to have one everywhere, add it to the list (it has to be in nixpkgs' `vscode-extensions`).
 
 ## Zen (`home/apps/zen.nix`)
 

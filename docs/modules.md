@@ -74,7 +74,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`terminal.nix`** — kitty, fish with the dots' config, starship, fastfetch with a custom logo, btop.
 - **`apps/zen.nix`** — Zen browser, default browser, live-themed through the CaelestiaZen Sine mod, plus the dots' `userChrome.css`.
 - **`apps/helium.nix`** — Helium browser, themed with a Chrome theme generated from the scheme.
-- **`apps/vscodium.nix`** — VSCodium with the dots' settings and theme extension, and its theme synced before each launch and on scheme changes.
+- **`apps/vscodium.nix`** — VSCodium with the dots' settings and theme extension, its theme synced before each launch and on scheme changes, and the extensions a new install starts with (Nix IDE, Claude Code).
 - **`apps/vesktop.nix`** — Vesktop (Discord), caelestia theme, kept out of the scratchpad toggle and un-maximized on every activation.
 - **`apps/spotify.nix`** — Spotify as a user-scope Flatpak, spicetify with the caelestia theme, re-applied on scheme changes, and the music scratchpad toggle.
 - **`apps/spotube.nix`** — Spotube 6 (open-source music client, packaged here until nixpkgs has it), run from a copy of its binary with the scheme's colours patched in, light/dark following the scheme live.

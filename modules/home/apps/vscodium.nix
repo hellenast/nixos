@@ -1,9 +1,28 @@
 { pkgs, lib, inputs, ... }:
 
-# VSCodium with the caelestia dots' settings and the dots' theme extension
+# VSCodium with the caelestia dots' settings, the dots' theme extension
 # (caelestia-vscode-integration), which generates a "Caelestia" colour theme
-# from the current scheme.
+# from the current scheme, and the extensions in `extensions` below.
 let
+  # Extensions every install starts with, from nixpkgs (`pkgs.vscode-extensions`
+  # has the list). They are installed the way the Extensions panel would,
+  # into ~/.vscode-oss/extensions, and only when missing: after that
+  # VSCodium updates them itself, like one installed by hand, and removing
+  # one from here doesn't uninstall it. Not nixpkgs' read-only extensions
+  # folder (vscode-with-extensions): the theme extension below has to write
+  # inside its own.
+  extensions = with pkgs.vscode-extensions; [
+    jnoortheen.nix-ide     # Nix syntax, formatting and errors for this repo
+    anthropic.claude-code  # Claude Code's panel in the editor
+  ];
+
+  # What the activation step needs from each: its id (the name of its
+  # folder, lowercase, before the version) and its .vsix, which is what
+  # nixpkgs' package is unpacked from.
+  extensionInstalls = lib.concatMapStringsSep "\n" (ext:
+    "installExtension ${lib.escapeShellArg (lib.toLower ext.vscodeExtUniqueId)} ${ext.src}"
+  ) extensions;
+
   dots = inputs.caelestia-dots-src;
 
   # The extension ships as a versioned .vsix in the dots repo. Found by
@@ -68,5 +87,17 @@ in
     if [ ! -d "$HOME/.vscode-oss/extensions/${vscodeIntegrationExtensionDir}" ]; then
       $DRY_RUN_CMD ${pkgs.vscodium}/bin/codium $VERBOSE_ARG --install-extension "${vscodeIntegrationVsix}" || true
     fi
+  '';
+
+  # The `extensions` list, each one only if no version of it is installed
+  # (its folder is <id>-<version>, with the platform after it for some).
+  home.activation.vscodiumExtensions = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    installExtension() {
+      for dir in "$HOME/.vscode-oss/extensions/$1"-*; do
+        [ -d "$dir" ] && return 0
+      done
+      $DRY_RUN_CMD ${pkgs.vscodium}/bin/codium $VERBOSE_ARG --install-extension "$2" || true
+    }
+    ${extensionInstalls}
   '';
 }

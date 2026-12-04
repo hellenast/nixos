@@ -42,7 +42,14 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 
 **Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on its own — a bad bump is worth reviewing, and deploying needs `sudo` anyway. `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
 
-**Manually pinned sources** move only when their rev/hash is edited by hand, after reading the new version — `nix flake update` leaves them alone, because the rev is in the `.nix` file itself rather than only in `flake.lock`: Millennium (`flake.nix` input URL), the Steam Material theme (`modules/gaming/steam.nix`), CaelestiaZen (`modules/home/apps/zen.nix`).
+**Manually pinned sources** move only when their rev/hash is edited by hand, after reading the new version — `nix flake update` leaves them alone, because the rev is in the `.nix` file itself rather than only in `flake.lock`:
+
+- Millennium (`flake.nix` input URL) and the Steam Material theme (`modules/gaming/steam.nix`)
+- CaelestiaZen (`modules/home/apps/zen.nix`)
+- Spotube 6 (`modules/home/apps/spotube.nix`)
+- the macro pad's configurator (`modules/desktop/macropad/package.nix`)
+- `huami-token` (`modules/apps/amazfit.nix`)
+- bbctl, the LinkedIn bridge and the Whisper models (`modules/apps/beeper-bridges/`)
 
 **VSCodium extensions** update themselves inside VSCodium; the versions in nixpkgs are only what a new install starts with (`modules/home/apps/vscodium.nix`).
 

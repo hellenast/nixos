@@ -20,8 +20,9 @@
     ./system/memory.nix
     ./system/power.nix
     ./system/disk-health.nix
-    # Needed by network/protonvpn.nix. fresh-install.sh leaves both out if
-    # it can't find the age key (docs/installing.md).
+    # Needed by network/protonvpn.nix and apps/jockie-guard.nix.
+    # fresh-install.sh leaves all three out if it can't find the age key
+    # (docs/installing.md).
     ./system/secrets.nix
     # Nightly backups to Proton Drive (docs/backups.md). Does nothing on a
     # machine until `proton-drive auth login` has been run on it once.

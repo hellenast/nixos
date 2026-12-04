@@ -2,7 +2,7 @@
 
 My machine was originally installed without disk encryption; `modules/system/disko.nix` describes the encrypted layout it should have going forward (plaintext ESP + one LUKS2 partition holding a btrfs volume). Since LUKS reformats the partition it lives on, getting there means backing up and reinstalling — there's no in-place upgrade. Once done, this only needs repeating if the disk is ever wiped again.
 
-**The age-key wrinkle.** `system/secrets.nix` and `network/protonvpn.nix` need the age private key at `/var/lib/sops-nix/key.txt` to decrypt `secrets/secrets.yaml` ([secrets.md](secrets.md)), and a fresh install doesn't have it. Left enabled without it, `nixos-install` fails during activation. So the key goes on the install stick along with the repo: `fresh-install.sh` finds it and puts it in place before installing. Without it, both modules are left out of the first install and added back afterwards ([Adding the secrets back](#adding-the-secrets-back)).
+**The age-key wrinkle.** `system/secrets.nix` and the modules that read secrets (`network/protonvpn.nix`, and on the desktop `apps/jockie-guard.nix`) need the age private key at `/var/lib/sops-nix/key.txt` to decrypt the files in `secrets/` ([secrets.md](secrets.md)), and a fresh install doesn't have it. Left enabled without it, `nixos-install` fails during activation. So the key goes on the install stick along with the repo: `fresh-install.sh` finds it and puts it in place before installing. Without it, those modules are left out of the first install and added back afterwards ([Adding the secrets back](#adding-the-secrets-back)).
 
 ## Before you start
 
@@ -83,7 +83,7 @@ After the first boot, restore `/home`, `/persist`, and (if kept) the Windows VM 
 Only needed if it installed without the age key:
 
 1. Restore `/var/lib/sops-nix/key.txt` from the backup (or generate a new keypair and re-encrypt — [secrets.md](secrets.md)).
-2. Remove `"system/secrets.nix"` and `"network/protonvpn.nix"` from the machine's `disabledModules`, in `~/nixos/hosts/<name>/variables.nix`.
+2. Remove `"system/secrets.nix"` and the modules that were left out with it (`"network/protonvpn.nix"`, and `"apps/jockie-guard.nix"` on the desktop) from the machine's `disabledModules`, in `~/nixos/hosts/<name>/variables.nix`.
 3. Deploy ([deploying.md](deploying.md)).
 
 ## The manual way
@@ -97,7 +97,7 @@ Same result, one step at a time — useful to see or adjust each step, or when t
    sudo nix run --inputs-from ~/nixos disko -- --mode destroy,format,mount --flake ~/nixos#<hostname>
    ```
    It asks for the LUKS passphrase twice — pick one you're happy typing on every boot. On a machine with a non-US `consoleKeyMap` (the laptops' `br-abnt2`), run `sudo loadkeys <that keymap>` first: the initrd reads the passphrase with it (`modules/system/base.nix`), and the passwords typed later should match too.
-4. If you have the old age key, restore it now so secrets decrypt on first boot: `sudo install -D -m 0400 -o root -g root <age-key-file> /mnt/var/lib/sops-nix/key.txt`. If not, add `"system/secrets.nix"` and `"network/protonvpn.nix"` to the machine's `disabledModules` (what `fresh-install.sh` does too) and add them back after the first boot ([Adding the secrets back](#adding-the-secrets-back)).
+4. If you have the old age key, restore it now so secrets decrypt on first boot: `sudo install -D -m 0400 -o root -g root <age-key-file> /mnt/var/lib/sops-nix/key.txt`. If not, add `"system/secrets.nix"`, `"network/protonvpn.nix"` and `"apps/jockie-guard.nix"` to the machine's `disabledModules` (what `fresh-install.sh` does too) and add them back after the first boot ([Adding the secrets back](#adding-the-secrets-back)).
 5. Copy the config into place — the normal deploy copy ([deploying.md](deploying.md)), rooted at `/mnt`:
    ```
    sudo mkdir -p /mnt/etc/nixos && sudo cp -r ~/nixos/*.nix ~/nixos/flake.lock ~/nixos/modules ~/nixos/hosts ~/nixos/secrets /mnt/etc/nixos/

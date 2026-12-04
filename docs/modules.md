@@ -68,7 +68,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 
 ## `home/` (home-manager)
 
-- **`default.nix`** — Entry point: identity, XDG user dirs, cursor theme, Bitwarden, Bottles, the `' + c → ç` compose override, and `update-flake.sh`.
+- **`default.nix`** — Entry point: identity, XDG user dirs, cursor theme, Bitwarden, Bottles, the `' + c → ç` compose override, and `update-flake.sh` (updates the flake's inputs and shows what moved).
 - **`caelestia.nix`** — caelestia-shell + CLI: a patched shell package (working "Keep awake" toggle), CLI theme settings, shell.json seeded once (so its settings GUI can save; brightness and the battery icon on for laptops), a writable Papirus copy for folder recolouring, rendering user templates on every activation, and the `caelestia.postHooks` option other modules use to run commands on scheme changes.
 - **`hyprland.nix`** — The dots' Hyprland config (with `rules.lua` patched to keep Vesktop out of the communication scratchpad, and `execs.lua` to start the polkit agent from the Nix store), `hypr-user.lua` overrides (keyboard and monitors from the machine's variables, cursor, env vars, kitty, screenshot binds), the dots' sleep bind switched to plain suspend on laptops, and the screenshot scripts.
 - **`terminal.nix`** — kitty, fish with the dots' config, starship, fastfetch with a custom logo, btop, and direnv with nix-direnv (a project's own tools, loaded when the shell enters its folder).

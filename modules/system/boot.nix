@@ -68,7 +68,7 @@ in
   # Themed splash + LUKS unlock screen. No NixOS logo watermark: Plymouth
   # only wires that up for the stock catppuccin theme names, not a custom
   # one. For the splash to render at native resolution from the first frame,
-  # amdgpu is also loaded in the initrd (hardware.nix).
+  # the GPU driver is also loaded in the initrd (gpu.nix).
   boot.plymouth = {
     enable = true;
     theme = "caelestia-hard";

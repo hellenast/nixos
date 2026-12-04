@@ -10,9 +10,12 @@ How to use this repo on machines other than mine.
    - `apps/amazfit.nix` — a specific smartwatch.
    - `virtualisation/windows-vm.nix` + `virtualisation/audio-routing.nix` — a Windows VM for one Windows-only voice changer, plus the virtual mic that brings its output back to the host. They go together.
    - `gaming/vr.nix` — a specific headset workflow.
+   - `desktop/macropad.nix`, `gaming/input-remapper.nix`, `gaming/openrazer.nix` — one macro pad and one Razer keypad, with my layouts.
+   - `apps/beeper-bridges.nix` — bridges for my Beeper account; yours needs its own logins ([beeper-bridges.md](beeper-bridges.md)).
+   - `apps/jockie-guard.nix` — a bot for one Discord server, with its token in `secrets/jockie-guard.yaml`.
    - `system/backup.nix` — backs up to Proton Drive; its list of what to leave out is written around my home folder ([backups.md](backups.md)).
    - `network/protonvpn.nix` needs your own WireGuard config in `secrets/secrets.yaml` (see [protonvpn.md](protonvpn.md)); its `apps` list and `network/tor.nix`'s launcher are personal choices too.
-   - `system/secrets.nix` is encrypted for my age key. Either re-encrypt for your own ([secrets.md](secrets.md)) or leave it out together with `network/protonvpn.nix`.
+   - `system/secrets.nix` is encrypted for my age key. Either re-encrypt for your own ([secrets.md](secrets.md)) or leave it out together with the two modules that read secrets, `network/protonvpn.nix` and `apps/jockie-guard.nix`.
 6. Deploy ([deploying.md](deploying.md)), then work through [manual-setup.md](manual-setup.md) for what a rebuild can't do on its own.
 
 Where a module depends on another one, `modules/default.nix` says so next to its line.

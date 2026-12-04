@@ -19,6 +19,7 @@
     ./system/nix.nix
     ./system/memory.nix
     ./system/power.nix
+    ./system/disk-health.nix
     # Needed by network/protonvpn.nix. fresh-install.sh leaves both out if
     # it can't find the age key (docs/installing.md).
     ./system/secrets.nix

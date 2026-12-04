@@ -46,4 +46,6 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 
 **Firmware**: `fwupdmgr refresh && fwupdmgr update`, by hand (`modules/system/hardware.nix`).
 
-Old generations are garbage-collected daily, keeping a week's worth (`modules/system/nix.nix`).
+Old generations are garbage-collected daily, keeping a week's worth, and once a week identical files in the store are linked to one copy (`modules/system/nix.nix`).
+
+**Disk checks** run by themselves too (`modules/system/disk-health.nix`): a btrfs scrub once a month, and smartd watching the drive all the time. Neither needs anything unless it reports a problem: `sudo btrfs scrub status /` shows the last scrub, `journalctl -u smartd` what the drive said.

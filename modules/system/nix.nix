@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
-# Nix itself: flakes, unfree packages, store cleanup, running non-Nix
-# binaries, and the `deploy` command.
+# Nix itself: flakes, unfree packages, store cleanup and deduplication,
+# running non-Nix binaries, and the `deploy` command.
 let
   # `deploy`: copies the repo from ~/nixos into /etc/nixos and rebuilds from
   # there, then lists what changed (docs/deploying.md has the same steps by
@@ -78,6 +78,18 @@ in
     automatic = true;
     dates = "daily";
     options = "--delete-older-than 7d";
+  };
+
+  # The store holds many identical files (the same library or licence text
+  # in package after package, every version of a package that barely
+  # changed). Once a week this replaces the duplicates with links to one
+  # copy, which typically gives back a quarter of the store's size and
+  # costs nothing afterwards. As a weekly pass rather than
+  # `auto-optimise-store`, which does the same after each build and makes
+  # every build a little slower for it.
+  nix.optimise = {
+    automatic = true;
+    dates = [ "weekly" ];
   };
 
   # Lets prebuilt, dynamically linked binaries (downloaded tools, npm

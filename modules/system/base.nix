@@ -45,6 +45,8 @@
     wget      # command-line downloader
     curl      # command-line HTTP client
     usbutils  # lsusb, for finding USB vendor/product ids (virtualisation/windows-vm.nix)
+    jq        # reads and filters JSON (API answers, config files, `nix ... --json`)
+    file      # says what kind of file something is
   ];
 
   # The NixOS release this machine was first installed with. Don't bump it

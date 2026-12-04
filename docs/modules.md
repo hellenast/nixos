@@ -18,11 +18,11 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`boot.nix`** — systemd-boot, the systemd-based initrd (NixOS's only kind now; it's what lets Plymouth draw the LUKS prompt), and a Plymouth splash/unlock screen in caelestia's "hard" dark colours.
 - **`gpu.nix`** — From the machine's `gpus`: graphics (+32-bit), amdgpu/i915 in the initrd so the splash runs at native resolution, Intel's VA-API driver, and the NVIDIA driver — open kernel modules, and on a hybrid laptop PRIME render offload (`nvidia-offload`) with the NVIDIA GPU powered off when unused.
 - **`hardware.nix`** — Bluetooth + blueman, a udev rule keeping drivers off the desktop's unusable onboard MediaTek Bluetooth, fwupd.
-- **`base.nix`** — Hostname, NetworkManager, timezone/locale/console keymap (also loaded in the initrd for non-US keymaps, for the LUKS passphrase), the user account (fish as shell), basic CLI tools, `system.stateVersion`.
+- **`base.nix`** — Hostname, NetworkManager, timezone/locale/console keymap (also loaded in the initrd for non-US keymaps, for the LUKS passphrase), the user account (fish as shell), basic CLI tools (git, wget, curl, lsusb, jq, file), `system.stateVersion`.
 - **`nix.nix`** — Flakes, unfree packages, daily garbage collection (keeps a week), nix-ld for prebuilt binaries, and the `deploy` command ([deploying.md](deploying.md)).
 - **`memory.nix`** — Lower `vm.swappiness`, zram as compressed in-RAM swap ahead of the disk swapfile, and earlyoom to kill runaway processes before the desktop freezes.
 - **`power.nix`** — From the machine's `isLaptop`. Desktop: sleep, suspend and hibernate disabled outright; lid switch ignored. Laptop: suspend on lid close (unless docked), no hibernation, UPower, power-profiles-daemon, and thermald on Intel.
-- **`secrets.nix`** — sops-nix: decrypts `secrets/secrets.yaml` into root-only files under `/run/secrets/` at activation. Currently holds the ProtonVPN WireGuard config; `apps/jockie-guard.nix` adds its Discord bot token from `secrets/jockie-guard.yaml`. See [secrets.md](secrets.md).
+- **`secrets.nix`** — sops-nix: decrypts `secrets/secrets.yaml` into root-only files under `/run/secrets/` at activation. Currently holds the ProtonVPN WireGuard config; `apps/jockie-guard.nix` adds its Discord bot token from `secrets/jockie-guard.yaml`. Also installs `sops` and `age`, for editing the secrets. See [secrets.md](secrets.md).
 
 ## `desktop/`
 

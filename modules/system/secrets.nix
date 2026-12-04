@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, pkgs, ... }:
 
 # sops-nix: decrypts secrets/secrets.yaml (age-encrypted, safe to commit)
 # during activation into /run/secrets/* — a root-only tmpfs, gone on
@@ -12,6 +12,11 @@
   imports = [ inputs.sops-nix.nixosModules.sops ];
 
   sops.age.keyFile = "/var/lib/sops-nix/key.txt";
+
+  # The tools docs/secrets.md uses: `sops` to edit and re-encrypt the
+  # secrets files, `age-keygen` (part of age) to make a key or print a
+  # key's public half.
+  environment.systemPackages = [ pkgs.sops pkgs.age ];
   sops.defaultSopsFile = ../../secrets/secrets.yaml;
 
   # ProtonVPN's WireGuard config, read by network/protonvpn.nix.

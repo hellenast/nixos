@@ -36,6 +36,10 @@ Topic pages:
 - Log in once with `claude` → `/login`, with a claude.ai account (remote control needs a subscription login, not an API key). After that, `claude rc` in any project directory starts a session that can be picked up from the Claude app or claude.ai/code.
 - Its VSCodium extension comes with `home/apps/vscodium.nix` and uses the same login.
 
+## Project environments (`home/terminal.nix`)
+
+- direnv loads a project's own tools when the shell enters its folder. A project needs an `.envrc` (one line, `use nix` next to a `shell.nix`, or `use flake`), and `direnv allow` run once in that folder, and again whenever the `.envrc` changes.
+
 ## Bottles (`home/default.nix`)
 
 - Each Windows app (Rave, etc.) needs its own bottle, created in the Bottles GUI, with the app's `.exe` run inside it to install.

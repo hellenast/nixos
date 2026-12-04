@@ -1,7 +1,7 @@
 { pkgs, inputs, ... }:
 
 # The terminal: kitty, fish (with the caelestia dots' config), starship,
-# fastfetch with a custom logo, and btop.
+# fastfetch with a custom logo, btop, and direnv for per-project tools.
 let
   dots = inputs.caelestia-dots-src;
 
@@ -74,6 +74,24 @@ in
   xdg.configFile."fish" = {
     source = "${dots}/fish";
     recursive = true;
+  };
+
+  # direnv: entering a project folder that has an .envrc loads that
+  # project's environment into the shell, and leaving it unloads it. With
+  # nix-direnv the .envrc can be one line, `use nix` (next to a shell.nix)
+  # or `use flake`, and the project gets its own tools from Nix: they are
+  # cached, so entering the folder is instant after the first time, and
+  # kept from the garbage collector. A new or changed .envrc does nothing
+  # until `direnv allow` is run in its folder.
+  #
+  # The dots' fish config already hooks direnv in when it's installed, so
+  # home-manager's own fish hook isn't needed (fish isn't a home-manager
+  # program here, so it wouldn't be written anyway).
+  programs.direnv = {
+    enable = true;
+    nix-direnv.enable = true;
+    # Without the list of every variable it changed on each cd.
+    config.global.hide_env_diff = true;
   };
 
   # A custom config.jsonc replaces fastfetch's module list outright instead

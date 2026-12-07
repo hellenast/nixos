@@ -1,7 +1,8 @@
 { pkgs, inputs, ... }:
 
-# The terminal: kitty, fish (with the caelestia dots' config), starship,
-# fastfetch with a custom logo, btop, and direnv for per-project tools.
+# The terminal: kitty, fish (with the caelestia dots' config) and the tools
+# that config uses (starship, eza, zoxide, lazygit), fastfetch with a custom
+# logo, btop, and direnv for per-project tools.
 let
   dots = inputs.caelestia-dots-src;
 
@@ -68,6 +69,21 @@ in
     starship   # shell prompt, started by the dots' fish config
     fastfetch  # system-info banner, run by the dots' fish greeting
     btop       # resource monitor, behind the sysmon scratchpad (home/caelestia.nix)
+
+    # The dots' fish config uses these three when they're installed, and
+    # says nothing when they aren't.
+    #
+    # `ls` becomes eza: icons, folders first, one entry per line (and so do
+    # the l, ll, la and lla abbreviations, which are `ls` with flags).
+    eza
+    # `cd` becomes zoxide's. With a path it's cd as always, and it
+    # remembers every folder visited; with a word or two that aren't a path
+    # (`cd nixos`, `cd rag db`) it jumps to the most used folder whose path
+    # matches them. `cdi` picks from the matches.
+    zoxide
+    # A terminal UI for git: stage lines, commit, branch, rebase. The dots'
+    # `lg` abbreviation.
+    lazygit
   ];
 
   # The dots' fish config.

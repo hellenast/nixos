@@ -1,15 +1,9 @@
 { ... }:
 
-# Memory pressure handling: avoid pointless disk swapping, and stay
-# responsive if something eats all the RAM anyway. Tuned on the desktop's
-# 60GB, but nothing here depends on that much.
+# Memory pressure handling: compressed swap in RAM ahead of the disk, and
+# staying responsive if something eats all the RAM anyway. Tuned on the
+# desktop's 60GB, but nothing here depends on that much.
 {
-  # Default is 60, which starts swapping idle pages out well before memory
-  # is actually tight — wasted I/O with this much RAM. 10 means "swap only
-  # under real pressure". Hibernation is disabled (power.nix), so swap
-  # doesn't need to be kept free for it.
-  boot.kernel.sysctl."vm.swappiness" = 10;
-
   # zram: compressed swap in RAM. The kernel prefers the swap device with
   # the higher priority, and zram's default (5) beats the disk swapfile's
   # (-2, from disko.nix), so zram is used first and the disk swapfile only
@@ -18,6 +12,26 @@
     enable = true;
     algorithm = "zstd";
   };
+
+  # When memory gets tight the kernel frees some in one of two ways: it
+  # drops cached files, which have to be read from the disk again when
+  # they're next needed, or it swaps out memory programs aren't using.
+  # swappiness (0-200) says which it prefers; 100 means both cost the same.
+  #
+  # With swap on a disk, low is right, and this used to be 10. But swap is
+  # zram here: a swapped page stays in RAM, compressed, and comes back in
+  # microseconds, far faster than a file comes back from even an NVMe. So
+  # swapping is the cheap choice and the file cache the one worth keeping:
+  # 180, the usual value for zram. It doesn't make the machine swap sooner,
+  # only pick differently once it has to free something. Hibernation is
+  # disabled (power.nix), so swap doesn't need to be kept free for it.
+  boot.kernel.sysctl."vm.swappiness" = 180;
+
+  # When a swapped page is needed, the kernel also reads the pages stored
+  # next to it (8 at a time by default, 2^3), which saves seeks on a
+  # spinning disk. In zram there's nothing to seek and every extra page is
+  # decompressed for nothing: 0 reads just the one asked for.
+  boot.kernel.sysctl."vm.page-cluster" = 0;
 
   # earlyoom kills the worst offender before the kernel's own OOM killer
   # would. The kernel only acts once memory is completely exhausted, by

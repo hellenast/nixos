@@ -23,9 +23,9 @@
   sops.secrets."protonvpn-conf" = {
     owner = "root";
     mode = "0400";
-    # wg-quick requires a config path ending in ".conf", and names the
-    # interface after the file's basename — the default
-    # /run/secrets/protonvpn-conf would fail both.
+    # wg-quick, which network/protonvpn.nix reads the config through
+    # (`wg-quick strip`), only takes a path ending in ".conf" — the default
+    # /run/secrets/protonvpn-conf would fail.
     path = "/run/secrets/protonvpn.conf";
   };
 }

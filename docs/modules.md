@@ -63,7 +63,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 
 ## `network/`
 
-- **`protonvpn.nix`** — Per-app ProtonVPN: a network namespace with its own WireGuard tunnel, a `protonvpn-run` wrapper, and a "<Name> (VPN)" launcher for each app in its `apps` list. See [protonvpn.md](protonvpn.md).
+- **`protonvpn.nix`** — Per-app ProtonVPN: a network namespace whose only connection is its WireGuard tunnel (no tunnel, no network), a `protonvpn-run` wrapper, and a "<Name> (VPN)" launcher for each app in its `apps` list. See [protonvpn.md](protonvpn.md).
 - **`tor.nix`** — The Tor daemon (SOCKS on `127.0.0.1:9050`) and a "Vesktop (Tor)" launcher using Chromium's `--proxy-server`.
 
 ## `home/` (home-manager)

@@ -4,6 +4,8 @@
 
 - Which apps get a VPN launcher is the `apps` list near the top of `protonvpn.nix` (Vesktop and qBittorrent are there already). Edit it and redeploy; each entry gets a "<Name> (VPN)" launcher next to its normal one.
 - The tunnel comes up by itself at every boot (`protonvpn-netns` and `protonvpn-wg` are both wanted by `multi-user.target`).
+- The tunnel is the namespace's only connection. If it's down, a VPN app has no network at all; it can't fall back to my real address. Nothing links the namespace to the normal network: WireGuard sends its encrypted packets from the host, where the interface is made before it's moved in.
+- Name lookups go through the tunnel too, to ProtonVPN's DNS. `protonvpn-run` hides the system's lookup service (nscd) from what it starts: that service runs outside the namespace and would ask my normal connection's DNS, showing my internet provider every site a VPN app looks up.
 - The WireGuard config (private key included) lives encrypted in `secrets/secrets.yaml` and is decrypted at activation into `/run/secrets/protonvpn.conf` (root-only, gone on reboot) by `modules/system/secrets.nix`. That needs the age private key installed first — see [secrets.md](secrets.md).
 
 The rest of this page is the one-time setup, and how to swap in a new config later.
@@ -46,10 +48,26 @@ sudo systemctl status protonvpn-netns protonvpn-wg
 
 ```
 sudo ip netns exec protonvpn wg show
-sudo ip netns exec protonvpn curl -s ifconfig.me
+protonvpn-run curl -s ifconfig.me
+protonvpn-run id
 ```
 
-The last command should print the ProtonVPN server's IP, not my real one.
+`wg show` should list a "latest handshake" a few seconds or minutes old. `curl` should print the ProtonVPN server's IP, not my real one, and `id` my own user and groups, not root: `protonvpn-run` only borrows root to get into the namespace.
+
+Name lookups: this name answers with the address of whichever DNS server asked for it. Inside the VPN that should be a ProtonVPN address, and differ from the one outside:
+
+```
+protonvpn-run getent ahostsv4 whoami.akamai.net | head -1
+getent ahostsv4 whoami.akamai.net | head -1
+```
+
+To see the tunnel really is the only way out, stop it and try again; the request should fail instead of showing my real IP:
+
+```
+sudo systemctl stop protonvpn-wg
+protonvpn-run curl -s --max-time 5 ifconfig.me    # fails: no network in there
+sudo systemctl start protonvpn-wg
+```
 
 ## 6. Launch VPN-only apps
 
@@ -64,6 +82,8 @@ Repeat step 1 with a different server, then steps 2-4 to re-encrypt and redeploy
 ## Troubleshooting
 
 - `protonvpn-wg.service` fails immediately, or `/run/secrets/protonvpn.conf` doesn't exist — the secret didn't decrypt. Check `sudo journalctl -u sops-nix` (or look for `setupSecrets` output during activation) and confirm `/var/lib/sops-nix/key.txt` actually exists and is the right key (`age-keygen -y /var/lib/sops-nix/key.txt` should print the public key listed in `.sops.yaml`).
-- `protonvpn-netns` failed — check `sudo journalctl -u protonvpn-netns` for the actual `ip` error; usually means the namespace/veth already exist from a previous run (reboot clears this, or `sudo ip netns del protonvpn && sudo ip link del pvpn-host` first).
-- Tunnel is up but `curl ifconfig.me` inside the namespace times out — check `sudo iptables -t nat -L POSTROUTING -n` for the `MASQUERADE` rule on `10.10.10.0/24`, and confirm `net.ipv4.ip_forward` is `1` (`sysctl net.ipv4.ip_forward`).
-- A VPN-only GUI app (e.g. "Vesktop (VPN)") launches but looks wrong — huge cursor, missing tray icon, wrong theme — that's `protonvpn-run` failing to carry my session's env vars (`XCURSOR_THEME`, `DBUS_SESSION_BUS_ADDRESS`, etc.) through both `sudo` hops into the namespace. Check `passthroughEnvVars` in `modules/network/protonvpn.nix` includes whatever var is missing, and that the sudo rule for `ip netns exec protonvpn *` has both `NOPASSWD` and `SETENV` in its `options` — without `SETENV`, sudo silently drops the `VAR=value` assignments before they ever reach the namespace.
+- `protonvpn-netns` or `protonvpn-wg` failed — `sudo journalctl -u protonvpn-netns -u protonvpn-wg` has the actual `ip` or `wg` error. Both clean up after a failed start, so `sudo systemctl restart protonvpn-netns protonvpn-wg` is enough once the cause is fixed. "No Address line" means the `protonvpn-conf` secret isn't a WireGuard config from Proton's dashboard (it needs its `Address = ...` line).
+- The tunnel is up but nothing loads inside the namespace — `sudo ip netns exec protonvpn wg show`. No "latest handshake" means Proton's server isn't answering: the key expired or was deleted in the dashboard (get a new config, steps 1-4), or this machine is offline. A handshake but no websites is DNS: the `DNS = ...` line of the config should be the `vpnDns` in `protonvpn.nix`.
+- `protonvpn-run` says "couldn't hide nscd" — it refused to start something whose name lookups would have gone around the VPN. `ls -ld /run/nscd /var/empty` should show two folders.
+- A VPN launcher does nothing — run its command in a terminal, e.g. `protonvpn-run vesktop`. "a password is required" means sudo's rule doesn't match `protonvpn-run`'s helper: deploy again, then log out and back in if the launcher still runs the old one. "Cannot open network namespace" means `protonvpn-netns` isn't running.
+- A VPN-only GUI app looks wrong (huge cursor, missing tray icon, wrong theme) — it gets the environment `protonvpn-run` was started from, so compare with the same app started normally from the same place. `protonvpn-run env | sort` shows what it gets.

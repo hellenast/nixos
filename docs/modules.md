@@ -57,7 +57,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 
 ## `virtualisation/`
 
-- **`windows-vm.nix`** — A libvirt/KVM Windows 10 VM ("dubbingai-win10") declared with NixVirt, for the Windows-only Dubbing AI voice changer: USB mic passthrough by id (with udev rules so the host never grabs the mic), SPICE for display/audio, an activation script that creates the disk image if missing.
+- **`windows-vm.nix`** — A libvirt/KVM Windows 10 VM ("dubbingai-win10") declared with NixVirt, for the Windows-only Dubbing AI voice changer: USB mic passthrough by id (with udev rules so the host never grabs the mic), SPICE for display/audio, an activation script that creates the disk image if missing, in a folder without btrfs copy-on-write.
 - **`audio-routing.nix`** — A PipeWire virtual mic (null sink + remapped monitor source, set as the default input) that the VM's processed voice is routed into, so any host app can use it. Plus pavucontrol and qpwgraph.
 - **`waydroid.nix`** — A real Android container for Android apps without a Linux build. Uses the nftables package variant, since this kernel has no `ip_tables`.
 

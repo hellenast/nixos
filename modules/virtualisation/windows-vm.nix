@@ -235,8 +235,23 @@ in
 
   # Creates an empty disk image if there isn't one yet (first install, or a
   # reformat without a restored backup). Does nothing once the file exists.
+  #
+  # The images folder is marked "no copy-on-write" first (chattr +C). btrfs
+  # normally never overwrites a block in place: a changed block is written
+  # somewhere else. For ordinary files that's what makes it safe, but a VM
+  # image is one huge file that Windows rewrites a few blocks of all day,
+  # and it ends up scattered over the disk in hundreds of thousands of
+  # pieces, which makes the VM slower and slower. Without copy-on-write the
+  # image is written in place, like on any other filesystem. The price:
+  # btrfs keeps no checksums for such a file (so the monthly scrub,
+  # system/disk-health.nix, can't check it) and doesn't compress it.
+  #
+  # A file only gets the mark when it's created, from its folder. An image
+  # made before this was here has to be copied once to pick it up:
+  # docs/virtualisation.md has the steps.
   system.activationScripts.dubbingaiVmDisk = lib.stringAfter [ "var" ] ''
     mkdir -p "$(dirname ${vmDiskPath})"
+    ${pkgs.e2fsprogs}/bin/chattr +C "$(dirname ${vmDiskPath})" 2> /dev/null || true
     if [ ! -f "${vmDiskPath}" ]; then
       ${pkgs.qemu_kvm}/bin/qemu-img create -f qcow2 "${vmDiskPath}" ${toString vmDiskSizeGB}G
     fi

@@ -30,6 +30,19 @@ Edits to the VM definition in `windows-vm.nix` take effect on its next cold star
 
 The VM disk (`/var/lib/libvirt/images/dubbingai-win10.qcow2`) is real data that Nix doesn't rebuild. On a host reformat, restore it from a backup kept on another drive, or let the activation script create a blank disk and reinstall Windows + Dubbing AI. See [installing.md](installing.md).
 
+The images folder is marked "no copy-on-write" (`windows-vm.nix` explains why: on btrfs a VM image otherwise ends up in hundreds of thousands of pieces). A file gets that mark when it's created there, so an image restored from a backup has it. An image that was already there before the folder was marked needs copying once, with the VM off (about 40 GB, a couple of minutes):
+
+```
+virsh -c qemu:///system shutdown dubbingai-win10
+virsh -c qemu:///system domstate dubbingai-win10     # repeat until it says "shut off"
+cd /var/lib/libvirt/images
+sudo cp --reflink=never --sparse=always dubbingai-win10.qcow2 dubbingai-win10.qcow2.new
+sudo mv dubbingai-win10.qcow2.new dubbingai-win10.qcow2
+virsh -c qemu:///system start dubbingai-win10
+```
+
+`nix shell nixpkgs#e2fsprogs -c lsattr /var/lib/libvirt/images/dubbingai-win10.qcow2` shows a `C` among the flags once it has the mark.
+
 ## Waydroid (`waydroid.nix`)
 
 Not running anything specific right now (it was set up for Minecraft Bedrock, which doesn't work in it — [gaming.md](gaming.md#what-didnt-work)), but this applies to any Android app installed in it.

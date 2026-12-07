@@ -41,6 +41,14 @@
     projects = null;
   };
 
+  # Which app opens which kind of file (~/.config/mimeapps.list). Switched
+  # on here; each default is declared by the module of the app that gets it
+  # (videos in apps/media.nix, folders in desktop/thunar.nix, ...). Without a
+  # declared default, the first installed app that says it can open the type
+  # wins, which is how folders ended up opening in VSCodium and text files
+  # in the browser.
+  xdg.mimeApps.enable = true;
+
   # Cursor theme, from variables.nix. Bibata, because the dots' default
   # ("sweet-cursors") isn't packaged in nixpkgs. This covers GTK/X11 and icon
   # lookup; Hyprland/hyprcursor get it from hypr-user.lua

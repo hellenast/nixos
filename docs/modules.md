@@ -31,7 +31,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`session.nix`** — Hyprland, greetd logging straight into it (no greeter — LUKS already gates boot), xdg-desktop-portals, polkit (its GUI agent starts from `home/hyprland.nix`).
 - **`audio.nix`** — PipeWire with ALSA (+32-bit) and PulseAudio compatibility.
 - **`caelestia.nix`** — System-side support for caelestia-shell: its fonts, dconf (for GTK theme writes), and a passwordless sudo rule for the `papirus-folders` call caelestia makes on every scheme change.
-- **`thunar.nix`** — Thunar with the archive plugin, gvfs (trash, network locations), engrampa + zip/unzip/p7zip, and the dots' Thunar config with kitty as "Open Terminal Here".
+- **`thunar.nix`** — Thunar with the archive plugin, gvfs (trash, network locations), engrampa + zip/unzip/p7zip, the dots' Thunar config with kitty as "Open Terminal Here", and Thunar as what folders open in.
 - **`disks.nix`** — GNOME Disks (format, partition, encrypt, SMART, benchmark, disk images) and the udisks2 daemon behind it; themed by caelestia's GTK theming.
 - **`system-monitor.nix`** — Mission Center, a graphical system monitor: CPU, memory, disk, network and GPU graphs, and the running apps and processes; themed by caelestia's GTK theming. Also what its own setup script can't do on NixOS: a `nethogs` allowed to capture packets (per-process network usage) and read access to the CPU's energy counter (CPU power draw).
 - **`flatpak.nix`** — System-wide Flatpak (nix-flatpak) with Flathub, daily auto-updates plus an update on every boot. Apps are declared by the modules that use them.
@@ -68,19 +68,19 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 
 ## `home/` (home-manager)
 
-- **`default.nix`** — Entry point: identity, XDG user dirs, cursor theme, Bitwarden, Bottles, the `' + c → ç` compose override, and `update-flake.sh` (updates the flake's inputs and shows what moved).
+- **`default.nix`** — Entry point: identity, XDG user dirs, default apps switched on (each app's module declares its own), cursor theme, Bitwarden, Bottles, the `' + c → ç` compose override, and `update-flake.sh` (updates the flake's inputs and shows what moved).
 - **`caelestia.nix`** — caelestia-shell + CLI: a patched shell package (working "Keep awake" toggle), CLI theme settings, shell.json seeded once (so its settings GUI can save; brightness and the battery icon on for laptops), a writable Papirus copy for folder recolouring, rendering user templates on every activation, and the `caelestia.postHooks` option other modules use to run commands on scheme changes.
 - **`hyprland.nix`** — The dots' Hyprland config (with `rules.lua` patched to keep Vesktop out of the communication scratchpad, and `execs.lua` to start the polkit agent from the Nix store), `hypr-user.lua` overrides (keyboard and monitors from the machine's variables, cursor, env vars, kitty, screenshot binds), the dots' sleep bind switched to plain suspend on laptops, and the screenshot scripts.
 - **`terminal.nix`** — kitty, fish with the dots' config, starship, fastfetch with a custom logo, btop, and direnv with nix-direnv (a project's own tools, loaded when the shell enters its folder).
 - **`apps/zen.nix`** — Zen browser, default browser, live-themed through the CaelestiaZen Sine mod, plus the dots' `userChrome.css`.
 - **`apps/helium.nix`** — Helium browser, themed with a Chrome theme generated from the scheme.
-- **`apps/vscodium.nix`** — VSCodium with the dots' settings and theme extension, its theme synced before each launch and on scheme changes, and the extensions a new install starts with (Nix IDE, Claude Code).
+- **`apps/vscodium.nix`** — VSCodium with the dots' settings and theme extension, its theme synced before each launch and on scheme changes, the extensions a new install starts with (Nix IDE, Claude Code), and VSCodium as what text, source and config files open in.
 - **`apps/vesktop.nix`** — Vesktop (Discord), caelestia theme, kept out of the scratchpad toggle and un-maximized on every activation.
 - **`apps/spotify.nix`** — Spotify as a user-scope Flatpak, spicetify with the caelestia theme, re-applied on scheme changes, and the music scratchpad toggle.
 - **`apps/spotube.nix`** — Spotube 6 (open-source music client, packaged here until nixpkgs has it), run from a copy of its binary with the scheme's colours patched in, light/dark following the scheme live.
 - **`apps/zapzap.nix`** — ZapZap (WhatsApp): WhatsApp Web CSS and a patched Qt palette, both from the scheme.
 - **`apps/beeper.nix`** — Beeper (one inbox for WhatsApp, Telegram, Signal, Discord, ...), themed through its own custom CSS file, rendered from the scheme.
-- **`apps/media.nix`** — VLC (default for video/audio), Krita, Drawing, Webcamoid.
+- **`apps/media.nix`** — VLC (default for video/audio), Loupe (default for images), Krita, Drawing, Webcamoid.
 - **`apps/qbittorrent.nix`** — qBittorrent, coloured from the scheme through its own copy of qtengine + the Darkly style. Magnet links and `.torrent` files open in the "qBittorrent (VPN)" launcher where `network/protonvpn.nix` is installed, in plain qBittorrent elsewhere.
 - **`apps/calculator.nix`** — GNOME Calculator, themed by caelestia's GTK theming as a libadwaita app, with the TLS module its currency rates need.
 

@@ -51,6 +51,11 @@ in
       p7zip  # .7z and many other formats
     ];
 
+    # Folders open in Thunar ("Open folder" in a browser's downloads, in
+    # qBittorrent, in a notification). VSCodium also says it opens folders,
+    # and was picked for them when nothing was declared.
+    xdg.mimeApps.defaultApplications."inode/directory" = [ "thunar.desktop" ];
+
     # The dots' Thunar config: custom actions and volume-manager settings.
     # Listed file by file (instead of linking ${dots}/thunar as a whole) so
     # uca.xml can be the kitty version above. Colours don't come from here:

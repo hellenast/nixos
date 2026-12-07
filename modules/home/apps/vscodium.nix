@@ -69,6 +69,46 @@ in
 {
   home.packages = [ vscodiumCaelestia ];
 
+  # Text, source and config files open here; undeclared, they opened in
+  # the browser. text/plain alone is enough for Thunar and other GTK apps:
+  # they fall back from a type to the one it's a kind of, and all of these
+  # are kinds of text. `xdg-open` (links in the terminal, "open file" in
+  # Electron apps) doesn't, so each type is named. The last five would
+  # otherwise go to whichever app claims them: JSON and XML to a browser,
+  # .csv to Krita, .ts and .tsx (which the type database takes for Qt
+  # translations and Tiled maps) to a browser too.
+  xdg.mimeApps.defaultApplications = lib.genAttrs [
+    "text/plain"
+    "text/markdown"
+    "text/x-nix"
+    "text/x-python"
+    "text/x-csrc"
+    "text/x-chdr"
+    "text/x-c++src"
+    "text/x-c++hdr"
+    "text/rust"
+    "text/x-go"
+    "text/x-lua"
+    "text/x-java"
+    "text/x-kotlin"
+    "text/x-qml"
+    "text/css"
+    "text/javascript"
+    "text/x-shellscript"
+    "application/x-fishscript"
+    "text/x-makefile"
+    "text/x-patch"
+    "text/x-log"
+    "application/toml"
+    "application/yaml"
+    "application/sql"
+    "application/json"
+    "application/xml"
+    "text/csv"
+    "text/vnd.trolltech.linguist"
+    "application/x-tiled-tsx"
+  ] (_: [ "codium.desktop" ]);
+
   # The dots' settings already select the "Caelestia" colour theme, so
   # there's nothing to pick by hand once the extension is installed.
   xdg.configFile."VSCodium/User/settings.json".source = "${dots}/vscode/settings.json";

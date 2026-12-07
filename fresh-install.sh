@@ -1803,8 +1803,8 @@ finish() {
     if [[ -z $AGE_KEY ]]; then
         warn "Without the age key, $(short "$SECRETS_MODULE") and what needs it were left out; docs/installing.md has how to add them back."
     fi
-    info "Still to do after the first boot (docs/installing.md): restore /home, /persist and,"
-    info "if you kept them, the Windows VM disk and Waydroid's data; then docs/manual-setup.md."
+    info "Still to do after the first boot (docs/installing.md): restore /home and, if you"
+    info "kept them, the Windows VM disk and Waydroid's data; then docs/manual-setup.md."
     if confirm "Reboot now?" y; then
         unmount_install
         info "Take the USB stick(s) out once the screen goes dark."

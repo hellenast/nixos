@@ -10,8 +10,8 @@
 # resizing are all done interactively — see docs/virtualisation.md.
 #
 # Android's own state (installed apps, their data, accounts) lives in
-# /var/lib/waydroid/data on the root subvolume, outside /home and /persist,
-# so a reformat wipes it. That directory is the only one worth backing up
+# /var/lib/waydroid/data on the root subvolume, outside /home, so a
+# reformat wipes it. That directory is the only one worth backing up
 # (docs/installing.md).
 {
   virtualisation.waydroid.enable = true;

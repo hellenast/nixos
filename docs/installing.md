@@ -7,7 +7,7 @@ My machine was originally installed without disk encryption; `modules/system/dis
 ## Before you start
 
 1. **Back up everything that isn't rebuilt by Nix:**
-   - `/home` and `/persist` — real data.
+   - `/home` — real data.
    - `/var/lib/libvirt/images` — the Windows VM disk ([virtualisation.md](virtualisation.md)).
    - `/var/lib/waydroid/data` — Waydroid's Android `/data`: installed apps, their data, signed-in accounts. (`/var/lib/waydroid/images` and `rootfs` aren't worth it — `waydroid init` downloads them again.)
    - `/var/lib/sops-nix/key.txt` — the age private key. Without it, `secrets/secrets.yaml` can't be read after the reinstall and you'll have to generate a new key and re-encrypt ([secrets.md](secrets.md)).
@@ -76,7 +76,7 @@ It offers to reboot at the end.
 
 `sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--host`, `--disk` and `--age-key` answer those questions up front; `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe); and a path or git URL instead of searching the sticks.
 
-After the first boot, restore `/home`, `/persist`, and (if kept) the Windows VM disk and Waydroid's data. For Waydroid, the order matters: run `sudo waydroid init -s GAPPS` first so `/var/lib/waydroid` exists, stop it (`sudo systemctl stop waydroid-container`), then put the backed-up `data` directory into `/var/lib/waydroid/` before starting a session. That's what brings apps and accounts back instead of a blank Android.
+After the first boot, restore `/home` and (if kept) the Windows VM disk and Waydroid's data. For Waydroid, the order matters: run `sudo waydroid init -s GAPPS` first so `/var/lib/waydroid` exists, stop it (`sudo systemctl stop waydroid-container`), then put the backed-up `data` directory into `/var/lib/waydroid/` before starting a session. That's what brings apps and accounts back instead of a blank Android.
 
 ### Adding the secrets back
 

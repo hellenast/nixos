@@ -1,0 +1,57 @@
+# Checks, on every push, that the flake still evaluates for every machine,
+# not only the one the change was deployed on. `deploy` builds the machine it
+# runs on; a change that breaks one of the others (an option only the laptops
+# use, one of the server's modules) would otherwise show up the day that
+# machine is next rebuilt or installed.
+#
+# Nothing is built. Working out the full list of what each system is made of
+# already catches a typo, a missing file or option, a package that no longer
+# exists and a failed assertion, in a few minutes instead of hours.
+# docs/deploying.md has the same check as a command to run here.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    name: Evaluate every machine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # The outputs besides the machines: the installer ISO and the packages.
+      - name: Flake outputs
+        run: nix flake check --no-build
+
+      # `nix flake check` only confirms that each machine's configuration is
+      # there: a package that doesn't exist gets past it. Asking for the
+      # system's derivation makes Nix evaluate all of it. Every machine is
+      # tried, so one failure doesn't hide another.
+      - name: Every machine's system
+        run: |
+          failed=""
+          for machine in $(nix eval --raw .#nixosConfigurations --apply 'c: builtins.concatStringsSep " " (builtins.attrNames c)'); do
+            echo "::group::$machine"
+            if nix eval --raw ".#nixosConfigurations.$machine.config.system.build.toplevel.drvPath"; then
+              echo
+            else
+              failed="$failed $machine"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::No longer evaluating:$failed"
+            exit 1
+          fi

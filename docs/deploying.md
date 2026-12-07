@@ -34,6 +34,18 @@ Deploys from before the `modules/` restructure left top-level module files in `/
 cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-system.nix configuration.nix dev.nix disko.nix firmware.nix gaming.nix hardware-configuration.nix home.nix media.nix oom.nix protonvpn.nix secrets.nix tor.nix vr.nix waydroid.nix windows-vm.nix PROTON-VPN-WIREGUARD.md
 ```
 
+## Checking the other machines
+
+`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server) is checked on GitHub at every push (`.github/workflows/check.yml`, the "Check" run on the commit): it evaluates every machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists. A red cross on a commit names the machine and the error.
+
+The same check for one machine, here, before pushing (about ten seconds):
+
+```
+nix eval --raw ~/nixos#nixosConfigurations.hyena-lt-work.config.system.build.toplevel.drvPath
+```
+
+It prints a `/nix/store/...drv` path when all is well, and the error otherwise. Files not yet added to git aren't seen: `git add` them first.
+
 ## Staying updated
 
 **Flatpaks update themselves** via nix-flatpak's timers — no action needed:

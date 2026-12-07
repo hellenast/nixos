@@ -103,6 +103,10 @@ let
   # year. Older ones are removed once a week, here and on the Drive.
   keep = "--keep-daily 7 --keep-weekly 4 --keep-monthly 6";
 
+  # --- How much of the repository the monthly check reads back ---
+  # A different part each month, picked at random. See `check` below.
+  checkSubset = "10%";
+
   # --- Where it goes on the Drive ---
   # /my-files/<remoteFolder>/restic-<hostname>, one folder per machine.
   remoteFolder = "Backups";
@@ -174,7 +178,10 @@ let
         restic <args>     any restic command on the repository, e.g.
                             backup restic ls latest /home/${username}/Documents
                             backup restic find 'report*'
-        run               what the nightly service runs: snapshot, weekly clean-up, upload
+        check             verify the repository now: that nothing is missing, and that the
+                          part of it read back (${checkSubset}, picked at random) is undamaged
+        run               what the nightly service runs: snapshot, weekly clean-up, upload,
+                          monthly check
         upload            only upload the repository to Proton Drive
 
       docs/backups.md has the rest, restoring on a new machine included.
@@ -231,6 +238,30 @@ let
         local stamp="$state/last-clean-up-${repoName}"
         if [ -z "$(find "$stamp" -mtime -7 2> /dev/null)" ]; then
           restic forget ${keep} --prune
+          touch "$stamp"
+        fi
+      }
+
+      # A backup only counts if it can be read back, and nothing else ever
+      # reads the repository: each night only adds to it. So restic checks
+      # it: that every file of every snapshot is still accounted for (the
+      # index, and the pack files it points into), and, for part of the
+      # data, that what's stored still matches its checksum, which is how
+      # a bad block on the disk or a file cut short shows up. Without it,
+      # damage is found on the day a restore needs that file.
+      check() {
+        if ! restic check --read-data-subset=${checkSubset}; then
+          echo "The repository has errors (above). docs/backups.md, \"When the check fails\", says what to do." >&2
+          return 4
+        fi
+      }
+
+      # Once a month, from the nightly run. A failed check is tried again
+      # the next night, so it keeps saying so until it's dealt with.
+      monthlyCheck() {
+        local stamp="$state/last-check-${repoName}"
+        if [ -z "$(find "$stamp" -mtime -30 2> /dev/null)" ]; then
+          check
           touch "$stamp"
         fi
       }
@@ -368,7 +399,7 @@ let
         # A desktop notification when it fails; the service has no session
         # of its own, so the user's bus is named here.
         export DBUS_SESSION_BUS_ADDRESS="''${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
-        trap 'rc=$?; if [ "$rc" -eq 3 ]; then notify-send "Backup incomplete" "Some files could not be read. journalctl -u backup lists them." 2> /dev/null || true; elif [ "$rc" -ne 0 ]; then notify-send -u critical "Backup failed" "journalctl -u backup shows why." 2> /dev/null || true; fi' EXIT
+        trap 'rc=$?; if [ "$rc" -eq 3 ]; then notify-send "Backup incomplete" "Some files could not be read. journalctl -u backup lists them." 2> /dev/null || true; elif [ "$rc" -eq 4 ]; then notify-send -u critical "Backup repository damaged" "The monthly check found errors. journalctl -u backup shows them; docs/backups.md says what to do." 2> /dev/null || true; elif [ "$rc" -ne 0 ]; then notify-send -u critical "Backup failed" "journalctl -u backup shows why." 2> /dev/null || true; fi' EXIT
         # A machine that was never signed in to Proton Drive has nowhere to
         # send a backup: nothing to do, and nothing to report every night.
         if [ ! -f "$PASSWORD_STORE_DIR/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]; then
@@ -380,6 +411,9 @@ let
         cleanUp
         upload
         echo "Backup done."
+        # After the upload, so a damaged repository doesn't keep tonight's
+        # snapshot from reaching the Drive.
+        monthlyCheck
         if [ "$incomplete" -eq 1 ]; then exit 3; fi
       }
 
@@ -387,6 +421,7 @@ let
         now) now ;;
         run) run ;;
         upload) prepare; upload ;;
+        check) check ;;
         snapshots) restic snapshots ;;
         restore) shift; restore "$@" ;;
         password) pass show backup/restic-password ;;

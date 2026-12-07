@@ -39,6 +39,26 @@ journalctl -u backup             # the nightly runs
 
 `backup restic <anything>` runs restic on the repository, so everything in [restic's manual](https://restic.readthedocs.io) applies. A run that fails shows a desktop notification.
 
+## Checking it
+
+Once a month the nightly run also checks the repository, since nothing else ever reads it back. restic verifies that every file of every snapshot is still accounted for, and reads a tenth of the stored data (a different, random tenth each time) to compare it with its checksums. That's what notices a bad block on the disk or a file cut short before a restore runs into it.
+
+```
+backup check                           # the same check, now
+backup restic check --read-data        # read all of it back, not a tenth
+```
+
+### When the check fails
+
+A "Backup repository damaged" notification, and a run that ends in failure every night until it's dealt with. Snapshots keep being taken and uploaded meanwhile. `journalctl -u backup` names what's wrong, usually pack files (`data/...`) or the index.
+
+1. Run `backup restic check --read-data` for the full list. An error that appeared out of nowhere is often the disk: look at `journalctl -u smartd` and `sudo btrfs scrub status /` too.
+2. Copy the repository aside before repairing anything: `cp -a ~/.local/state/backup/restic-<hostname> ~/restic-before-repair`.
+3. For damaged pack files, `backup restic repair packs <the IDs the check listed>` keeps what's still readable in them. Then `backup restic repair index`, then `backup now`: a new snapshot stores again whatever was lost and is still on this disk as files, which is most of it.
+4. `backup check` again. If snapshots still point at data that's gone, `backup restic repair snapshots --forget` rewrites them without the files that can't be read anymore.
+
+[restic's troubleshooting page](https://restic.readthedocs.io/en/stable/077_troubleshooting.html) goes through each step. The copy on the Drive may still have an undamaged version of a broken file: its name there is the same as on this disk.
+
 ## Getting files back
 
 ```
@@ -75,7 +95,7 @@ A restore of the age key (`/var/lib/sops-nix/key.txt`) is what lets a fresh inst
 
 ## Where things are
 
-- `~/.local/state/backup/` — the repository, the list of its files already on the Drive, and the date of the last clean-up. Deleting it starts over with a full backup and a new repository.
+- `~/.local/state/backup/` — the repository, the list of its files already on the Drive, and the dates of the last clean-up and the last check. Deleting it starts over with a full backup and a new repository.
 - `~/.local/share/proton-drive/` — Proton's session and the repository's password, in a `pass` store with a GPG key of its own. The key has no passphrase, so the nightly run can read it; like the SSH key, it's protected by the disk's encryption. Proton's client would normally use the desktop's keyring, which this desktop doesn't run.
 - If the session ever expires, the run fails with "Not signed in": `proton-drive auth login` again.
 - `proton-drive` is the full client, for anything else on the Drive too: `proton-drive filesystem list /my-files`, `proton-drive help`.
@@ -85,3 +105,4 @@ A restore of the age key (`/var/lib/sops-nix/key.txt`) is what lets a fresh inst
 - It's one copy, online. A backup on a second disk at home would make it two.
 - Proton's client is new (0.9 in October 2026) and its commands may still change. If an update breaks the upload, the snapshots on this disk are unaffected and the upload catches up once it's fixed.
 - The repository on this disk takes about as much space as the backup itself.
+- The monthly check reads the repository on this disk, not the copy on the Drive. Each night's upload compares the two by file name and uploads whatever is missing there, but nothing reads the Drive's files back.

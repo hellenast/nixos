@@ -45,6 +45,7 @@ How the integrations plug in (`modules/home/caelestia.nix`):
 - Light/dark follows the scheme: the mod switches Zen, and the light/dark preference websites see, whenever caelestia's mode changes. Turning off **Follow Caelestia light/dark** in its settings hands that back to Zen's own setting (Settings > Look and Feel).
 - `profiles.ini` is Nix-managed, so `zenProfilePath` has to match the profile directory Zen actually uses; a mismatch opens a new empty profile (the old one stays on disk).
 - Sine and the mod don't self-update (disabled on purpose — their files are Nix-managed). Sine moves with the zen-browser flake input; CaelestiaZen is pinned by rev/hash and bumped by hand.
+- The extensions a new install starts with are the `extensions` list in `zen.nix`. Zen installs the missing ones from addons.mozilla.org on its next start after a deploy, and updates them itself from then on. In `about:addons` they can be switched off but not removed while they're on the list. Only the extensions are declared, not their settings: after a fresh install, sign in to Bitwarden and Proton VPN again and restore the rest from the backup of the profile (`~/.config/zen`). To add one, install it by hand, then copy its ID from `about:support` (Add-ons) and the last part of its addons.mozilla.org address into the list.
 
 ## Helium (`home/apps/helium.nix`)
 

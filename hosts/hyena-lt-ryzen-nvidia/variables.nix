@@ -34,11 +34,13 @@
   keyboardModel = "abnt2";
 
   # --- Monitors ---
-  # The built-in screen, at its native mode, scaled for its size by
-  # Hyprland. External monitors are laid out automatically; list them here
-  # (like hosts/hyena does) to pin their mode and position.
+  # The built-in screen, at its native mode and unscaled: it is a 15.6"
+  # 1920x1080 panel, and Hyprland's "auto" picks 1.5 for it, which leaves
+  # a 1280x720 desktop with everything too big. External monitors are laid
+  # out automatically; list them here (like hosts/hyena does) to pin their
+  # mode and position.
   monitors = [
-    { output = "eDP-1"; mode = "preferred"; position = "0x0"; scale = "auto"; }
+    { output = "eDP-1"; mode = "preferred"; position = "0x0"; scale = 1; }
   ];
 
   # --- Modules ---

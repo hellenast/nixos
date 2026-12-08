@@ -44,6 +44,14 @@ let
     # wouldn't run here. Only the extension uses this one: Java for
     # projects comes from mise (apps/dev.nix).
     "sonarlint.ls.javaHome" = pkgs.jre_headless.home;
+
+    # The Biome extension adds its site to the domains JSON schemas may be
+    # downloaded from (for biome.json's) when it isn't listed, by writing
+    # to this file. It can't, the file being read-only in the nix store,
+    # and VSCodium then opens it on every start with that change unsaved.
+    # Listed here, the extension leaves it alone. VSCodium's own trusted
+    # domains still apply: this adds to them.
+    "json.schemaDownload.trustedDomains"."https://biomejs.dev" = true;
   };
 
   # The extension ships as a versioned .vsix in the dots repo. Found by

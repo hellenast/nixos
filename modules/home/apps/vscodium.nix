@@ -34,6 +34,18 @@ let
 
   dots = inputs.caelestia-dots-src;
 
+  # The dots' settings, plus what the extensions above need on this system.
+  # Read as plain JSON: if the dots ever put comments in theirs, this stops
+  # evaluating and they have to be stripped first.
+  settings = builtins.fromJSON (builtins.readFile "${dots}/vscode/settings.json") // {
+    # SonarQube for IDE's language server is a Java program (21 or newer),
+    # and the extension from nixpkgs is the build without a JRE inside.
+    # Without this it can't start, and offers to download a JRE that
+    # wouldn't run here. Only the extension uses this one: Java for
+    # projects comes from mise (apps/dev.nix).
+    "sonarlint.ls.javaHome" = pkgs.jre_headless.home;
+  };
+
   # The extension ships as a versioned .vsix in the dots repo. Found by
   # suffix so a new version doesn't need a hand-edited name, and the
   # installed extension's directory name is derived from it.
@@ -76,7 +88,13 @@ let
   };
 in
 {
-  home.packages = [ vscodiumCaelestia ];
+  home.packages = [
+    vscodiumCaelestia
+    # The Biome extension runs a project's own Biome (node_modules) inside
+    # that project, and for any other file the `biome` on PATH. Without
+    # one it asks for a global install on every start.
+    pkgs.biome
+  ];
 
   # Text, source and config files open here; undeclared, they opened in
   # the browser. text/plain alone is enough for Thunar and other GTK apps:
@@ -120,7 +138,8 @@ in
 
   # The dots' settings already select the "Caelestia" colour theme, so
   # there's nothing to pick by hand once the extension is installed.
-  xdg.configFile."VSCodium/User/settings.json".source = "${dots}/vscode/settings.json";
+  xdg.configFile."VSCodium/User/settings.json".source =
+    (pkgs.formats.json { }).generate "vscodium-settings.json" settings;
   xdg.configFile."VSCodium/User/keybindings.json".source = "${dots}/vscode/keybindings.json";
   xdg.configFile."codium-flags.conf".source = "${dots}/vscode/flags.conf";
 

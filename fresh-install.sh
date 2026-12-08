@@ -37,7 +37,12 @@
 #  10. Evaluates the whole configuration before touching the disk, so a
 #      module combination that doesn't work is caught while nothing is lost.
 #  11. After a typed confirmation: disko (asks for the LUKS passphrase), the
-#      age key, nixos-install, the passwords.
+#      age key, nixos-install, the passwords. What nixos-install prints is
+#      kept on the new disk (/var/log/fresh-install). When it fails, the
+#      first error is shown again, with what the kernel reported meanwhile,
+#      and it's tried once more without asking (with less built at once, if
+#      a build was killed for lack of memory). A boot partition whose
+#      filesystem broke on the way is made again and written again.
 #  12. Copies the config to /etc/nixos (the deploy copy, docs/deploying.md),
 #      the collected tokens to ~/.config/sops/incoming, where `secrets init`
 #      takes them in after the first login (modules/home/secrets.nix),
@@ -1746,8 +1751,103 @@ run_disko() {
     done
 }
 
+# --- nixos-install: what it printed is kept, and what broke is dealt with ---
+
+# Where every nixos-install attempt's output goes: the new disk, so it's
+# also there after the reboot (/var/log/fresh-install on the new system).
+install_logs() { printf '%s\n' "${TARGET:?}/var/log/fresh-install"; }
+
+# Runs a command with everything it prints also written to a file.
+# `script` gives the command a terminal of its own, so Nix still draws its
+# status line, and Ctrl+C still stops the command and not this script.
+# Where there's no `script`, the command just runs.
+run_logged() {
+    local log=$1
+    shift
+    if command -v script >/dev/null; then
+        SHELL=$BASH script -qefc "$(printf '%q ' "$@")" "$log"
+    else
+        "$@"
+    fi
+}
+
+# That recording as plain text: no colours, and no status line (Nix
+# redraws it several times a second: an hour of those is most of the file).
+tidy_log() {
+    sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r$//' "$1" | tr '\r' '\n' \
+        | grep -avE '^[[:space:]]*$|^\[[0-9.]+[/ ][^]]*(built|copied|DL)[^]]*\]|^Script (started|done) on ' || true
+}
+
+# The first error in an attempt's log, with what Nix printed under it: the
+# end of the failed build's own output. On screen it's pushed out of view
+# by the errors that follow, one for every package that needed that one.
+first_error() { awk '/^error:/ { if (seen++) exit } seen { print; if (++n == 45) exit }' "$1"; }
+
+# What the kernel logged as an error from a moment on (seconds since 1970):
+# a build killed for lack of memory, a disk or filesystem error.
+kernel_errors() { journalctl -k -q --no-pager -o cat -p err --since "@$1" 2>/dev/null || true; }
+
+# The boot partition as disko mounted it, to check it and, if it comes to
+# that, make it again: its device and its mount options. Empty for a
+# layout without a FAT partition at /boot, which turns all of this off.
+BOOT_DEV='' BOOT_OPTS=''
+BOOT_DAMAGE='' # how it was found damaged, in words
+
+remember_boot_partition() {
+    BOOT_DEV='' BOOT_OPTS=''
+    [[ $(findmnt -nro FSTYPE -M "$TARGET/boot" 2>/dev/null) == vfat ]] || return 0
+    BOOT_DEV=$(findmnt -nro SOURCE -M "$TARGET/boot")
+    BOOT_OPTS=$(findmnt -nro OPTIONS -M "$TARGET/boot" | tr ',' '\n' | grep -vxE 'r[ow]' | paste -sd, || true)
+    BOOT_OPTS=rw${BOOT_OPTS:+,$BOOT_OPTS}
+}
+
+mount_boot_partition() {
+    mount -t vfat -o "$BOOT_OPTS" "$BOOT_DEV" "$TARGET/boot" \
+        || die "Couldn't mount the boot partition again. By hand: mount $BOOT_DEV $TARGET/boot — then: sudo fresh-install --resume"
+}
+
+# Whether the boot partition's filesystem is damaged; BOOT_DAMAGE says how.
+# The kernel's FAT driver makes a filesystem read-only the moment it finds
+# damage in it (and installing the boot loader then fails): that's the
+# sign. With `deep`, fsck also reads through all of it, unmounted for
+# that: after an install that reported nothing, for damage nothing has run
+# into yet — it would show up as a machine that doesn't start.
+boot_partition_damaged() {
+    local out status=0
+    [[ -n $BOOT_DEV ]] && mountpoint -q "$TARGET/boot" || return 1
+    if [[ ,$(findmnt -nro FS-OPTIONS -M "$TARGET/boot"), == *,ro,* ]]; then
+        BOOT_DAMAGE="the kernel found it damaged and made it read-only"
+        return 0
+    fi
+    [[ ${1-} == deep ]] && command -v fsck.vfat >/dev/null || return 1
+    sync
+    umount "$TARGET/boot" 2>/dev/null || return 1
+    out=$(fsck.vfat -n "$BOOT_DEV" 2>&1) || status=$?
+    mount_boot_partition
+    # 1: errors in the filesystem. Anything else it couldn't check.
+    ((status == 1)) || return 1
+    printf '%s\n' "$out" >>"$(install_logs)/boot-partition-fsck.log"
+    BOOT_DAMAGE="fsck found errors in it"
+    return 0
+}
+
+# Makes the boot partition's filesystem again, empty, mounted as it was.
+# Nothing is lost: all that's ever on it is what nixos-install's last step
+# writes (the boot loader, kernels and initrds), and that step runs again.
+rebuild_boot_partition() {
+    local by_hand="By hand: umount $TARGET/boot; mkfs.vfat -F 32 $BOOT_DEV; mount $BOOT_DEV $TARGET/boot — then: sudo fresh-install --resume"
+    if mountpoint -q "$TARGET/boot"; then
+        umount "$TARGET/boot" || die "Couldn't unmount the damaged boot partition. $by_hand"
+    fi
+    mkfs.vfat -F 32 "$BOOT_DEV" >/dev/null || die "Couldn't make the boot partition's filesystem again. $by_hand"
+    mount_boot_partition
+    printf '%s: %s; made again\n' "$(date '+%F %T')" "$BOOT_DAMAGE" >>"$(install_logs)/boot-partition-rebuilt"
+}
+
 install_nixos() {
     local ram_gib cpus jobs=auto cores=0 tmp=${TARGET:?}/var/tmp/fresh-install
+    local logs attempt log since status kernel damaged rebuilt=0 retried=0
+    logs=$(install_logs)
     step "Installing NixOS"
     info "It downloads several GiB and builds a few packages from source (the caelestia shell,"
     info "quickshell, Millennium, ...): on a laptop, allow an hour or more. Nix's status line"
@@ -1766,16 +1866,89 @@ install_nixos() {
         cores=$((cpus < 4 ? cpus : 4))
         info "With ${ram_gib} GB of RAM: $jobs build(s) at a time, $cores thread(s) each."
     fi
-    mkdir -p "$tmp"
+    mkdir -p "$tmp" "$logs"
+    # Numbered on from a stopped install's (--resume).
+    attempt=$(find "$logs" -maxdepth 1 -name 'nixos-install-*.log' | wc -l)
+    if [[ -z $BOOT_DEV ]]; then remember_boot_partition; fi
+    if [[ -n $BOOT_DEV ]] && ! mountpoint -q "$TARGET/boot"; then mount_boot_partition; fi
 
     # Ctrl+C stops nixos-install, not this script: the loop then asks.
     trap ':' INT
-    # --no-root-passwd: both passwords are set right after, from the hashes
-    # asked for up front. --no-channel-copy: a flake system has no use for
-    # the ISO's channel.
-    until TMPDIR=$tmp nixos-install --flake "$CONFIG_DIR#$HOST" --root "$TARGET" \
-        --no-root-passwd --no-channel-copy --max-jobs "$jobs" --cores "$cores"; do
-        warn "nixos-install stopped or failed."
+    while :; do
+        attempt=$((attempt + 1))
+        log=$logs/nixos-install-$attempt.log
+        since=$(date +%s)
+        status=0
+        # --no-root-passwd: both passwords are set right after, from the
+        # hashes asked for up front. --no-channel-copy: a flake system has
+        # no use for the ISO's channel.
+        run_logged "$log.raw" env TMPDIR="$tmp" nixos-install --flake "$CONFIG_DIR#$HOST" --root "$TARGET" \
+            --no-root-passwd --no-channel-copy --max-jobs "$jobs" --cores "$cores" || status=$?
+        if [[ -f $log.raw ]]; then
+            tidy_log "$log.raw" >"$log"
+            rm -f "$log.raw"
+        fi
+        kernel=$(kernel_errors "$since")
+        if [[ -n $kernel ]]; then printf '%s\n' "$kernel" >"$logs/kernel-$attempt.log"; fi
+
+        damaged=0
+        if ((status == 0)); then
+            # Done, unless the boot partition it just wrote doesn't hold up.
+            boot_partition_damaged deep || break
+            damaged=1
+            warn "nixos-install finished, but the boot partition isn't sound ($BOOT_DAMAGE): the machine might not start from it."
+        else
+            warn "nixos-install stopped or failed."
+            if [[ -s $log ]]; then
+                if grep -aq '^error:' "$log"; then
+                    info "The first error (the ones after it on screen are what needed this to build):"
+                    first_error "$log" | sed 's/^/      /'
+                fi
+                info "All of this attempt's output: $log"
+            fi
+            if [[ -n $kernel ]]; then
+                info "The kernel reported, meanwhile:"
+                tail -n 8 <<<"$kernel" | sed 's/^/      /'
+            fi
+            if boot_partition_damaged; then
+                damaged=1
+                warn "The boot partition's filesystem broke ($BOOT_DAMAGE), so the boot loader couldn't be installed."
+            fi
+        fi
+
+        if ((damaged)); then
+            rebuilt=$((rebuilt + 1))
+            # Once, without asking. Again is for someone to see: a healthy
+            # machine doesn't do this.
+            if ((rebuilt == 1)) || confirm "That's the boot partition damaged $rebuilt times. Make it again and retry?" y; then
+                rebuild_boot_partition
+                ok "Made the boot partition's filesystem again; nothing else is redone. Trying again."
+                continue
+            fi
+            # Declined. After an install that otherwise finished, it stands;
+            # after one that failed, what's next is theirs to say too.
+            if ((status == 0)); then
+                warn "Left as it is."
+                break
+            fi
+            retried=1
+        fi
+
+        if grep -qi 'out of memory' <<<"$kernel"; then
+            jobs=1
+            cores=$((cores == 0 ? cpus : cores))
+            cores=$((cores > 1 ? cores / 2 : 1))
+            warn "A build was killed for lack of memory. From here on: one build at a time, $cores thread(s)."
+        fi
+        # The first failure retries by itself: most are a download that
+        # stalled or a build that ran out of memory, and nobody has to be
+        # watching for those. Not after Ctrl+C (130), which is someone
+        # wanting it stopped.
+        if ((status != 130 && retried == 0)); then
+            retried=1
+            info "Trying again once by itself; it keeps what's already downloaded and built."
+            continue
+        fi
         if ! confirm "Try again? It keeps what's already downloaded and built." y; then
             trap 'exit 130' INT
             die "Stopped. The new system stays mounted at $TARGET: \`sudo fresh-install --resume\` carries on from here (until the live system reboots)."
@@ -1792,7 +1965,7 @@ save_state() {
     local name
     (
         umask 077
-        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND; do
+        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS; do
             printf '%s=%q\n' "$name" "${!name-}"
         done >"$WORK/state"
     )
@@ -1886,6 +2059,21 @@ unmount_install() {
     done
 }
 
+# What went wrong on the way, said once more at the end, where it's read.
+install_trouble() {
+    local logs tries rebuilds
+    logs=$(install_logs)
+    [[ -d $logs ]] || return 0
+    tries=$(find "$logs" -maxdepth 1 -name 'nixos-install-*.log' | wc -l)
+    if ((tries > 1)); then
+        info "nixos-install took $tries tries. What each printed is kept in /var/log/fresh-install on the new system."
+    fi
+    if [[ -f $logs/boot-partition-rebuilt ]]; then
+        rebuilds=$(wc -l <"$logs/boot-partition-rebuilt")
+        warn "The boot partition's filesystem was damaged during the install ($rebuilds time(s)) and made again. The install is complete, but a healthy machine doesn't do that: test its memory before relying on it (boot this stick again and pick Memtest86+ in its menu; a few hours, or overnight)."
+    fi
+}
+
 finish() {
     step "Installed"
     rm -f "$WORK/age-key.txt"
@@ -1894,6 +2082,7 @@ finish() {
     fi
     info "Still to do after the first boot (docs/installing.md): restore /home and, if you"
     info "kept them, the Windows VM disk and Waydroid's data; then docs/manual-setup.md."
+    install_trouble
     if [[ -n $PERSONAL_FOUND ]]; then
         warn "The stick still holds the tokens ($PERSONAL_FOUND) in plain text, in personal-secrets/. Once \`secrets init\` has taken them in on the new system, empty those files."
     fi
@@ -1959,6 +2148,7 @@ main() {
     confirm_wipe
     free_install_root
     run_disko
+    remember_boot_partition
     if [[ -n $AGE_KEY ]]; then
         install -D -m 0400 -o root -g root "$AGE_KEY" "$TARGET/var/lib/sops-nix/key.txt"
         ok "Age key installed to /var/lib/sops-nix/key.txt."

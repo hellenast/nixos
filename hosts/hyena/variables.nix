@@ -7,6 +7,10 @@
   # --- Hardware ---
   # Laptop features: battery, brightness, lid, suspend.
   isLaptop = false;
+  # The machine's maker, for its own platform controls: "asus" turns on
+  # asusd (fan profiles, battery charge limit; system/power.nix). "" for
+  # none.
+  vendor = "";
   # "amd" or "intel".
   cpu = "amd";
   # Every GPU vendor in the machine: "amd", "intel" and/or "nvidia".

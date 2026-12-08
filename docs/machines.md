@@ -6,7 +6,7 @@ The repo describes several machines, one folder each in `hosts/`. A folder's nam
 |---|---|
 | `hyena` | The desktop: AMD CPU, AMD graphics (a Radeon RX 9060 XT, plus the CPU's own), two monitors, US keyboard with dead keys. |
 | `hyena-lt-home` | The home laptop: Intel CPU and its integrated graphics, ABNT2 keyboard. |
-| `hyena-lt-work` | The work laptop: AMD CPU and its integrated graphics, plus an NVIDIA GPU for what's offloaded to it, ABNT2 keyboard. |
+| `hyena-lt-ryzen-nvidia` | The work laptop, an ASUS TUF Gaming A15: AMD Ryzen CPU without integrated graphics, so an NVIDIA RTX 2050 runs everything, ABNT2 keyboard. |
 
 ## Where the settings are
 
@@ -21,6 +21,7 @@ Both variables files reach every module as plain arguments (`specialArgs`), like
 | Variable | What it does |
 |---|---|
 | `isLaptop` | `true`: suspend on lid close, battery and power-profile support, and brightness and the battery icon in the shell (see [Laptops](#laptops)). `false`: the machine never sleeps on its own. |
+| `vendor` | The machine's maker, for its own platform controls: `"asus"` turns on asusd and a battery charge limit (see [Laptops](#laptops)); `""` for none. Only laptops have one (a desktop built on an ASUS motherboard stays `""`). `fresh-install.sh` reads the maker from the firmware and offers to correct it, so a machine set up from a copy of another doesn't keep that one's. |
 | `cpu` | `"amd"` or `"intel"`. Turns on Intel's thermal daemon on Intel laptops. (Microcode and KVM come from `hardware-configuration.nix`.) |
 | `gpus` | Every GPU vendor in the machine: `"amd"`, `"intel"` and/or `"nvidia"`. Drives `modules/system/gpu.nix`: the driver loaded in the initrd for a native-resolution boot screen, Intel's video decoding, the NVIDIA driver, and PRIME when NVIDIA sits next to integrated graphics. |
 | `gpuBusIds` | For NVIDIA PRIME only: the PCI address of each GPU, e.g. `{ amd = "PCI:6:0:0"; nvidia = "PCI:1:0:0"; }` (decimal; `lspci -D` shows them in hex). `fresh-install.sh` detects them. `{ }` elsewhere. |
@@ -30,7 +31,7 @@ Both variables files reach every module as plain arguments (`specialArgs`), like
 | `monitors` | Hyprland outputs (`hyprctl monitors`) in order: `output`, `mode`, `position`, and optionally `scale` (default 1, or `"auto"`) and `transform` (0 = normal, 1 = 90°, 2 = 180°, 3 = 270°). Outputs not listed, like a laptop's external monitor, are laid out automatically at their preferred mode. The laptops list only the built-in screen, `eDP-1`, at `"preferred"` mode and `"auto"` scale. |
 | `disabledModules` | Files in `modules/` this machine leaves out, e.g. `"gaming/vr.nix"` or `"home/apps/spotify.nix"` (the `home/` ones are home-manager modules). Every other module in `modules/default.nix` and `modules/home/default.nix` is installed. `fresh-install.sh`'s module picker writes this list. |
 
-The laptops leave out the Windows VM and its virtual mic (`virtualisation/windows-vm.nix`, `virtualisation/audio-routing.nix`): both are built around the desktop's USB mic, and the VM starts at boot. `hyena-lt-home` also leaves out VR (`gaming/vr.nix`), which integrated graphics can't render.
+The laptops leave out the Windows VM and its virtual mic (`virtualisation/windows-vm.nix`, `virtualisation/audio-routing.nix`): both are built around the desktop's USB mic, and the VM starts at boot. `hyena-lt-home` also leaves out VR (`gaming/vr.nix`), which integrated graphics can't render. `hyena-lt-ryzen-nvidia` also leaves out the macro pad (`desktop/macropad.nix`), VR (its RTX 2050 is below what SteamVR needs), Waydroid and the Beeper bridges, which run on one machine at a time ([beeper-bridges.md](beeper-bridges.md)).
 
 ## Laptops
 
@@ -41,15 +42,20 @@ With `isLaptop = true`:
 - **Battery and power.** UPower feeds the shell's battery icon and low-battery warnings; power-profiles-daemon adds the power saver / balanced / performance switch to the shell's dashboard; Intel CPUs get thermald.
 - **The shell.** The battery icon, the brightness OSD and changing brightness by scrolling on the bar are on (`modules/home/caelestia.nix`). These are in the shell's initial `~/.config/caelestia/shell.json`, which is only written once, the first time home-manager runs on the machine: switching an installed machine to `isLaptop = true` later needs `rm ~/.config/caelestia/shell.json` and a rebuild to pick them up.
 
+- **ASUS** (`vendor = "asus"`, `hyena-lt-ryzen-nvidia`). asusd, ASUS's own daemon: the Silent / Balanced / Performance fan profiles follow the shell's power-profile switch, and `asusctl` and the ROG Control Center app control the keyboard backlight and the rest. Charging stops at 80%, which keeps far more of the battery's capacity over years on the charger; `asusctl battery oneshot` charges to full once, until the next boot (`modules/system/power.nix`).
+
 Touchpad, gestures and the brightness keys need nothing here: the caelestia dots' Hyprland config already handles them.
 
-## NVIDIA (`hyena-lt-work`)
+## NVIDIA (`hyena-lt-ryzen-nvidia`)
 
-The AMD integrated graphics run the desktop and the built-in screen; the NVIDIA GPU only runs what's offloaded to it, and powers off entirely the rest of the time (`modules/system/gpu.nix`):
+Its Ryzen 7 7435HS has no integrated graphics, so `gpus = [ "nvidia" ]` and the NVIDIA GPU drives the desktop and the built-in screen itself: no PRIME, no `gpuBusIds`, no `nvidia-offload` (`modules/system/gpu.nix`):
 
-- Run an app on it with `nvidia-offload <command>`. For a Steam game, set its launch options to `nvidia-offload %command%`.
-- The driver uses NVIDIA's open kernel modules, their recommendation for Turing (GTX 16xx, RTX 20xx) and newer. On an older card, set `hardware.nvidia.open = false` in `gpu.nix`.
-- PRIME needs the PCI address of both GPUs (`gpuBusIds`). The ones committed for this laptop are typical values, not its own, until `fresh-install.sh` installs it and detects them.
+- Hyprland runs on NVIDIA with the session variables its wiki asks for: VA-API through `nvidia-vaapi-driver`, and NVIDIA's GLX.
+- Dynamic Boost (`nvidia-powerd`) moves power between the CPU and the GPU toward whichever is busy.
+- The driver uses NVIDIA's open kernel modules, their recommendation for Turing (GTX 16xx, RTX 20xx) and newer, which the RTX 2050 is. On an older card, set `hardware.nvidia.open = false` in `gpu.nix`.
+- Plymouth's splash stays at the firmware's resolution, since NVIDIA's driver isn't loaded in the initrd.
+
+A machine with NVIDIA next to integrated graphics (`gpus = [ "amd" "nvidia" ]` or `[ "intel" "nvidia" ]`) gets PRIME render offload instead: the integrated GPU runs the desktop, the NVIDIA one only what's started with `nvidia-offload <command>` (`nvidia-offload %command%` in a Steam game's launch options), and powers off the rest of the time. PRIME needs both GPUs' PCI addresses in `gpuBusIds`, which `fresh-install.sh` detects.
 
 ## Adding a machine
 

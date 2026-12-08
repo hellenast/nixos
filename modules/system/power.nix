@@ -1,8 +1,9 @@
-{ lib, isLaptop, cpu, ... }:
+{ lib, pkgs, isLaptop, cpu, vendor, ... }:
 
 # How the machine sleeps and handles power, from isLaptop in its
 # hosts/<name>/variables.nix: the desktop never sleeps on its own; laptops
-# suspend, and get battery and power-profile support for the shell.
+# suspend, and get battery and power-profile support for the shell; ASUS
+# laptops (vendor) also get asusd and a battery charge limit.
 {
   config = lib.mkMerge [
     (lib.mkIf (!isLaptop) {
@@ -52,6 +53,32 @@
       # Intel's thermal daemon keeps the CPU from overheating or throttling
       # hard under sustained load. Intel CPUs only.
       services.thermald.enable = cpu == "intel";
+    })
+
+    # ASUS laptops (vendor = "asus"): asusd, ASUS's own daemon for their
+    # platform controls — the Silent / Balanced / Performance fan profiles
+    # (through power-profiles-daemon, so the shell's switch drives them),
+    # keyboard backlight, and the battery's charge limit. `asusctl` and the
+    # ROG Control Center app come with it.
+    (lib.mkIf (isLaptop && vendor == "asus") {
+      services.asusd.enable = true;
+
+      # Stops charging at 80%: a laptop that lives on its charger keeps much
+      # more of its battery's capacity over the years. Set through asusctl
+      # once asusd is up, rather than in asusd.ron, whose format changes
+      # between asusctl versions; asusd would otherwise restore its own
+      # saved limit at every start. For a full charge before a trip:
+      # `asusctl battery oneshot` (until the next boot).
+      systemd.services.asus-charge-limit = {
+        description = "Battery charge limit (asusctl)";
+        after = [ "asusd.service" ];
+        requires = [ "asusd.service" ];
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${pkgs.asusctl}/bin/asusctl battery limit 80";
+        };
+      };
     })
   ];
 }

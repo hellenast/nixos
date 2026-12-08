@@ -41,7 +41,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 The same check for one machine, here, before pushing (about ten seconds):
 
 ```
-nix eval --raw ~/nixos#nixosConfigurations.hyena-lt-work.config.system.build.toplevel.drvPath
+nix eval --raw ~/nixos#nixosConfigurations.hyena-lt-ryzen-nvidia.config.system.build.toplevel.drvPath
 ```
 
 It prints a `/nix/store/...drv` path when all is well, and the error otherwise. Files not yet added to git aren't seen: `git add` them first.

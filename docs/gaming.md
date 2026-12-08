@@ -8,7 +8,7 @@ Modules: `modules/gaming/`. The Steam client's caelestia theme is covered in [th
 
 ## The NVIDIA laptop (`system/gpu.nix`)
 
-- On `hyena-lt-work`, games run on the AMD integrated graphics unless offloaded to the NVIDIA GPU: set a Steam game's launch options to `nvidia-offload %command%` (with GameMode too: `nvidia-offload gamemoderun %command%`), and start anything else with `nvidia-offload <command>`. See [machines.md](machines.md#nvidia-hyena-lt-work).
+- On `hyena-lt-ryzen-nvidia`, everything already runs on the NVIDIA GPU (there's no integrated one): nothing to set per game. On a machine with NVIDIA next to integrated graphics, games run on the integrated GPU unless offloaded: set a Steam game's launch options to `nvidia-offload %command%` (with GameMode too: `nvidia-offload gamemoderun %command%`), and start anything else with `nvidia-offload <command>`. See [machines.md](machines.md#nvidia-hyena-lt-ryzen-nvidia).
 
 ## Minecraft Java Edition (`minecraft.nix`)
 

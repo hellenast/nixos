@@ -1,4 +1,4 @@
-{ lib, pkgs, gpus, gpuBusIds, ... }:
+{ lib, pkgs, isLaptop, gpus, gpuBusIds, ... }:
 
 # GPU drivers, from the machine's `gpus` (hosts/<name>/variables.nix).
 # AMD and Intel run on the kernel's own drivers and Mesa, so they need
@@ -10,6 +10,10 @@ let
   # NVIDIA next to integrated graphics: the integrated GPU runs the desktop
   # and the built-in screen, and the NVIDIA one only what's offloaded to it.
   hybrid = has "nvidia" && (has "amd" || has "intel");
+
+  # NVIDIA alone (hyena-lt-ryzen-nvidia: a CPU without integrated
+  # graphics): it runs the desktop and the built-in screen too.
+  nvidiaOnly = has "nvidia" && !hybrid;
 in
 {
   # 32-bit support is for 32-bit games under Steam/Proton, and Wine (Bottles).
@@ -19,6 +23,17 @@ in
     # Hardware video decoding (VA-API) on Intel, for browsers and VLC:
     # Broadwell (2014) and newer. AMD's is part of Mesa already.
     extraPackages = lib.optionals (has "intel") [ pkgs.intel-media-driver ];
+  };
+
+  # With NVIDIA running the desktop, Hyprland's wiki asks for these: VA-API
+  # through nvidia-vaapi-driver (hardware.nvidia adds it by itself, as
+  # videoAcceleration), using NVDEC directly, and GLX from NVIDIA's library
+  # rather than Mesa's. On a hybrid laptop they'd send the integrated GPU's
+  # apps to the wrong driver, so only here.
+  environment.sessionVariables = lib.mkIf nvidiaOnly {
+    LIBVA_DRIVER_NAME = "nvidia";
+    NVD_BACKEND = "direct";
+    __GLX_VENDOR_LIBRARY_NAME = "nvidia";
   };
 
   # The GPU driver loads by itself, but only once stage 2 gets to it. Until
@@ -46,6 +61,12 @@ in
     # Hybrid laptops: powers the NVIDIA GPU off entirely whenever nothing is
     # offloaded to it, which is most of the time.
     powerManagement.finegrained = hybrid;
+    # Dynamic Boost (nvidia-powerd) moves power between the CPU and the GPU
+    # within a laptop's shared budget, toward whichever is busy — more GPU
+    # headroom in games, more CPU in builds. Only on laptops where NVIDIA is
+    # the only GPU (hyena-lt-ryzen-nvidia's RTX 2050 supports it); not every
+    # laptop GPU does.
+    dynamicBoost.enable = isLaptop && nvidiaOnly;
 
     prime = lib.mkIf hybrid {
       # Apps run on the integrated GPU unless started through

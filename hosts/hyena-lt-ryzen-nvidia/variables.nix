@@ -1,6 +1,6 @@
-# hyena-lt-work: the work laptop. AMD CPU, whose integrated graphics run
-# the desktop, plus an NVIDIA GPU for what's offloaded to it (PRIME). ABNT2
-# keyboard.
+# hyena-lt-ryzen-nvidia: the work laptop, an ASUS TUF Gaming A15. AMD Ryzen
+# CPU without integrated graphics, so its NVIDIA GPU (an RTX 2050) runs
+# everything, the built-in screen included: no PRIME. ABNT2 keyboard.
 #
 # Every machine in hosts/ sets all of these; docs/machines.md explains each
 # one. The hostname is this folder's name.
@@ -8,17 +8,20 @@
   # --- Hardware ---
   # Laptop features: battery, brightness, lid, suspend.
   isLaptop = true;
+  # The machine's maker, for its own platform controls: "asus" turns on
+  # asusd (fan profiles, battery charge limit; system/power.nix). "" for
+  # none.
+  vendor = "asus";
   # "amd" or "intel".
   cpu = "amd";
-  # Every GPU vendor in the machine: "amd", "intel" and/or "nvidia".
-  gpus = [ "amd" "nvidia" ];
-  # PCI addresses for NVIDIA PRIME, as "PCI:bus:device:function" in decimal
-  # (`lspci` shows them in hex). fresh-install.sh detects and sets them;
-  # these are typical values, not this laptop's.
-  gpuBusIds = { amd = "PCI:6:0:0"; nvidia = "PCI:1:0:0"; };
-  # The disk fresh-install.sh installs on (modules/system/disko.nix). It
-  # sets this to the disk picked during the install.
-  disk = "/dev/disk/by-id/set-by-fresh-install";
+  # Every GPU vendor in the machine: "amd", "intel" and/or "nvidia". Only
+  # NVIDIA: the Ryzen 7 7435HS has no integrated graphics.
+  gpus = [ "nvidia" ];
+  # PCI addresses for NVIDIA PRIME; not needed with a single GPU.
+  gpuBusIds = { };
+  # The disk fresh-install.sh installs on (modules/system/disko.nix): the
+  # Samsung NVMe.
+  disk = "/dev/disk/by-id/nvme-SAMSUNG_MZVL8512HELU-00BTW_S7J1NX4X668372";
 
   # --- Keyboard ---
   # TTY keymap (`localectl list-keymaps`): plain virtual consoles, and the
@@ -42,8 +45,11 @@
   # Files in modules/ this machine leaves out. fresh-install.sh's module
   # picker writes this.
   disabledModules = [
+    "desktop/macropad.nix"              # the macro pad stays with the desktop
+    "gaming/vr.nix"                     # an RTX 2050 is below what ALVR/SteamVR need
     "virtualisation/windows-vm.nix"     # built around the desktop's USB mic, and starts at boot
     "virtualisation/audio-routing.nix"  # the Windows VM's virtual mic
+    "virtualisation/waydroid.nix"
     "apps/beeper-bridges.nix"           # runs on one machine only: the desktop, then the cloud server
   ];
 }

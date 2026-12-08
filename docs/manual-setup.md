@@ -3,7 +3,7 @@
 Things a plain `nixos-rebuild switch` can't do — either because they're interactive (logins, device pairing, 2FA) or because they involve real stateful data Nix deliberately doesn't touch.
 
 Topic pages:
-- [Secrets](secrets.md) — the age key, needed before the first rebuild that decrypts anything
+- [Secrets](secrets.md) — the age key, needed before the first rebuild that decrypts anything; and your own tokens, encrypted with a key only you hold
 - [ProtonVPN](protonvpn.md) — getting and encrypting the WireGuard config
 - [Caelestia theming](theming.md) — one-time steps for Spotify, Spotube, Vesktop, VSCodium, Zen, Helium, ZapZap, Beeper, qBittorrent, Steam
 - [Gaming](gaming.md) — GameMode, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR headset
@@ -26,10 +26,15 @@ Topic pages:
 3. Paste the printed auth key into Amazfish: Settings > Device > Auth Key.
 4. Repeat 2–3 whenever the watch is unpaired and re-paired.
 
-## Docker / Rancher (`apps/dev.nix`)
+## Development (`apps/dev.nix`)
 
-- Neither starts at boot, to avoid idle resource use. Any `docker` command starts the daemon on demand; Rancher needs `systemctl start docker-rancher`.
-- The first visit to the Rancher GUI (`https://localhost:8443`) walks through its own admin account setup.
+- **Languages.** The first activation installs mise's defaults (Node LTS, Python 3, Bun, pnpm) and rustup's stable toolchain, if the network is up; otherwise the next one does. In a project, `mise install` installs the versions it asks for (from its `mise.toml`, `.nvmrc`, `.node-version`, `.python-version`, the `packageManager` in its `package.json`, ...), and `mise use <tool>@<version>` pins one there. `mise use -g` changes the defaults for this user. Rust follows `rust-toolchain.toml` by itself.
+- **Tokens.** Keep them in your own encrypted secrets, not in dotfiles: `secrets init`, then `secrets edit` ([secrets.md](secrets.md#your-own-secrets-homesecretsnix)). Private npm registries go in its `npmrc` entry (never a repo's `.npmrc`).
+- **GitHub.** Put a token in `secrets edit` as `GH_TOKEN`, then run `gh auth setup-git`, so git's HTTPS clones and pushes go through gh with it. Skip `gh auth login`: without a keyring, it would write the token to `~/.config/gh/hosts.yml` in plain text.
+- **Docker registry logins in pass.** Create a GPG key (`gpg --full-generate-key`), run `pass init <key id>`, and put `{"credsStore": "pass"}` in `~/.docker/config.json`. After that, `docker login` stores its token encrypted in pass, and gpg-agent asks for the key's passphrase when it's needed.
+- **Docker and Rancher.** Neither starts at boot, to avoid idle resource use. Any `docker` command starts the daemon on demand; Rancher needs `systemctl start docker-rancher`. The first visit to the Rancher GUI (`https://localhost:8443`) walks through its own admin account setup.
+- **Cloud sign-ins.** `az login`, then `az aks get-credentials ...` and `kubelogin convert-kubeconfig -l azurecli` for an AKS cluster; Tilt picks up the kubeconfig's current context. SonarCloud/SonarQube need a personal token for `sonar-scanner`: `SONAR_TOKEN` in `secrets edit`.
+- **Playwright.** Install its browsers with `npx playwright install chromium firefox` (`--with-deps` runs apt, which NixOS doesn't have). WebKit needs more than nix-ld provides; run those tests in Microsoft's image, matching the project's Playwright version: `docker run --rm -it --ipc=host -v "$PWD":/work -w /work mcr.microsoft.com/playwright:v<version>-noble npx playwright test --project=webkit`.
 
 ## Claude Code (`apps/ai.nix`)
 

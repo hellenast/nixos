@@ -18,7 +18,7 @@ Until step 1 is done on a machine, its nightly run does nothing.
 
 ## What's in it
 
-- The home folder, **without** what can be downloaded or rebuilt again: the `Downloads` folder, disk images (`~/isos`), caches, installed games and the Wine/Proton builds that run them, Flatpak apps, `node_modules` and build folders in projects.
+- The home folder, **without** what can be downloaded or rebuilt again: the `Downloads` folder, disk images (`~/isos`), caches, installed games and the Wine/Proton builds that run them, Flatpak apps, language toolchains (mise's, rustup's) and npm/cargo download caches, `node_modules` and build folders in projects.
 - Game saves and settings are kept: Steam's `userdata`, and every Wine/Proton prefix minus its copy of Windows and `Program Files`.
 - The age key (`/var/lib/sops-nix`), and the Beeper bridges' and transcriber's data (`/var/lib/beeper-bridges`, `/var/lib/beeper-transcriber`).
 

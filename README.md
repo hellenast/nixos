@@ -22,7 +22,7 @@ modules/
   gaming/            Steam (+ Millennium theme), Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR
   virtualisation/    Windows VM + its virtual mic, Waydroid
   network/           ProtonVPN split tunnel, Tor
-  home/              home-manager: caelestia, Hyprland config, terminal, apps
+  home/              home-manager: caelestia, Hyprland config, terminal, your own secrets, apps
 server/              the Oracle Cloud server, for the self-hosted Beeper bridges
 docs/
 ```

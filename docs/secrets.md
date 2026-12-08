@@ -1,5 +1,19 @@
 # Secrets
 
+Two kinds: the machines' secrets, below, and [your own](#your-own-secrets-homesecretsnix) (work and personal tokens).
+
+## Which secret goes where
+
+| Secret | Kept in | Why there |
+|---|---|---|
+| Tokens you create and use yourself: private npm registries, GitHub, SonarCloud/SonarQube, Azure DevOps, API keys | Your own secrets (`home/secrets.nix`) | Long-lived and personal: encrypted for a key only you hold, decrypted only while you're logged in. |
+| ProtonVPN WireGuard config | `secrets/secrets.yaml` (`system/secrets.nix`) | Read by a root service at boot, before anyone logs in, and the same on every machine: the shared machine key. |
+| The backup repository's password | pass (`system/backup.nix`) | Made per machine on the first backup and read by the nightly run at 04:00, usually with nobody logged in. |
+| Docker registry logins | pass, through `docker-credential-pass` (`apps/dev.nix`) | Docker only stores logins through a credential helper program; pass is one, and already encrypted. |
+| Sign-in sessions the tools keep themselves: `az`, kubelogin, Tilt, Claude Code, Proton Drive | Each tool's own files | Rewritten by the tool on every refresh, and they expire. The full-disk encryption covers them; there's no long-lived token to move. |
+
+Not covered by any of these: a project's own `.env` files, which stay plain text in the project's folder. Keep long-lived secrets out of them where the project allows (an `NPM_TOKEN`-style variable from your own secrets' `env` instead), and leave them out of git.
+
 Secrets are managed with [sops-nix](https://github.com/Mic92/sops-nix) (`modules/system/secrets.nix`, which also installs the `sops` and `age-keygen` commands used below). Currently there's one: the ProtonVPN WireGuard config ([protonvpn.md](protonvpn.md)), in `secrets/secrets.yaml`.
 
 ## How it works
@@ -31,3 +45,23 @@ SOPS_AGE_KEY_FILE=/path/to/key.txt sops secrets/secrets.yaml
 ```
 
 (or without the variable if the key is at sops' default lookup path). It opens the decrypted file in `$EDITOR` and re-encrypts on save. Deploy as usual afterwards — the deploy command copies `secrets/` too ([deploying.md](deploying.md)).
+
+## Your own secrets (`home/secrets.nix`)
+
+Tokens that belong to a person rather than to the machines — a private npm registry's, GitHub's, SonarCloud's, a cloud CLI's — get their own sops file, encrypted for an age key only that person holds. `secrets/secrets.yaml` above is readable by everyone with the shared machine key, so these stay out of it. Neither the key nor the encrypted file is in this repo: both live in `~/.config/sops`.
+
+**Setting it up**, once per user:
+
+1. `secrets init` makes the key (`~/.config/sops/age/keys.txt`) and the encrypted file (`~/.config/sops/secrets.yaml`). If there's an `~/.npmrc` already, it becomes the file's `npmrc` entry, and the plain file is removed once the encrypted copy has been read back and matches it.
+2. `secrets key` prints the key. Keep a copy outside this machine (Bitwarden): without it, the file can't be read again. The nightly backup ([backups.md](backups.md)) also holds both, inside its encrypted repository.
+3. `secrets edit` opens the file decrypted in `$EDITOR` (nano if unset) and re-encrypts it on save. It has two entries:
+   - **`env`**: `KEY=value` lines, exported in every fish shell. For example `GH_TOKEN` (used by `gh`, and by git over HTTPS once `gh auth setup-git` has run), `SONAR_TOKEN` (sonar-scanner), `NPM_TOKEN`, `AZURE_DEVOPS_EXT_PAT`.
+   - **`npmrc`**: the whole of `~/.npmrc`, registries and tokens included. It's linked to `~/.npmrc`, so npm finds it where it always does.
+
+Changes apply as soon as `secrets edit` exits, in new shells.
+
+**Moving tokens out of plain-text files.** `secrets init` takes `~/.npmrc` in by itself (step 1), and on a fresh install the `env` and `npmrc` collected on the install stick before the old system was erased, which `fresh-install.sh` left in `~/.config/sops/incoming` ([installing.md](installing.md)); the plain copies are removed once the encrypted ones have been read back and match. Copy the others into `secrets edit`, then delete the old file: `~/.git-credentials`, once `GH_TOKEN` and `gh auth setup-git` are in place. A plain `~/.npmrc` that shows up later, where the link should be, is never deleted: it's moved to `~/.npmrc.before-secrets`, and `secrets edit` says so. Move its lines into the `npmrc` entry, then delete it. Rotate any token that ever sat in a plain-text file or was pasted somewhere it shouldn't have been.
+
+**How it works.** At login, and on every home-manager activation, sops-nix decrypts the file into `$XDG_RUNTIME_DIR` (a tmpfs, only this user's, gone on logout) and links each entry from `~/.config/sops-nix/secrets/`. Until `secrets init` has run, that step is skipped. The one file left on disk unencrypted is the age key itself (mode 0600, on the LUKS-encrypted disk); everything it protects stays encrypted at rest.
+
+**Limits.** Anything the shell exports is visible to every program run from it, npm install scripts included; keep long-lived, high-privilege tokens out of `env` when a short-lived one will do. Apps that store tokens through the desktop keyring (libsecret) — VSCodium extensions, among others — aren't covered: there's no keyring service here.

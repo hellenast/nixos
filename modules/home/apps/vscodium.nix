@@ -14,6 +14,15 @@ let
   extensions = with pkgs.vscode-extensions; [
     jnoortheen.nix-ide     # Nix syntax, formatting and errors for this repo
     anthropic.claude-code  # Claude Code's panel in the editor
+
+    vue.volar                       # Vue
+    biomejs.biome                   # Biome: JS/TS linter and formatter
+    sonarsource.sonarlint-vscode    # Sonar's rules while editing (connected mode for SonarQube/SonarCloud)
+    eamodio.gitlens                 # git blame/history inline
+    ms-azuretools.vscode-containers # Dockerfiles, compose files, running containers
+    ms-vscode.makefile-tools        # Makefile projects
+    hediet.vscode-drawio            # draw.io diagrams inside the editor
+    grapecity.gc-excelviewer        # CSV/Excel files as tables
   ];
 
   # What the activation step needs from each: its id (the name of its

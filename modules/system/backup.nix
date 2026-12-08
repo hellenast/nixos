@@ -33,6 +33,14 @@ let
     ${home}/.local/share/Trash
     ${home}/.var/app/*/cache
     ${home}/.bun
+    # Language toolchains from apps/dev.nix's version managers, and npm's
+    # and cargo's download caches: all downloaded again on first use. (The
+    # versions in use are in each project's own files and mise's config.)
+    ${home}/.local/share/mise
+    ${home}/.rustup
+    ${home}/.cargo/registry
+    ${home}/.cargo/git
+    ${home}/.npm
     ${home}/.vscode-oss/extensions
     ${home}/.local/share/icons
     ${home}/.local/share/flatpak

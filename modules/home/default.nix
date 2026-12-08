@@ -9,6 +9,7 @@
     ./caelestia.nix
     ./hyprland.nix
     ./terminal.nix
+    ./secrets.nix
 
     ./apps/zen.nix
     ./apps/helium.nix

@@ -7,7 +7,9 @@
 #                   another NixOS ISO instead.
 #   partition 3     FAT32 "NIXCFG", the rest of the stick: this repo (working
 #                   tree and .git) with the age key next to flake.nix, which
-#                   fresh-install.sh finds and installs.
+#                   fresh-install.sh finds and installs. And an empty
+#                   personal-secrets/ folder, for collecting someone's own
+#                   tokens before their old system is erased (its README).
 #
 # Usage: sudo bash prepare-usb.sh [--iso FILE] [--no-key] [--config-only] [DEVICE]
 #   DEVICE         the stick, e.g. /dev/sdb (default: asks among USB drives)
@@ -109,6 +111,22 @@ copy_config() {
             echo "!! No $KEY here; the stick goes without the age key." >&2
         fi
     fi
+    # Where the tokens of whoever the machine is for get collected, by
+    # hand, before the old system goes: fresh-install.sh carries them into
+    # the new home, for `secrets init` there. Next to nixos/, not in it: the
+    # rsync above never deletes them on a refresh, and they never become
+    # part of ~/nixos. What's already in them is kept.
+    mkdir -p "$mnt"/personal-secrets
+    cp "$REPO"/installer/personal-secrets-README.txt "$mnt"/personal-secrets/README.txt
+    local name filled=''
+    for name in env npmrc; do
+        if [[ -s $mnt/personal-secrets/$name ]]; then
+            filled+=" $name"
+        else
+            : >"$mnt"/personal-secrets/"$name"
+        fi
+    done
+    if [[ -n $filled ]]; then echo "    personal-secrets/ already holds:$filled (kept, in plain text)."; fi
     sync
     echo "    $(du -sh "$mnt"/nixos | cut -f1) of config on NIXCFG."
     umount "$mnt"

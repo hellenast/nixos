@@ -15,15 +15,17 @@
 #   3. Asks which machine in hosts/ this is, suggesting the one whose
 #      hardware matches (laptop or not, CPU, GPUs) — or sets up a new one,
 #      starting from a copy of another. Asks whether it's a laptop, and
-#      brings the machine's cpu, gpus and NVIDIA PRIME bus IDs in line with
-#      what's actually there.
+#      brings the machine's cpu, vendor (a laptop's maker), gpus and NVIDIA
+#      PRIME bus IDs in line with what's actually there.
 #   4. Switches the ISO's keyboard to the machine's keymap (the laptops'
 #      ABNT2), so passwords typed here are the ones it'll expect.
 #   5. Checks the age keys against the recipient in secrets/secrets.yaml. A
 #      match is installed to /var/lib/sops-nix/key.txt before nixos-install,
 #      so system/secrets.nix and network/protonvpn.nix work from the first
 #      boot. No match: both are left out of this install (docs/installing.md
-#      has how to add them back).
+#      has how to add them back). Someone's own tokens, collected in the
+#      stick's personal-secrets/ folder before the old system goes, are
+#      picked up here too (step 12).
 #   6. Lists every disk and asks which one to install on, then sets the
 #      machine's `disk` to its /dev/disk/by-id path.
 #   7. Detects the hardware with nixos-generate-config and writes the
@@ -36,7 +38,9 @@
 #      module combination that doesn't work is caught while nothing is lost.
 #  11. After a typed confirmation: disko (asks for the LUKS passphrase), the
 #      age key, nixos-install, the passwords.
-#  12. Copies the config to /etc/nixos (the deploy copy, docs/deploying.md)
+#  12. Copies the config to /etc/nixos (the deploy copy, docs/deploying.md),
+#      the collected tokens to ~/.config/sops/incoming, where `secrets init`
+#      takes them in after the first login (modules/home/secrets.nix),
 #      and the whole repo, .git included if the stick had it, to ~/nixos,
 #      where `git status`/`git diff` show what this script changed. Carries
 #      over network connections made in the ISO, makes the new install the
@@ -743,12 +747,15 @@ set_host_line() {
 
 # What this machine actually has, read from sysfs.
 DETECTED_LAPTOP=0 DETECTED_CPU='' DETECTED_GPUS=''
+DETECTED_MAKER=''  # the maker as the firmware names it: "ASUSTeK COMPUTER INC."
+DETECTED_VENDOR='' # that maker's `vendor` value: "asus", or empty for none
 declare -gA DETECTED_BUS_IDS=() # GPU vendor -> "PCI:bus:device:function"
 
 detect_hardware() {
     local supply dev addr vendor bus_id
     local -A found=()
     DETECTED_LAPTOP=0 DETECTED_CPU='' DETECTED_GPUS=''
+    DETECTED_MAKER='' DETECTED_VENDOR=''
     DETECTED_BUS_IDS=()
     # A laptop has a system battery (a mouse's or headset's is "Device"
     # scope), or says so in its DMI chassis type.
@@ -763,6 +770,12 @@ detect_hardware() {
     case $(grep -m 1 '^vendor_id' /proc/cpuinfo 2>/dev/null) in
         *GenuineIntel*) DETECTED_CPU=intel ;;
         *AuthenticAMD*) DETECTED_CPU=amd ;;
+    esac
+    # The maker, for `vendor`: a value only for the ones a module does
+    # something for (system/power.nix), nothing for every other.
+    DETECTED_MAKER=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) || DETECTED_MAKER=''
+    case ${DETECTED_MAKER,,} in
+        asus*) DETECTED_VENDOR=asus ;;
     esac
     # Display controllers (PCI class 0x03xx), by vendor.
     for dev in /sys/bus/pci/devices/*; do
@@ -901,10 +914,10 @@ pick_host() {
     HOST=$name
 }
 
-# Asks whether it's a laptop, and brings the machine's cpu, gpus and NVIDIA
-# bus IDs in line with the hardware that's actually here.
+# Asks whether it's a laptop, and brings the machine's cpu, vendor, gpus and
+# NVIDIA bus IDs in line with the hardware that's actually here.
 check_machine() {
-    local laptop answer=n cpu gpus nix_list ids vendor missing=''
+    local laptop answer=n cpu maker wanted wanted_from gpus nix_list ids vendor missing=''
     if ((DETECTED_LAPTOP)); then answer=y; fi
     if confirm "Is this machine a laptop?" "$answer"; then laptop=true; else laptop=false; fi
     if [[ $(host_eval 'if v.isLaptop then "true" else "false"') != "$laptop" ]]; then
@@ -916,6 +929,24 @@ check_machine() {
     if [[ -n $DETECTED_CPU && $cpu != "$DETECTED_CPU" ]]; then
         warn "hosts/$HOST says cpu = \"$cpu\", but this machine's CPU is $DETECTED_CPU."
         if confirm "Change it to \"$DETECTED_CPU\"?" y; then set_host_line cpu "\"$DETECTED_CPU\""; fi
+    fi
+
+    # vendor turns on a laptop maker's own controls (system/power.nix), so
+    # it's only set on a laptop: a desktop built on an ASUS motherboard
+    # reports ASUS too, and has none of them. A machine set up from a copy
+    # of another starts with that one's value, whatever made it.
+    maker=$(host_eval 'v.vendor or ""') || maker=''
+    wanted=''
+    if [[ $laptop == true ]]; then wanted=$DETECTED_VENDOR; fi
+    if [[ $maker != "$wanted" ]]; then
+        if [[ $laptop != true ]]; then
+            warn "hosts/$HOST says vendor = \"$maker\", which is for laptops; this is a desktop."
+        else
+            # The firmware's name can end in a dot of its own ("... INC.").
+            wanted_from=${DETECTED_MAKER%.}
+            warn "hosts/$HOST says vendor = \"$maker\", but this laptop's maker is ${wanted_from:-unknown}."
+        fi
+        if confirm "Change it to \"$wanted\"?" y; then set_host_line vendor "\"$wanted\""; fi
     fi
 
     gpus=$(host_eval 'toString (builtins.sort builtins.lessThan v.gpus)') || gpus=''
@@ -1033,6 +1064,62 @@ find_age_key() {
         warn "That's not it."
     done
     warn "Installing without $SECRETS_MODULE and the modules that need it. docs/installing.md has how to add them back."
+}
+
+# --- Someone's own tokens ---
+
+# The stick's personal-secrets/ folder, next to the repo's (prepare-usb.sh
+# makes it): where the tokens of the person the machine is for (an
+# ~/.npmrc, KEY=value lines) are collected before the old system is
+# erased. Next to the repo and not in it, so they never become part of
+# ~/nixos. They ride along in RAM and end up in the new home, for
+# `secrets init` there (modules/home/secrets.nix).
+PERSONAL_NAMES=(env npmrc) # one file per entry of the secrets file
+PERSONAL_DIR=''            # the copy in RAM, when the stick had any
+PERSONAL_FOUND=''          # which of them, for the summary
+
+find_personal_secrets() {
+    local from name
+    from=$(dirname "$SOURCE_DIR")/personal-secrets
+    PERSONAL_DIR='' PERSONAL_FOUND=''
+    [[ -d $from ]] || return 0
+    for name in "${PERSONAL_NAMES[@]}"; do
+        # Something in it besides blank space.
+        grep -q '[^[:space:]]' "$from/$name" 2>/dev/null || continue
+        if [[ -z $PERSONAL_DIR ]]; then
+            PERSONAL_DIR=$WORK/personal-secrets
+            rm -rf "$PERSONAL_DIR"
+            (umask 077 && mkdir -p "$PERSONAL_DIR")
+        fi
+        (umask 077 && cp "$from/$name" "$PERSONAL_DIR/$name")
+        PERSONAL_FOUND+="${PERSONAL_FOUND:+, }$name"
+    done
+    if [[ -n $PERSONAL_FOUND ]]; then
+        step "Your own tokens"
+        ok "Found on the stick, in personal-secrets/: $PERSONAL_FOUND."
+        info "They go to the new home; \`secrets init\` there encrypts them after the first login."
+    fi
+}
+
+# Into the new home, readable by its user only. Still plain text there
+# until `secrets init` runs, which every terminal says until then.
+carry_personal_secrets() {
+    [[ -n $PERSONAL_DIR && -d $PERSONAL_DIR ]] || return 0
+    local home=$TARGET/home/$USERNAME owner dir name
+    owner=$(awk -F: -v user="$USERNAME" '$1 == user { print $3 ":" $4 }' "$TARGET/etc/passwd")
+    if [[ -z $owner || ! -d $home ]]; then
+        warn "No home for $USERNAME in the new system: the tokens from the stick ($PERSONAL_FOUND) weren't carried over. They're still on the stick."
+        return 0
+    fi
+    for dir in "$home/.config" "$home/.config/sops" "$home/.config/sops/incoming"; do
+        [[ -d $dir ]] || install -d -m 700 -o "${owner%:*}" -g "${owner#*:}" "$dir"
+    done
+    for name in "${PERSONAL_NAMES[@]}"; do
+        [[ -f $PERSONAL_DIR/$name ]] || continue
+        install -m 600 -o "${owner%:*}" -g "${owner#*:}" "$PERSONAL_DIR/$name" "$home/.config/sops/incoming/$name"
+    done
+    rm -rf "$PERSONAL_DIR"
+    ok "/home/$USERNAME/.config/sops/incoming: the tokens from the stick ($PERSONAL_FOUND). After the first login: secrets init"
 }
 
 # --- The disk ---
@@ -1600,8 +1687,9 @@ show_summary() {
         User "$USERNAME" \
         Disk "${DISK:-none (dry run)}${DISK:+ ($DISK_DESC${DISK_HEALTH:+, SMART $DISK_HEALTH})}"
     if [[ -n $DISK_ID ]]; then printf '    %-9s → %s\n' "" "$DISK_ID"; fi
+    printf '    %-9s %s\n' "Age key" "$key"
+    if [[ -n $PERSONAL_FOUND ]]; then printf '    %-9s %s\n' Tokens "$PERSONAL_FOUND, from the stick, for \`secrets init\`"; fi
     printf '    %-9s %s\n' \
-        "Age key" "$key" \
         Hardware "$HW_STATUS" \
         Modules "$(module_changes)"
     for note in "${NOTES[@]}"; do warn "$note"; done
@@ -1704,7 +1792,7 @@ save_state() {
     local name
     (
         umask 077
-        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR; do
+        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND; do
             printf '%s=%q\n' "$name" "${!name-}"
         done >"$WORK/state"
     )
@@ -1720,6 +1808,7 @@ resume() {
     install_nixos
     set_passwords
     place_config
+    carry_personal_secrets
     carry_network_connections
     set_next_boot
     finish
@@ -1805,6 +1894,9 @@ finish() {
     fi
     info "Still to do after the first boot (docs/installing.md): restore /home and, if you"
     info "kept them, the Windows VM disk and Waydroid's data; then docs/manual-setup.md."
+    if [[ -n $PERSONAL_FOUND ]]; then
+        warn "The stick still holds the tokens ($PERSONAL_FOUND) in plain text, in personal-secrets/. Once \`secrets init\` has taken them in on the new system, empty those files."
+    fi
     if confirm "Reboot now?" y; then
         unmount_install
         info "Take the USB stick(s) out once the screen goes dark."
@@ -1833,6 +1925,7 @@ main() {
     check_machine
     use_host_keymap
     find_age_key
+    find_personal_secrets
     unmount_scans # the sticks aren't needed anymore
     choose_disk
     check_hardware_config
@@ -1874,6 +1967,7 @@ main() {
     install_nixos
     set_passwords
     place_config
+    carry_personal_secrets
     carry_network_connections
     set_next_boot
     finish

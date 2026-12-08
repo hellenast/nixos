@@ -31,8 +31,11 @@ It asks which USB drive to use (or takes it as an argument, e.g. `/dev/sdb`), th
 1. Builds the installer ISO from this repo (`nix build .#installer-iso`, from `installer/iso.nix`): NixOS's minimal installer plus a `fresh-install` command, and compressed swap in RAM from boot. The first build downloads ~75 MiB and takes a couple of minutes.
 2. Writes it to the start of the stick, and makes the rest of the stick, whatever its size, a FAT32 partition labelled `NIXCFG`.
 3. Copies the repo there as it is now (working tree and `.git`, uncommitted changes included), with the age key from `/var/lib/sops-nix/key.txt` next to `flake.nix`. Anyone holding the stick can read the key, so keep it safe; `--no-key` leaves it off.
+4. Makes an empty `personal-secrets/` folder next to it, for the tokens of whoever the machine is for (below).
 
 After changing the repo, `sudo bash prepare-usb.sh --config-only` refreshes just `NIXCFG` — no new ISO needed, since the ISO runs the `fresh-install.sh` it finds there. `--iso FILE` writes a stock NixOS ISO instead of building one (see below for how to start the install from it).
+
+**Tokens from the system being replaced.** The install erases the disk, and with it the tokens that only exist there (a private npm registry's, GitHub's, ...). While the old system still runs, plug the stick in and fill the two files in `NIXCFG`'s `personal-secrets/` folder: `npmrc`, a copy of `~/.npmrc`, and `env`, one `KEY=value` per line (its `README.txt` has where to look for them). The install carries them into the new home, and `secrets init` there encrypts them after the first login ([secrets.md](secrets.md#your-own-secrets-homesecretsnix)). They stay on the stick in plain text until you empty the two files again; `--config-only` keeps what's in them.
 
 ## The easy way: `fresh-install.sh`
 
@@ -57,9 +60,9 @@ It asks everything up front and writes nothing to any disk until you type YES:
 
 1. **Network.** Checks it's online, and offers to join a Wi-Fi network if not (through NetworkManager, which the installer ISO has; `nmtui` works too).
 2. **The config.** Mounts every USB stick read-only and searches it for this repo, then the other drives if no stick has it. With more than one copy, it shows each one's last commit (or last change) and asks which. The copy goes to RAM, so the stick can come out afterwards.
-3. **The machine.** Lists the machines in `hosts/` ([machines.md](machines.md)) and suggests the one matching the hardware it finds (laptop or not, CPU, GPUs) — or sets up a new one from a copy of another. It asks whether this is a laptop, and brings the machine's `cpu`, `gpus` and NVIDIA bus IDs in line with the hardware.
+3. **The machine.** Lists the machines in `hosts/` ([machines.md](machines.md)) and suggests the one matching the hardware it finds (laptop or not, CPU, GPUs) — or sets up a new one from a copy of another. It asks whether this is a laptop, and brings the machine's `cpu`, `vendor` (a laptop's maker), `gpus` and NVIDIA bus IDs in line with the hardware.
 4. **The keyboard.** On a machine with a non-US keyboard (the laptops' ABNT2), it switches the ISO's console to that keymap, so the passwords and passphrase typed next are the ones the installed system expects. (It can't from a graphical ISO's terminal; then it says to switch the desktop's layout by hand.)
-5. **The age key.** Checks every key it came across against the one `secrets/secrets.yaml` is encrypted for, and keeps the match. None: it asks for a path, or goes on without the secrets.
+5. **The age key.** Checks every key it came across against the one `secrets/secrets.yaml` is encrypted for, and keeps the match. None: it asks for a path, or goes on without the secrets. It also picks up the tokens collected in the stick's `personal-secrets/` folder, and says which it found.
 6. **The disk.** Lists every disk with its size, model and current partitions, marks the machine's current `disk`, and asks which to install on. Disks in use, like the live ISO's own stick, can't be picked. The choice becomes the machine's `disk`, as its `/dev/disk/by-id` path.
 7. **Hardware.** Runs `nixos-generate-config` for the machine's `hardware-configuration.nix`: written straight away for a new machine or a placeholder (the laptops before their first install), and otherwise, if it differs, after showing the diff and asking.
 8. **Modules.** Lists every module in `modules/default.nix` and `modules/home/default.nix`, with its description from [modules.md](modules.md), to toggle by number, starting from what the machine has. Dependencies follow along (leaving out `gaming/steam` leaves out `gaming/vr` too, for instance), and the core ones — boot, disk, GPU, power, the desktop itself — are always installed. The result goes into the machine's `disabledModules`.
@@ -69,6 +72,7 @@ It asks everything up front and writes nothing to any disk until you type YES:
 Then a summary, and it asks you to type YES. From there, the only thing left to type is the LUKS passphrase: disko partitions, encrypts and mounts the disk, asking for it twice — pick one you're happy typing on every boot. Then it installs the age key, runs `nixos-install` — several GiB of downloads plus a few packages built from source (the caelestia shell, quickshell, Millennium), so on a laptop allow an hour or more; Nix's status line keeps moving, Alt+F2 opens another console to look around, and on machines with under 16 GB of RAM it builds fewer things at once — sets the passwords, and:
 
 - puts the deploy copy the system was built from in `/etc/nixos` ([deploying.md](deploying.md)), `flake.lock` included;
+- puts the tokens from the stick, if it had any, in `~/.config/sops/incoming`, readable by you only: `secrets init` after the first login encrypts them and removes the plain copies (every terminal says so until then);
 - puts the whole repo in `~/nixos`, where `git status` and `git diff` show exactly what it changed (the machine's variables and hardware config, or a whole new machine) — commit or revert as you like;
 - carries over network connections made in the ISO, and makes the new install the next boot, so a stick left in doesn't boot the ISO again.
 

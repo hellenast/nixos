@@ -21,10 +21,22 @@
     caelestia-shell = {
       url = "github:caelestia-dots/shell";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.quickshell.follows = "quickshell";
     };
 
     caelestia-cli = {
       url = "github:caelestia-dots/cli";
+      inputs.nixpkgs.follows = "nixpkgs";
+      # The CLI's own copy of the shell, for the same reason.
+      inputs.caelestia-shell.inputs.quickshell.follows = "quickshell";
+    };
+
+    # Quickshell, the toolkit caelestia-shell is built on, from its GitHub
+    # mirror instead of the shell's default, its author's own git server
+    # (git.outfoxxed.me): when that server is down, nothing here evaluates —
+    # no deploy, no update. The mirror carries the same commits.
+    quickshell = {
+      url = "github:quickshell-mirror/quickshell";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

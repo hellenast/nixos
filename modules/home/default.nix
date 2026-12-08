@@ -65,6 +65,15 @@
   home.packages = with pkgs; [
     bibata-cursors     # cursor theme (home.pointerCursor above)
     bitwarden-desktop  # password manager
+    rustdesk-flutter   # remote desktop (into this machine or out of it)
+    deskflow           # shares this keyboard and mouse with another computer
+    tesseract          # OCR: text out of images and scans
+
+    # Microsoft's core fonts (Arial, Times New Roman, Verdana, ...) and
+    # Chinese/Japanese/Korean, so documents and pages that ask for them
+    # render as intended.
+    corefonts
+    noto-fonts-cjk-sans
 
     # Wine prefix manager, for Windows apps and games without a Linux build
     # (Rave, Niflheim, ...). Each app gets its own isolated prefix. The
@@ -76,6 +85,9 @@
     # launch. It's only a warning; this build works fine.
     (bottles.override { removeWarningPopup = true; })
   ];
+
+  # Makes the fonts installed above visible to apps.
+  fonts.fontconfig.enable = true;
 
   # --- Keyboard: ' + c gives ç ---
   # Dead acute + c gives ć by default, on the desktop's US intl layout and

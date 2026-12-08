@@ -1,6 +1,6 @@
 { pkgs, ... }:
 
-# Media playback, image viewing and editing, and webcam.
+# Media playback, image viewing and editing, webcam and screen recording.
 {
   home.packages = with pkgs; [
     # nixpkgs' VLC bundles its own ffmpeg, so the common codecs
@@ -20,6 +20,10 @@
     # Wayland backend is broken, and nixpkgs doesn't build Clutter's X11
     # backend to fall back to.
     webcamoid
+    # Recording and streaming with scenes and sources (screen, windows,
+    # webcam, mic). For a quick screen clip, caelestia's own recorder is
+    # enough.
+    obs-studio
   ];
 
   # xdg.mimeApps itself is switched on in home/default.nix.

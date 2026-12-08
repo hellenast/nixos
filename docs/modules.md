@@ -68,7 +68,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 
 ## `home/` (home-manager)
 
-- **`default.nix`** — Entry point: identity, XDG user dirs, default apps switched on (each app's module declares its own), cursor theme, Bitwarden, Bottles, the `' + c → ç` compose override, and `update-flake.sh` (updates the flake's inputs and shows what moved).
+- **`default.nix`** — Entry point: identity, XDG user dirs, default apps switched on (each app's module declares its own), cursor theme, Bitwarden, Bottles, RustDesk, Deskflow, tesseract, Microsoft core fonts and CJK fonts, the `' + c → ç` compose override, and `update-flake.sh` (updates the flake's inputs and shows what moved).
 - **`caelestia.nix`** — caelestia-shell + CLI: a patched shell package (working "Keep awake" toggle), CLI theme settings, shell.json seeded once (so its settings GUI can save; brightness and the battery icon on for laptops), a writable Papirus copy for folder recolouring, rendering user templates on every activation, and the `caelestia.postHooks` option other modules use to run commands on scheme changes.
 - **`hyprland.nix`** — The dots' Hyprland config (with `rules.lua` patched to keep Vesktop out of the communication scratchpad, and `execs.lua` to start the polkit agent from the Nix store), `hypr-user.lua` overrides (keyboard and monitors from the machine's variables, cursor, env vars, kitty, screenshot binds), the dots' sleep bind switched to plain suspend on laptops, and the screenshot scripts.
 - **`terminal.nix`** — kitty, fish with the dots' config and the tools it uses (starship, eza as `ls`, zoxide as `cd`, lazygit), fastfetch with a custom logo, btop, and direnv with nix-direnv (a project's own tools, loaded when the shell enters its folder).
@@ -80,7 +80,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`apps/spotube.nix`** — Spotube 6 (open-source music client, packaged here until nixpkgs has it), run from a copy of its binary with the scheme's colours patched in, light/dark following the scheme live.
 - **`apps/zapzap.nix`** — ZapZap (WhatsApp): WhatsApp Web CSS and a patched Qt palette, both from the scheme.
 - **`apps/beeper.nix`** — Beeper (one inbox for WhatsApp, Telegram, Signal, Discord, ...), themed through its own custom CSS file, rendered from the scheme.
-- **`apps/media.nix`** — VLC (default for video/audio), Loupe (default for images), Krita, Drawing, Webcamoid.
+- **`apps/media.nix`** — VLC (default for video/audio), Loupe (default for images), Krita, Drawing, Webcamoid, OBS Studio.
 - **`apps/qbittorrent.nix`** — qBittorrent, coloured from the scheme through its own copy of qtengine + the Darkly style. Magnet links and `.torrent` files open in the "qBittorrent (VPN)" launcher where `network/protonvpn.nix` is installed, in plain qBittorrent elsewhere.
 - **`apps/calculator.nix`** — GNOME Calculator, themed by caelestia's GTK theming as a libadwaita app, with the TLS module its currency rates need.
 

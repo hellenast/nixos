@@ -42,7 +42,7 @@ let
   # be in it, or sops-nix fails: they start as comments only.
   template = pkgs.writeText "secrets-template.yaml" ''
     # Exported in every fish shell, one KEY=value per line, e.g.
-    # GH_TOKEN (gh, and git over HTTPS through `gh auth setup-git`),
+    # GH_TOKEN (gh, and git over HTTPS to GitHub: apps/dev.nix),
     # SONAR_TOKEN (sonar-scanner), NPM_TOKEN (for ''${NPM_TOKEN} in .npmrc).
     env: |
       # KEY=value

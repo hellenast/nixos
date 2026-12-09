@@ -3,6 +3,69 @@
 # Development tooling: language version managers, Docker, a local Rancher
 # server, Kubernetes/cloud CLIs, and testing/API/DB tools. Nothing here
 # runs until it's used.
+let
+  # `prisma-engines [folder]`: Prisma (up to 6; 7 has no native engines)
+  # asks for "linux-nixos" engines, which Prisma doesn't build, so
+  # `prisma generate` (often a project's postinstall) fails here. The
+  # Debian OpenSSL 3 builds run fine through nix-ld. This fetches them for
+  # the engine version the project pins, checks their sha256, and points
+  # ~/.cache/prisma-engines/current at them; PRISMA_QUERY_ENGINE_LIBRARY
+  # and PRISMA_SCHEMA_ENGINE_BINARY (below) point there. Run it in the
+  # project before its first install, and again after a Prisma upgrade.
+  # `current` is one per user: two projects on different Prisma versions
+  # need it run again when switching between them.
+  prismaEngines = pkgs.writeShellApplication {
+    name = "prisma-engines";
+    runtimeInputs = with pkgs; [ coreutils curl gzip jq git ];
+    text = ''
+      top="''${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+      pkg="$top/node_modules/@prisma/engines-version/package.json"
+      lock="$top/package-lock.json"
+      commit=""
+      if [ -f "$pkg" ]; then
+        commit="$(jq -r '.prisma.enginesVersion // empty' "$pkg")"
+      elif [ -f "$lock" ]; then
+        # Before the first install: the version npm's lockfile pins.
+        version="$(jq -r '.packages["node_modules/@prisma/engines-version"].version // empty' "$lock")"
+        commit="''${version##*.}"
+      fi
+      if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "prisma-engines: no Prisma engine version found in $top" >&2
+        echo "(no node_modules/@prisma/engines-version, nor one in package-lock.json)." >&2
+        exit 1
+      fi
+
+      target=debian-openssl-3.0.x
+      cache="$HOME/.cache/prisma-engines"
+      dir="$cache/$commit"
+      base="https://binaries.prisma.sh/all_commits/$commit/$target"
+      mkdir -p "$dir"
+
+      # fetch <file> <mode>: downloads, checks the sha256 Prisma publishes
+      # next to it, and only then puts it in place.
+      fetch() {
+        local out="$dir/$1" tmp want got
+        [ -s "$out" ] && return 0
+        tmp="$(mktemp "$dir/.$1.XXXXXX")"
+        curl -fsSL "$base/$1.gz" | gunzip > "$tmp"
+        want="$(curl -fsSL "$base/$1.sha256" | cut -d' ' -f1)"
+        got="$(sha256sum "$tmp" | cut -d' ' -f1)"
+        if [ "$want" != "$got" ]; then
+          rm -f "$tmp"
+          echo "prisma-engines: checksum mismatch for $1" >&2
+          exit 1
+        fi
+        chmod "$2" "$tmp"
+        mv "$tmp" "$out"
+      }
+      fetch libquery_engine.so.node 0644
+      fetch schema-engine 0755
+
+      ln -sfn "$commit" "$cache/current"
+      echo "Prisma engines $commit ($target) in $cache/current"
+    '';
+  };
+in
 {
   # --- Languages: version managers, not fixed versions ---
   # Each project picks its own versions, so none are installed from
@@ -86,6 +149,7 @@
     # `openssl version` is how Prisma picks which build of its engines to
     # download; without it, it guesses OpenSSL 1.1, which isn't there.
     openssl
+    prismaEngines  # Prisma's engines for a project (above)
 
     docker-compose   # multi-container compose files (docker-compose.yml)
     docker-buildx    # buildx plugin, for multi-arch/advanced image builds
@@ -106,7 +170,7 @@
     gettext          # envsubst, for templated manifests
 
     # --- Code hosting and analysis ---
-    gh                 # GitHub CLI (also git's HTTPS credentials: `gh auth setup-git`)
+    gh                 # GitHub CLI (also git's HTTPS credentials for GitHub, below)
     sonar-scanner-cli  # SonarQube/SonarCloud analysis from a local checkout
 
     # nixpkgs' Cypress bundles its patched Electron and every library it
@@ -132,6 +196,16 @@
   nixpkgs.config.permittedInsecurePackages = [ "cypress-15.19.0" ];
 
   # --- Browsers and runtimes that npm and friends download ---
+  # Two of them look at /etc/os-release, see "nixos", and give up before
+  # downloading anything, though their Debian/Ubuntu builds run here:
+  #  - mongodb-memory-server (a project's tests' in-memory MongoDB) has no
+  #    NixOS build to pick; told to take Ubuntu 22.04's.
+  #  - Prisma's engines: `prisma-engines` (above) fetches them, and these
+  #    point Prisma at what it fetched.
+  environment.sessionVariables.MONGOMS_DISTRO = "ubuntu-22.04";
+  environment.sessionVariables.PRISMA_QUERY_ENGINE_LIBRARY = "$HOME/.cache/prisma-engines/current/libquery_engine.so.node";
+  environment.sessionVariables.PRISMA_SCHEMA_ENGINE_BINARY = "$HOME/.cache/prisma-engines/current/schema-engine";
+
   # nix-ld's default libraries (system/nix.nix) cover most prebuilt binaries
   # (Biome, esbuild, sharp, Prisma's engines, mongodb-memory-server's
   # MongoDB, ...). Not the browsers Playwright (`npx playwright install
@@ -181,6 +255,19 @@
     services.gpg-agent = {
       enable = true;
       pinentry.package = pkgs.pinentry-qt;
+    };
+
+    # git over HTTPS to GitHub signs in through gh, with GH_TOKEN from the
+    # secrets (docs/secrets.md). It's what `gh auth setup-git` writes, but
+    # that writes gh's store path into ~/.gitconfig, which stops working
+    # once an update replaces gh and the old path is garbage-collected.
+    # The empty helper first drops any other helper for these hosts.
+    programs.git = {
+      enable = true;
+      settings.credential = {
+        "https://github.com".helper = [ "" "!${pkgs.gh}/bin/gh auth git-credential" ];
+        "https://gist.github.com".helper = [ "" "!${pkgs.gh}/bin/gh auth git-credential" ];
+      };
     };
 
     # Global gitignore: Claude Code's per-user project settings and direnv's

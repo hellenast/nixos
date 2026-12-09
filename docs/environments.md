@@ -63,7 +63,7 @@ GIT_COMMITTER_NAME=...
 GIT_COMMITTER_EMAIL=...
 ```
 
-`GH_TOKEN` there is also what git uses for GitHub over HTTPS in those folders, once `gh auth setup-git` has run. Outside them it isn't set, so a personal repository needs its own: a `GH_TOKEN` in the main `env`, or a credential helper set in that repository.
+`GH_TOKEN` there is also what git uses for GitHub over HTTPS in those folders (the credential helper is set in `apps/dev.nix`). Outside them it isn't set, so a personal repository needs its own: a `GH_TOKEN` in the main `env`, or a credential helper set in that repository.
 
 A section is added to the file by itself when its environment is new; it starts as comments only.
 
@@ -74,6 +74,7 @@ Once per environment, after the deploy that adds it:
 1. Put its tokens in its section: `secrets edit`.
 2. Log in to its Claude account: `claude` in one of its folders, then `/login`. The VSCodium instance uses the same login.
 3. Sign in again to what it uses, from one of its folders: `az login`, `az aks get-credentials ...`, SonarQube's connected mode in its VSCodium instance.
+4. If its repositories share tool versions (the job's Node, say), pin them once for all of them with a `mise.toml` in its folder (`~/projects/company-a/mise.toml`): mise reads it from every folder below. It needs `mise trust` once.
 
 The install stick's `personal-secrets/` ([installing.md](installing.md)) still lands in the two main entries. If what it carried belongs to an environment, move the lines to its section with `secrets edit`.
 
@@ -84,3 +85,4 @@ The install stick's `personal-secrets/` ([installing.md](installing.md)) still l
 - **A terminal in the environment's VSCodium instance stays in the environment** when it leaves the folders, since the instance itself runs with the variables.
 - **Shells other than fish** aren't switched by folder. `claude` and `codium` are, whatever starts them.
 - **Docker** isn't separated: registry logins are in `pass`, for every folder.
+- **Tools that write to `~/.claude` themselves**, instead of following `CLAUDE_CONFIG_DIR` (a team's installer adding hooks or skills, say), put them in the personal Claude config. Point them at the environment's Claude folder (`~/.local/share/environments/<name>/claude`) if they have a setting for it; otherwise move what they wrote there afterwards.

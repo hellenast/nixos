@@ -24,6 +24,7 @@ modules/
   network/           ProtonVPN split tunnel, Tor
   home/              home-manager: caelestia, Hyprland config, terminal, your own secrets, apps
 server/              the Oracle Cloud server, for the self-hosted Beeper bridges
+pi/                  the Raspberry Pi at home: Pi-hole (nix build path:.#pi-sd-image)
 docs/
 ```
 
@@ -32,6 +33,7 @@ docs/
 - [Getting started](docs/getting-started.md) — adapting this repo to your own machines
 - [Machines](docs/machines.md) — the desktop and the laptops, and what each machine's variables do
 - [Self-hosted Beeper bridges](docs/beeper-bridges.md) — Beeper's bridges and voice message transcription on the desktop, later an Oracle Cloud VM
+- [Raspberry Pi](docs/raspberry-pi.md) — Pi-hole for the home network on a Pi 3B, installed from an SD card image that already has SSH
 - [Deploying and updating](docs/deploying.md) — the `deploy` command, keeping things up to date
 - [Backups](docs/backups.md) — nightly, encrypted, to Proton Drive; restoring
 - [Installing from scratch](docs/installing.md) — full-disk-encrypted reinstall with disko

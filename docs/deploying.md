@@ -22,7 +22,7 @@ sudo rm -rf /etc/nixos/modules /etc/nixos/hosts && sudo cp -r ~/nixos/*.nix ~/ni
 - **`flake.lock` is copied too**, so `/etc/nixos` builds exactly the input versions locked in `~/nixos` — the ones reviewed with `update-flake.sh` (below). Leaving it out makes the rebuild use whatever lock `/etc/nixos` already has: input updates silently don't happen, and module changes that depend on them fail to build.
 - `nixos-rebuild switch --flake .#` (no name after `#`) builds the `nixosConfigurations` entry matching the machine's actual hostname: its folder in `hosts/` ([machines.md](machines.md)). The same command works on every machine.
 
-The cloud server deploys differently, over SSH from `~/nixos` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud)).
+The cloud server and the Raspberry Pi deploy differently, over SSH from `~/nixos` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud), [raspberry-pi.md](raspberry-pi.md#deploying-changes)).
 
 After the first deploy on a new machine, log out and back in once: group memberships (`docker`, `libvirtd`, `wheel`, ...) only take effect on the next login.
 
@@ -36,7 +36,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 
 ## Checking the other machines
 
-`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server) is checked on GitHub at every push (`.github/workflows/check.yml`, the "Check" run on the commit): it evaluates every machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists. A red cross on a commit names the machine and the error.
+`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server, the Raspberry Pi) is checked on GitHub at every push (`.github/workflows/check.yml`, the "Check" run on the commit): it evaluates every machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists. A red cross on a commit names the machine and the error.
 
 The same check for one machine, here, before pushing (about ten seconds):
 

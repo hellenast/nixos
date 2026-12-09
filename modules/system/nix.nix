@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
 # Nix itself: flakes, unfree packages, store cleanup and deduplication,
-# running non-Nix binaries, and the `deploy` command.
+# running non-Nix binaries, building for ARM, and the `deploy` command.
 let
   # `deploy`: copies the repo from ~/nixos into /etc/nixos and rebuilds from
   # there, then lists what changed (docs/deploying.md has the same steps by
@@ -96,6 +96,12 @@ in
   # packages with native bits, ...) find a loader and common libraries
   # instead of failing with "No such file or directory".
   programs.nix-ld.enable = true;
+
+  # Lets this machine build and run 64-bit ARM software, through QEMU: the
+  # Raspberry Pi is too small to build its own system, so it's built here
+  # and copied over (docs/raspberry-pi.md). Almost everything comes
+  # prebuilt from the cache; only what's specific to the Pi runs emulated.
+  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
   environment.systemPackages = [ deploy ];
 }

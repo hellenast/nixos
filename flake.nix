@@ -167,6 +167,13 @@
         specialArgs = { inherit inputs; };
         modules = [ ./server ];
       };
+
+      # The Raspberry Pi 3B at home, running Pi-hole (pi/,
+      # docs/raspberry-pi.md). Its own configuration too.
+      hyena-pi-3b = lib.nixosSystem {
+        specialArgs = { inherit inputs; };
+        modules = [ ./pi ];
+      };
     };
 
     # The install stick's ISO: NixOS's minimal installer plus a
@@ -178,6 +185,12 @@
         specialArgs = { inherit inputs; };
         modules = [ ./installer/iso.nix ];
       }).config.system.build.isoImage;
+
+      # The Raspberry Pi's SD card image: its whole system (pi/), with SSH
+      # on and the keys in, so it's reachable from the first boot
+      # (docs/raspberry-pi.md). An ARM build: it needs the emulation from
+      # modules/system/nix.nix.
+      pi-sd-image = inputs.self.nixosConfigurations.hyena-pi-3b.config.system.build.sdImage;
 
       # disko's CLI, for fresh-install.sh. Built from here, it uses this
       # flake's nixpkgs (the `follows` in the inputs): the one the machines

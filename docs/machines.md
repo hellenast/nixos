@@ -44,6 +44,7 @@ With `isLaptop = true`:
 - **The shell.** The battery icon, the brightness OSD and changing brightness by scrolling on the bar are on (`modules/home/caelestia.nix`). These are in the shell's initial `~/.config/caelestia/shell.json`, which is only written once, the first time home-manager runs on the machine: switching an installed machine to `isLaptop = true` later needs `rm ~/.config/caelestia/shell.json` and a rebuild to pick them up.
 
 - **ASUS** (`vendor = "asus"`, `hyena-lt-ryzen-nvidia`). asusd, ASUS's own daemon: the Silent / Balanced / Performance fan profiles follow the shell's power-profile switch, and `asusctl` and the ROG Control Center app control the keyboard backlight and the rest. Charging stops at 80%, which keeps far more of the battery's capacity over years on the charger; `asusctl battery oneshot` charges to full once, until the next boot (`modules/system/power.nix`).
+- **Sleep on the TUF A15** (`hyena-lt-ryzen-nvidia`). Suspending froze it for good until no device was allowed to be cut off from power entirely while asleep (PCI D3cold); a udev rule for that model sets it (`modules/system/power.nix`, which also says how to check whether a firmware update has made it unnecessary).
 
 Touchpad, gestures and the brightness keys need nothing here: the caelestia dots' Hyprland config already handles them.
 

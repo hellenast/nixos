@@ -53,6 +53,28 @@
       # Intel's thermal daemon keeps the CPU from overheating or throttling
       # hard under sustained load. Intel CPUs only.
       services.thermald.enable = cpu == "intel";
+
+      # ASUS TUF Gaming A15 FA506NFR (hyena-lt-ryzen-nvidia): suspending
+      # froze the machine for good, with a black screen that only holding
+      # the power button got out of. The firmware can cut some devices off
+      # from power entirely while asleep (PCI "D3cold": the graphics card's
+      # slot, the SSD, the USB and audio controllers), and one of them
+      # never comes back. With that off they stay in the lighter D3hot,
+      # and it sleeps and wakes: 8.5 s in the deepest hardware state on
+      # the test, woken by a key. Which device it is wasn't narrowed down;
+      # every wrong guess is one more forced power-off.
+      #
+      # The rule names the model, so it does nothing on any other machine.
+      # "change" as well as "add", so a deploy applies it without a reboot.
+      # Seen with firmware FA506NFR.304 and kernel 6.18; worth trying
+      # without after a firmware update:
+      #   echo 1 | sudo tee /sys/bus/pci/devices/*/d3cold_allowed
+      #   sudo sh -c 'echo platform > /sys/power/pm_test' && systemctl suspend
+      # comes back by itself after 5 seconds if it's fixed (then
+      # `echo none` into pm_test), and freezes if it isn't.
+      services.udev.extraRules = ''
+        ACTION=="add|change", SUBSYSTEM=="pci", ATTR{[dmi/id]product_name}=="ASUS TUF Gaming A15 FA506NFR*", ATTR{d3cold_allowed}="0"
+      '';
     })
 
     # ASUS laptops (vendor = "asus"): asusd, ASUS's own daemon for their

@@ -110,6 +110,14 @@ in
       # Still needed as of shell e72df8e (2026-11-15), which moved both
       # files from modules/ and services/ into daemons/: the inhibitor is
       # still on a 0x0 window.
+      #
+      # Also patched: the battery popout on a laptop with a charge limit
+      # (system/power.nix). Plugged in and held at the limit, the battery
+      # isn't charging and never will be full, which UPower reports as
+      # "pending charge", with no time until full. The popout only knows
+      # "has a time", "is at 100%" and otherwise "Calculating time until
+      # charged...", so it said that for as long as the charger was in.
+      # It says "Plugged in, not charging" for that state now.
       package = inputs.caelestia-shell.packages.${pkgs.stdenv.hostPlatform.system}.with-cli.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           substituteInPlace daemons/IdleMonitors.qml \
@@ -118,6 +126,11 @@ in
             --replace-fail 'readonly property bool enabled: {' 'readonly property bool enabled: {
                   if (State.RuntimeState.inhibitIdle)
                       return false;'
+
+          substituteInPlace modules/bar/popouts/Battery.qml \
+            --replace-fail 'return Tr.tr("Calculating time until charged...");' 'if (dev.state === UPowerDeviceState.PendingCharge)
+                          return Tr.tr("Plugged in, not charging");
+                      return Tr.tr("Calculating time until charged...");'
         '';
       });
 

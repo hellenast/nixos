@@ -6,7 +6,7 @@ Two kinds: the machines' secrets, below, and [your own](#your-own-secrets-homese
 
 | Secret | Kept in | Why there |
 |---|---|---|
-| Tokens you create and use yourself: private npm registries, GitHub, SonarCloud/SonarQube, Azure DevOps, API keys | Your own secrets (`home/secrets.nix`) | Long-lived and personal: encrypted for a key only you hold, decrypted only while you're logged in. |
+| Tokens you create and use yourself: private npm registries, GitHub, SonarCloud/SonarQube, Azure DevOps, API keys | Your own secrets (`home/secrets.nix`): a job's in its environment's section, the rest in the main entries | Long-lived and personal: encrypted for a key only you hold, decrypted only while you're logged in. A job's are in use only inside its folders ([environments.md](environments.md)). |
 | ProtonVPN WireGuard config | `secrets/secrets.yaml` (`system/secrets.nix`) | Read by a root service at boot, before anyone logs in, and the same on every machine: the shared machine key. |
 | The backup repository's password | pass (`system/backup.nix`) | Made per machine on the first backup and read by the nightly run at 04:00, usually with nobody logged in. |
 | Docker registry logins | pass, through `docker-credential-pass` (`apps/dev.nix`) | Docker only stores logins through a credential helper program; pass is one, and already encrypted. |
@@ -57,6 +57,8 @@ Tokens that belong to a person rather than to the machines — a private npm reg
 3. `secrets edit` opens the file decrypted in `$EDITOR` (nano if unset) and re-encrypts it on save. It has two entries:
    - **`env`**: `KEY=value` lines, exported in every fish shell. For example `GH_TOKEN` (used by `gh`, and by git over HTTPS once `gh auth setup-git` has run), `SONAR_TOKEN` (sonar-scanner), `NPM_TOKEN`, `AZURE_DEVOPS_EXT_PAT`.
    - **`npmrc`**: the whole of `~/.npmrc`, registries and tokens included. It's linked to `~/.npmrc`, so npm finds it where it always does.
+
+   On a machine with environments ([environments.md](environments.md)), each has a section with the same two entries under its name. Those are in use only inside the environment's folders: its `env` on top of the main one, its `npmrc` instead of `~/.npmrc`.
 
 Changes apply as soon as `secrets edit` exits, in new shells.
 

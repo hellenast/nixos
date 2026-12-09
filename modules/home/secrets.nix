@@ -1,4 +1,4 @@
-{ config, lib, pkgs, inputs, ... }:
+{ config, lib, pkgs, inputs, environments, ... }:
 
 # The user's own secrets: tokens for registries, code hosting, CI and cloud
 # CLIs, kept encrypted instead of in plain-text dotfiles (~/.npmrc,
@@ -49,6 +49,44 @@ let
     # The whole of ~/.npmrc: private registries and their tokens.
     npmrc: |
       # //registry.example.com/:_authToken=...
+    ${lib.concatMapStrings (name: ''
+      # The ${name} environment (docs/environments.md): the same two, in
+      # use only inside its folders, where they take the place of the two
+      # above.
+      ${name}:
+          env: |
+              # KEY=value
+          npmrc: |
+              # //registry.example.com/:_authToken=...
+    '') environmentNames}
+  '';
+
+  # Each environment (variables.nix, home/environments.nix) has an `env`
+  # and an `npmrc` of its own, under its name in the same file. They're
+  # decrypted next to the main two, as <name>-env and <name>-npmrc, and
+  # nothing reads them but the environment (environments-lib.nix).
+  environmentNames = builtins.attrNames environments;
+  environmentEntries = lib.concatMap (name: [
+    { inherit name; entry = "env"; comment = "# KEY=value"; }
+    { inherit name; entry = "npmrc"; comment = "# //registry.example.com/:_authToken=..."; }
+  ]) environmentNames;
+
+  # A secrets file made before an environment existed doesn't have its
+  # entries, and sops-nix fails on a missing one, for every secret. So
+  # they're added, as comments only like in the template, before every
+  # decryption and before `secrets edit` opens the file.
+  addEnvironmentEntries = pkgs.writeShellScript "secrets-add-environment-entries" ''
+    export PATH=${lib.makeBinPath [ pkgs.sops pkgs.jq ]}:$PATH
+    export SOPS_AGE_KEY_FILE=${lib.escapeShellArg keyFile}
+    file=${lib.escapeShellArg sopsFile}
+    cd ${lib.escapeShellArg dir}
+    ${lib.concatMapStrings ({ name, entry, comment }: ''
+      if ! sops decrypt --extract ${lib.escapeShellArg ''["${name}"]["${entry}"]''} "$file" >/dev/null 2>&1; then
+        printf '%s\n' ${lib.escapeShellArg comment} | jq -Rs . \
+          | sops set --value-stdin "$file" ${lib.escapeShellArg ''["${name}"]["${entry}"]''}
+        echo "Secrets file: added the ${name} environment's ${entry} entry."
+      fi
+    '') environmentEntries}
   '';
 
   # secrets init    make the age key and the encrypted file, if missing; an
@@ -158,6 +196,7 @@ let
           ;;
         edit)
           [ -f "$file" ] || { echo "secrets: run 'secrets init' first." >&2; exit 1; }
+          ${addEnvironmentEntries}
           sops "$file"
           reload
           echo "Updated. New shells get the new values."
@@ -188,9 +227,15 @@ in
     defaultSopsFile = sopsFile;
     validateSopsFiles = false;
 
-    secrets.env = { };
-    # npm reads it where it always does; it's a link to the decrypted copy.
-    secrets.npmrc.path = npmrc;
+    secrets = {
+      env = { };
+      # npm reads it where it always does; it's a link to the decrypted copy.
+      npmrc.path = npmrc;
+    } // lib.listToAttrs (map ({ name, entry, ... }: {
+      # The environments' entries: <name>-env is the file's <name>.env.
+      name = "${name}-${entry}";
+      value.key = "${name}/${entry}";
+    }) environmentEntries);
   };
 
   # Until `secrets init` has made the key and the file, decrypting is
@@ -198,7 +243,7 @@ in
   # quiet).
   systemd.user.services.sops-nix = {
     Unit.ConditionPathExists = [ keyFile sopsFile ];
-    Service.ExecStartPre = "${keepPlainNpmrc}";
+    Service.ExecStartPre = [ "${keepPlainNpmrc}" "${addEnvironmentEntries}" ];
   };
 
   # The env secret, in every fish shell: KEY=value lines, blank lines and

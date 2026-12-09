@@ -1,4 +1,4 @@
-{ pkgs, lib, inputs, ... }:
+{ pkgs, lib, inputs, config, environments, ... }:
 
 # VSCodium with the caelestia dots' settings, the dots' theme extension
 # (caelestia-vscode-integration), which generates a "Caelestia" colour theme
@@ -53,6 +53,60 @@ let
     # domains still apply: this adds to them.
     "json.schemaDownload.trustedDomains"."https://biomejs.dev" = true;
   };
+  settingsFile = name: values: (pkgs.formats.json { }).generate name values;
+
+  # --- Environments ---
+  # Each environment (variables.nix, home/environments.nix) gets a
+  # VSCodium instance of its own: a second folder of VSCodium's own data
+  # (open windows, recent folders, extensions' state and sign-ins), with
+  # the same settings. Everything in that instance runs with the
+  # environment's variables: terminals, tasks, extensions. The extensions
+  # themselves are shared (~/.vscode-oss/extensions).
+  #
+  # An instance and not a setting per project, because the Claude Code
+  # extension reads its login and history itself, from one folder per
+  # instance, and the setting that names that folder
+  # (claudeCode.environmentVariables) can't be set per project. It's set
+  # here anyway, next to the variable: it's what the extension documents.
+  envs = import ../environments-lib.nix { inherit lib pkgs config environments; };
+  environmentSettings = name: settings // {
+    "claudeCode.environmentVariables" = [
+      { name = "CLAUDE_CONFIG_DIR"; value = (envs.variables name).CLAUDE_CONFIG_DIR; }
+    ];
+  };
+
+  # Run by `codium` before it starts. A file or folder inside one of an
+  # environment's folders opens in that environment's instance, which
+  # covers the terminal (`codium .`) and the file manager; so does its
+  # launcher entry (below), which names the instance. Either way the
+  # environment is entered first, so the instance starts with its
+  # variables.
+  #
+  # Not covered: File > Open Folder from a window of the main instance.
+  # That window stays in the main instance, outside the environment.
+  enterInstance = name: ''
+    set -- --user-data-dir ${lib.escapeShellArg (envs.vscodium name)} "$@"
+          . ${envs.enter name}
+          break'';
+  pickInstance = pkgs.writeText "vscodium-instance-by-folder.sh" ''
+    case " $* " in
+      ${lib.concatStrings (lib.mapAttrsToList (name: _: ''
+        *" --user-data-dir "${lib.escapeShellArg (envs.vscodium name)}" "*)
+          . ${envs.enter name}
+          ;;
+      '') environments)}
+      *" --user-data-dir"*) ;;
+      *)
+        for arg in "$@"; do
+          case "$arg" in -*) continue ;; esac
+          target=$(${pkgs.coreutils}/bin/realpath -m -- "$arg" 2>/dev/null) || continue
+          case "$target/" in
+            ${envs.byFolder enterInstance}
+          esac
+        done
+        ;;
+    esac
+  '';
 
   # The extension ships as a versioned .vsix in the dots repo. Found by
   # suffix so a new version doesn't need a hand-edited name, and the
@@ -86,13 +140,14 @@ let
     ' "$ext" "$scheme" || true
   '';
 
-  # VSCodium with the theme synced right before every launch. Its .desktop
-  # entry runs plain `codium`, so launcher starts are covered too.
+  # VSCodium with the theme synced right before every launch, and the
+  # instance picked by what's being opened (pickInstance, above). Its
+  # .desktop entry runs plain `codium`, so launcher starts are covered too.
   vscodiumCaelestia = pkgs.symlinkJoin {
     name = "vscodium-caelestia";
     paths = [ pkgs.vscodium ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
-    postBuild = "wrapProgram $out/bin/codium --run ${vscodeThemeSync}";
+    postBuild = ''wrapProgram $out/bin/codium --run ${vscodeThemeSync} --run ". ${pickInstance}"'';
   };
 in
 {
@@ -146,10 +201,33 @@ in
 
   # The dots' settings already select the "Caelestia" colour theme, so
   # there's nothing to pick by hand once the extension is installed.
-  xdg.configFile."VSCodium/User/settings.json".source =
-    (pkgs.formats.json { }).generate "vscodium-settings.json" settings;
-  xdg.configFile."VSCodium/User/keybindings.json".source = "${dots}/vscode/keybindings.json";
-  xdg.configFile."codium-flags.conf".source = "${dots}/vscode/flags.conf";
+  xdg.configFile = {
+    "VSCodium/User/settings.json".source = settingsFile "vscodium-settings.json" settings;
+    "VSCodium/User/keybindings.json".source = "${dots}/vscode/keybindings.json";
+    "codium-flags.conf".source = "${dots}/vscode/flags.conf";
+  };
+
+  # The environments' instances (above): the same settings, plus the
+  # environment's Claude account.
+  xdg.dataFile = lib.concatMapAttrs (name: _: {
+    "environments/${name}/vscodium/User/settings.json".source =
+      settingsFile "vscodium-settings-${name}.json" (environmentSettings name);
+    "environments/${name}/vscodium/User/keybindings.json".source = "${dots}/vscode/keybindings.json";
+  }) environments;
+
+  # A launcher entry per environment, for its instance without a folder
+  # to open: its last windows come back, like the main one's.
+  xdg.desktopEntries = lib.concatMapAttrs (name: _: {
+    "codium-${name}" = {
+      name = "VSCodium (${name})";
+      genericName = "Text Editor";
+      comment = "VSCodium in the ${name} environment";
+      exec = "codium --user-data-dir ${envs.vscodium name} %F";
+      icon = "vscodium";
+      categories = [ "Utility" "TextEditor" "Development" "IDE" ];
+      settings.StartupWMClass = "vscodium";
+    };
+  }) environments;
 
   caelestia.postHooks = [ "${vscodeThemeSync}" ];
 

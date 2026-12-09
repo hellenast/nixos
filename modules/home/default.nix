@@ -10,6 +10,7 @@
     ./hyprland.nix
     ./terminal.nix
     ./secrets.nix
+    ./environments.nix
 
     ./apps/zen.nix
     ./apps/helium.nix

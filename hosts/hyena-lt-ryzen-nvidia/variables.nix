@@ -43,6 +43,15 @@
     { output = "eDP-1"; mode = "preferred"; position = "0x0"; scale = 1; }
   ];
 
+  # --- Environments ---
+  # What belongs to the job stays in its folder: its tokens, npm
+  # registries, Claude account, Azure sign-in and clusters are in use
+  # inside ~/projects/company-a and nowhere else (docs/environments.md).
+  # Its repositories are cloned into that folder.
+  environments = {
+    company-a.folders = [ "projects/company-a" ];
+  };
+
   # --- Modules ---
   # Files in modules/ this machine leaves out. fresh-install.sh's module
   # picker writes this.

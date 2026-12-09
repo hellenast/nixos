@@ -23,4 +23,15 @@
   # pkgs.bibata-cursors provides — or swap the package too for another theme.
   cursorTheme = "Bibata-Modern-Ice";
   cursorSize = 24;
+
+  # --- Environments ---
+  # Work kept apart from everything else: each name is an environment, with
+  # the folders (under the home folder, and everything inside them) that
+  # belong to it. Inside those folders, and only there, its own tokens, npm
+  # registries, Claude account, Azure sign-in and Kubernetes clusters are
+  # the ones in use; outside, none of them are. See docs/environments.md.
+  # None by default: a machine that has one sets it in its own
+  # variables.nix, for example
+  #   environments.company-a.folders = [ "projects/company-a" ];
+  environments = { };
 }

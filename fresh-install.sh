@@ -851,7 +851,7 @@ new_host() {
 }
 
 # list_hosts [REPO] — the machines in hosts/, sorted (a glob would put
-# hyena-lt-home/ before hyena/, since - sorts before /).
+# hyena-lt-intel/ before hyena/, since - sorts before /).
 list_hosts() {
     local file
     for file in "${1:-$CONFIG_DIR}"/hosts/*/variables.nix; do

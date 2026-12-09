@@ -5,7 +5,7 @@ The repo describes several machines, one folder each in `hosts/`. A folder's nam
 | Machine | What it is |
 |---|---|
 | `hyena` | The desktop: AMD CPU, AMD graphics (a Radeon RX 9060 XT, plus the CPU's own), two monitors, US keyboard with dead keys. |
-| `hyena-lt-home` | The home laptop: Intel CPU and its integrated graphics, ABNT2 keyboard. |
+| `hyena-lt-intel` | The home laptop: Intel CPU and its integrated graphics, ABNT2 keyboard. |
 | `hyena-lt-ryzen-nvidia` | The work laptop, an ASUS TUF Gaming A15: AMD Ryzen CPU without integrated graphics, so an NVIDIA RTX 2050 runs everything, ABNT2 keyboard. |
 
 ## Where the settings are
@@ -32,7 +32,7 @@ Both variables files reach every module as plain arguments (`specialArgs`), like
 | `environments` | Optional; none unless the machine sets it (the default is in the shared `variables.nix`). Jobs kept apart from everything else: per name, the `folders` inside which that job's own tokens, npm registries, Claude account and cloud sign-ins are in use. The work laptop has `company-a`. See [environments.md](environments.md). |
 | `disabledModules` | Files in `modules/` this machine leaves out, e.g. `"gaming/vr.nix"` or `"home/apps/spotify.nix"` (the `home/` ones are home-manager modules). Every other module in `modules/default.nix` and `modules/home/default.nix` is installed. `fresh-install.sh`'s module picker writes this list. |
 
-The laptops leave out the Windows VM and its virtual mic (`virtualisation/windows-vm.nix`, `virtualisation/audio-routing.nix`): both are built around the desktop's USB mic, and the VM starts at boot. `hyena-lt-home` also leaves out VR (`gaming/vr.nix`), which integrated graphics can't render. `hyena-lt-ryzen-nvidia` also leaves out the macro pad (`desktop/macropad.nix`), VR (its RTX 2050 is below what SteamVR needs), Waydroid and the Beeper bridges, which run on one machine at a time ([beeper-bridges.md](beeper-bridges.md)).
+The laptops leave out the Windows VM and its virtual mic (`virtualisation/windows-vm.nix`, `virtualisation/audio-routing.nix`): both are built around the desktop's USB mic, and the VM starts at boot. `hyena-lt-intel` also leaves out VR (`gaming/vr.nix`), which integrated graphics can't render. `hyena-lt-ryzen-nvidia` also leaves out the macro pad (`desktop/macropad.nix`), VR (its RTX 2050 is below what SteamVR needs), Waydroid and the Beeper bridges, which run on one machine at a time ([beeper-bridges.md](beeper-bridges.md)).
 
 ## Laptops
 

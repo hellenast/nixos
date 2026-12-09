@@ -1,4 +1,4 @@
-# hyena-lt-home: the home laptop. Intel CPU and its integrated graphics,
+# hyena-lt-intel: the home laptop. Intel CPU and its integrated graphics,
 # ABNT2 keyboard.
 #
 # Every machine in hosts/ sets all of these; docs/machines.md explains each

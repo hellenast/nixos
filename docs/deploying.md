@@ -22,6 +22,21 @@ sudo rm -rf /etc/nixos/modules /etc/nixos/hosts && sudo cp -r ~/nixos/*.nix ~/ni
 - **`flake.lock` is copied too**, so `/etc/nixos` builds exactly the input versions locked in `~/nixos` — the ones reviewed with `update-flake.sh` (below). Leaving it out makes the rebuild use whatever lock `/etc/nixos` already has: input updates silently don't happen, and module changes that depend on them fail to build.
 - `nixos-rebuild switch --flake .#` (no name after `#`) builds the `nixosConfigurations` entry matching the machine's actual hostname: its folder in `hosts/` ([machines.md](machines.md)). The same command works on every machine.
 
+### The laptops, from the desktop
+
+`deploy-laptops` (desktop only, `modules/system/ssh.nix`) updates the laptops the way they'd update themselves, without walking over to them:
+
+```
+deploy-laptops                      # every machine in hosts/ but the desktop
+deploy-laptops hyena-lt-intel       # only the ones named
+```
+
+For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled commit's system on the desktop and copies it over, then runs the laptop's own `deploy`, which asks for **that laptop's** sudo password and finds everything already built (so hyena-lt-intel, with its 3.5 GiB, never builds a big system itself). Push first: the laptops pull from GitHub.
+
+- The laptops have no fixed address, so it finds them by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped.
+- A `git pull` that can't fast-forward (local changes or commits on the laptop) skips that laptop.
+- If the build on the desktop fails, the laptop's `deploy` builds it itself.
+
 The cloud server and the Raspberry Pi deploy differently, over SSH from `~/nixos` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud), [raspberry-pi.md](raspberry-pi.md#deploying-changes)).
 
 After the first deploy on a new machine, log out and back in once: group memberships (`docker`, `libvirtd`, `wheel`, ...) only take effect on the next login.

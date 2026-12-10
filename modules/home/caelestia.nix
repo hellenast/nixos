@@ -118,6 +118,15 @@ in
       # "has a time", "is at 100%" and otherwise "Calculating time until
       # charged...", so it said that for as long as the charger was in.
       # It says "Plugged in, not charging" for that state now.
+      #
+      # Also added: the count of ~/nixos commits not deployed on this
+      # machine (system/nix.nix's nixos-updates writes it), as an icon with
+      # the number as a badge, the last of the status icons, gone when it's
+      # 0. Hovering it lists the commits; clicking it pulls and deploys them
+      # (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-nixos-updates. It's
+      # in the code, not the statusIcons list above, because shell.json is
+      # only seeded once: a new entry there wouldn't reach the machines
+      # that already have one.
       package = inputs.caelestia-shell.packages.${pkgs.stdenv.hostPlatform.system}.with-cli.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           substituteInPlace daemons/IdleMonitors.qml \
@@ -131,6 +140,33 @@ in
             --replace-fail 'return Tr.tr("Calculating time until charged...");' 'if (dev.state === UPowerDeviceState.PendingCharge)
                           return Tr.tr("Plugged in, not charging");
                       return Tr.tr("Calculating time until charged...");'
+
+          cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
+          cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
+          cp ${./caelestia-nixos-updates/NixosUpdatesPopout.qml} modules/bar/popouts/NixosUpdatesPopout.qml
+          substituteInPlace modules/bar/components/StatusIcons.qml \
+            --replace-fail '        }
+              }
+
+              component EntryWrapper: Item {' '        }
+
+                  NixosUpdatesStatus {
+                      Layout.alignment: Qt.AlignHCenter
+                      Layout.topMargin: present && root.lastPresent >= 0 ? root.spacing : 0
+                      colour: root.colour
+                  }
+              }
+
+              component EntryWrapper: Item {'
+          substituteInPlace modules/bar/popouts/Content.qml \
+            --replace-fail '            sourceComponent: LockStatus {}
+                  }' '            sourceComponent: LockStatus {}
+                  }
+
+                  Popout {
+                      name: "nixosupdates"
+                      sourceComponent: NixosUpdatesPopout {}
+                  }'
         '';
       });
 

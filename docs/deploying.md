@@ -11,7 +11,7 @@ deploy test         # switch now, but boot the old one next time
 deploy dry-build    # only show what would be built
 ```
 
-Run it as your own user; it asks for `sudo` itself. By hand, which is also how the first deploy goes on a machine that doesn't have the command yet, it's:
+Run it as your own user; it asks for the password itself: `sudo`'s prompt in a terminal, polkit's dialog without one (the bar's icon, below). Both run the same root half, `deploy-system`, which does the copy and the rebuild. By hand, which is also how the first deploy goes on a machine that doesn't have the command yet, it's:
 
 ```
 sudo rm -rf /etc/nixos/modules /etc/nixos/hosts && sudo cp -r ~/nixos/*.nix ~/nixos/flake.lock ~/nixos/modules ~/nixos/hosts ~/nixos/secrets /etc/nixos/ && cd /etc/nixos && sudo nixos-rebuild switch --flake .#
@@ -36,6 +36,17 @@ For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled com
 - The laptops have no fixed address, so it finds them by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped.
 - A `git pull` that can't fast-forward (local changes or commits on the laptop) skips that laptop.
 - If the build on the desktop fails, the laptop's `deploy` builds it itself.
+
+### What's not deployed yet
+
+Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit its last `deploy` recorded. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones), and hides it when there's nothing to deploy. Hovering it lists the newest commits.
+
+**Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
+
+- `nixos-updates` (`modules/system/nix.nix`) counts them: every 10 minutes from a user timer (it fetches from GitHub first), and right after each `deploy`. `systemctl --user start nixos-updates` counts now.
+- `deploy` writes the commit it deployed to `~/.local/state/nixos-updates/deployed`. The first count on a machine that doesn't have one yet takes the current checkout as deployed.
+- Uncommitted changes aren't counted, only commits.
+- The icon is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-nixos-updates/`), not a `statusIcons` entry in shell.json, so machines with an existing shell.json get it too.
 
 The cloud server and the Raspberry Pi deploy differently, over SSH from `~/nixos` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud), [raspberry-pi.md](raspberry-pi.md#deploying-changes)).
 

@@ -24,6 +24,16 @@
   cursorTheme = "Bibata-Modern-Ice";
   cursorSize = 24;
 
+  # --- SSH ---
+  # Public keys that may log in to this machine over SSH, as the user and as
+  # root (system/ssh.nix): the desktop's, which is the master machine. The
+  # desktop's own variables.nix empties this, so nothing logs in to it. The
+  # contents of the desktop's ~/.ssh/id_ed25519.pub; the same key is in
+  # server/variables.nix and pi/variables.nix.
+  sshAuthorizedKeys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeUQOthXZXxpWrYU3YEvR/iqO2MZeP3RT3IymS8XZj2 hyena@hyena"
+  ];
+
   # --- Low memory ---
   # For a machine with little RAM (hyena-lt-intel's 3.5 GiB): a bigger zram
   # (system/memory.nix), and Hyprland as the shell's game mode sets it: no

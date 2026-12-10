@@ -4,6 +4,12 @@
 # Every machine in hosts/ sets all of these; docs/machines.md explains each
 # one. The hostname is this folder's name.
 {
+  # --- SSH ---
+  # The master machine: it logs in to the others, and nothing logs in to it,
+  # so no SSH server here (system/ssh.nix). The shared variables.nix has the
+  # key the other machines allow.
+  sshAuthorizedKeys = [ ];
+
   # --- Hardware ---
   # Laptop features: battery, brightness, lid, suspend.
   isLaptop = false;

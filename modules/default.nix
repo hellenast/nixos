@@ -20,6 +20,8 @@
     ./system/memory.nix
     ./system/power.nix
     ./system/disk-health.nix
+    # The desktop's SSH access to the other machines.
+    ./system/ssh.nix
     # Needed by network/protonvpn.nix. fresh-install.sh leaves both out if
     # it can't find the age key (docs/installing.md).
     ./system/secrets.nix

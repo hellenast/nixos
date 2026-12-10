@@ -102,9 +102,8 @@ let
     ${home}/.var/app/org.vinegarhq.Sober/data/sober/appData/OTAPatchBackups
     ${home}/Niflheim
     ${home}/Niflheim-Android
-    ${home}/Private-Ragnarok
-    ${home}/Private-Ragnarok.anterior
-    ${home}/VIctory-NVIDIA/proton
+    ${home}/projects/private-ragnarok/jogo
+    ${home}/projects/private-ragnarok/jogo.*
   '';
 
   # --- How long snapshots are kept ---

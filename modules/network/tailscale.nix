@@ -15,7 +15,7 @@
   };
 
   # The Ragnarok test server's login, char and map ports, on the tailnet
-  # only. The server is a VM (~/.local/share/private-ragnarok) that forwards
+  # only. The server is a VM (that repo's local/ folder) that forwards
   # them from the host.
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 6900 6121 5121 ];
 }

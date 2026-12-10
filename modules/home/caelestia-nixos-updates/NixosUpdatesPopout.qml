@@ -2,10 +2,11 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
+import qs.components.controls
 import qs.services
 
 // Shown on hover over the bar's count: the newest commits not deployed here,
-// or that there are none.
+// or that there are none, and a button to check GitHub now.
 ColumnLayout {
     spacing: Tokens.spacing.small
 
@@ -41,7 +42,20 @@ ColumnLayout {
 
     StyledText {
         visible: NixosUpdates.count > 0 && !NixosUpdates.deploying
-        text: "Click to pull and deploy"
+        text: "Click the icon to pull and deploy"
         color: Colours.palette.m3outline
+    }
+
+    IconTextButton {
+        Layout.fillWidth: true
+        Layout.topMargin: Tokens.spacing.small
+        inactiveColour: Colours.palette.m3primaryContainer
+        inactiveOnColour: Colours.palette.m3onPrimaryContainer
+        verticalPadding: Tokens.padding.extraSmall
+        disabled: NixosUpdates.checking || NixosUpdates.deploying
+        text: NixosUpdates.checking ? "Checking GitHub..." : "Check now"
+        icon: "refresh"
+
+        onClicked: NixosUpdates.check()
     }
 }

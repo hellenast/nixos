@@ -39,11 +39,11 @@ For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled com
 
 ### What's not deployed yet
 
-Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit its last `deploy` recorded. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!".
+Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit its last `deploy` recorded. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!", with a **Check now** button that checks GitHub right away instead of waiting for the timer.
 
 **Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 
-- `nixos-updates` (`modules/system/nix.nix`) counts them: every 10 minutes from a user timer (it fetches from GitHub first), and right after each `deploy`. `systemctl --user start nixos-updates` counts now.
+- `nixos-updates` (`modules/system/nix.nix`) counts them: every 10 minutes from a user timer (it fetches from GitHub first), and right after each `deploy`. **Check now**, or `systemctl --user start nixos-updates`, counts now.
 - `deploy` writes the commit it deployed to `~/.local/state/nixos-updates/deployed`. The first count on a machine that doesn't have one yet takes the current checkout as deployed.
 - Uncommitted changes aren't counted, only commits.
 - The icon is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-nixos-updates/`), not a `statusIcons` entry in shell.json, so machines with an existing shell.json get it too.

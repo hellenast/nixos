@@ -6,18 +6,34 @@ import Quickshell.Io
 
 // The commits in ~/nixos this machine hasn't deployed yet, as counted by the
 // nixos-updates user service (modules/system/nix.nix in ~/nixos), and
-// whether deploy-from-bar is deploying them right now.
+// whether deploy-from-bar is deploying them right now. check() counts
+// again now, fetching from GitHub, instead of waiting for the timer.
 Singleton {
     id: root
 
     property int count: 0
     property list<string> commits: []
     property bool deploying: false
+    readonly property bool checking: checkProc.running
 
     // git pull + deploy; the password is asked by polkit's dialog.
     function deploy(): void {
         if (!deploying)
             Quickshell.execDetached(["deploy-from-bar"]);
+    }
+
+    function check(): void {
+        if (!checkProc.running)
+            checkProc.running = true;
+    }
+
+    // The same user service the timer starts. `start` waits for a oneshot
+    // service to finish, so `checking` lasts as long as the check does; the
+    // new count arrives through status.json, below.
+    Process {
+        id: checkProc
+
+        command: ["systemctl", "--user", "start", "nixos-updates.service"]
     }
 
     FileView {

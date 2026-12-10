@@ -24,7 +24,7 @@ modules/
   network/           ProtonVPN split tunnel, Tor, Tailscale
   home/              home-manager: caelestia, Hyprland config, terminal, your own secrets, apps
 server/              the Oracle Cloud server, for the self-hosted Beeper bridges
-pi/                  the Raspberry Pi at home: Pi-hole (nix build path:.#pi-sd-image)
+pi/                  the Raspberry Pi at home: Pi-hole, VPN gateway (nix build path:.#pi-sd-image)
 docs/
 ```
 

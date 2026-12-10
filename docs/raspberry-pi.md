@@ -40,7 +40,7 @@ No screen or keyboard is needed: the SD card image is the Pi's finished system, 
 The dashboard is at `http://ADDRESS/`, without a password; it's only reachable from the home network. Pi-hole's own settings are fixed in `pi/default.nix` and read-only in the dashboard. Lists, allowed and blocked names, and per-device rules can also be edited in the dashboard, and those live on the Pi (`/var/lib/pihole`). A list removed from `pi/variables.nix` after the Pi has loaded it has to be deleted in the dashboard too.
 
 - If the Pi is off, devices that only know its address can't look anything up. Putting the router's DNS setting back is the quick way out.
-- A device on a VPN (the desktop's ProtonVPN apps, a VPN app on the TV) asks the VPN's DNS instead, and isn't filtered. A VPN set up on the router is different: the devices still ask the Pi.
+- A device on a VPN (the desktop's ProtonVPN apps, a VPN app on the TV) asks the VPN's DNS instead, and isn't filtered. A VPN set up on the router is different: the devices still ask the Pi. So is the Pi's own [VPN gateway](#the-vpn-gateway).
 
 ### What's blocked
 
@@ -55,6 +55,64 @@ Pi-hole blocks a whole domain name or nothing, which sets two limits:
 - **Ads inside the streams stay**: Netflix, Disney+, YouTube, Prime Video and the like send their ads from the same servers as the video, so blocking one blocks the other. What goes away on the TV is LG's own ads and recommendations on the home screen, its viewing tracking, and the apps' analytics.
 
 If an app stops working, the dashboard's Query Log filtered to the TV shows what was blocked for it; allowing a name there (Domains) is kept on the Pi.
+
+## The VPN gateway
+
+The Pi is also a second way out of the network. A device that uses the Pi as its gateway can be sent through ProtonVPN and back with one command on the Pi, without touching the device again. `pi/vpn-gateway.nix` sets it up; the command is `pi/vpn.sh`.
+
+The desktop's ProtonVPN ([protonvpn.md](protonvpn.md)) picks apps. This one picks whole devices, including those that can't run a VPN app, like the TV.
+
+### Setting it up
+
+1. **Get a WireGuard config for the Pi** from ProtonVPN, one per country wanted: the steps are in [protonvpn.md](protonvpn.md#1-get-a-wireguard-config-from-protonvpn), with "Router" as the platform. Not the desktop's config: a config is one key, and two machines using the same one cut each other off. The one in use counts as a device on the ProtonVPN plan.
+2. **Store it on the Pi** under a short name, then delete the download (it holds the private key):
+   ```
+   ssh root@ADDRESS vpn import us < ~/Downloads/THE-FILE.conf
+   ```
+   The first one stored is put to use at once. The configs live on the Pi only (`/var/lib/vpn-gateway/servers`, readable by root), not in this repo.
+3. **Check the tunnel**. This prints the address and country it comes out at:
+   ```
+   ssh root@ADDRESS vpn test
+   ```
+4. **Make the device use the Pi as its gateway.** In the device's network settings, switch from automatic to manual and enter: the address it already has, the mask `255.255.255.0`, and the Pi's address as both gateway and DNS. Then reserve that address for the device in the router's DHCP settings, so nothing else is given it.
+5. **Give it a name and switch it on**:
+   ```
+   ssh root@ADDRESS vpn name tv 192.168.1.60
+   ssh root@ADDRESS vpn on tv
+   ```
+   On the device, [ip.me](https://ip.me) should now show ProtonVPN's address.
+
+A device with the Pi as gateway that isn't switched on uses the normal connection, through the Pi and then the router.
+
+**The whole network** needs every device to have the Pi as its gateway, which is the DHCP server's doing. Some routers let the gateway they hand out be changed; otherwise Pi-hole can be the DHCP server in the router's place (`dhcp` in its settings, not set up here). Until then `vpn on all` only reaches the devices set by hand.
+
+### The command
+
+On the Pi, as root (`ssh root@ADDRESS vpn ...` from the desktop):
+
+| | |
+|---|---|
+| `vpn` | What goes through the VPN, and whether the tunnel is connected. |
+| `vpn on NAME` or `vpn on 192.168.1.60` | Send that device through the VPN. |
+| `vpn on all` | Send every device that uses the Pi as its gateway. |
+| `vpn off NAME`, `vpn off 192.168.1.60` | Back to the normal connection. |
+| `vpn off all` | The same for everything. |
+| `vpn name NAME ADDRESS`, `vpn forget NAME` | Remember a device's address under a name, or forget it. |
+| `vpn server` | The stored ProtonVPN servers; `*` marks the one in use. |
+| `vpn server NAME` | Switch the tunnel to that one (another country). |
+| `vpn import NAME < FILE`, `vpn remove NAME` | Store or delete a WireGuard config. |
+| `vpn test` | The address and country the tunnel comes out at. |
+
+Everything it's told is kept on the Pi (`/var/lib/vpn-gateway`) and applied again at startup. A switch takes effect at once; connections already open are cut, so they open again the new way.
+
+### What to know
+
+- **A switched-on device never falls back to the normal connection.** If the tunnel is down, or no server was chosen, it has no internet until the tunnel is back or it's switched off.
+- **IPv6 is kept out of it.** The Pi only passes IPv4 on, while every device also has an IPv6 connection straight through the router, which would skip the VPN for any site that has IPv6. So a switched-on device is never given a usable IPv6 address for a name: its lookups are answered with one nothing can connect to, and it falls back to IPv4.
+- **Name lookups go through the tunnel too**, to ProtonVPN's DNS, whichever DNS server the device or an app on it meant to ask (the TV's apps ask Google's). A streaming service that sees a viewer in Japan looking its names up from Brazil takes that for a proxy. The cost: Pi-hole's blocking doesn't apply to a device while it's switched on; ProtonVPN's own (NetShield, chosen when a config is made) does. Only encrypted lookups (DNS over HTTPS or TLS, which some browsers and phones use) can't be caught: for those, turn IPv6 off on the device.
+- **Streaming services may still refuse it.** Netflix recognised ProtonVPN's Japanese addresses as a VPN (the catalogue changed, playing was refused) with lookups, traffic and IPv6 all in order. Which servers a service accepts changes; ProtonVPN's support knows the current ones.
+- **Speed**: everything a switched-on device sends and receives passes through the Pi 3B, whose network port tops out at 100 Mbit/s and whose processor does the encryption. Fine for a stream; not the full line speed.
+- **If the Pi is off**, the devices with it as gateway are offline, switched on or not.
 
 ## Deploying changes
 

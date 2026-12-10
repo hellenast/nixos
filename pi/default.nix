@@ -21,6 +21,8 @@ in
     # `system.build.sdImage`, and has to stay imported after installing:
     # it's what defines the root filesystem and the boot loader.
     "${modulesPath}/installer/sd-card/sd-image-aarch64.nix"
+    # Devices sent through ProtonVPN, and the `vpn` command that picks them.
+    ./vpn-gateway.nix
   ];
 
   # The image module pulls in the installer's rescue tools and filesystems
@@ -110,6 +112,15 @@ in
       # Answer every device on the home network, and nothing routed in from
       # elsewhere.
       dns.listeningMode = "LOCAL";
+      # No limit on how much one device may ask. The default refuses a
+      # device everything once it passes 1000 lookups in a minute, and it
+      # stays refused for as long as it keeps asking. The TV's Netflix app
+      # got there by itself, re-asking for the IPv6 addresses the VPN
+      # gateway withholds, and then couldn't find its video servers.
+      dns.rateLimit = {
+        count = 0;
+        interval = 0;
+      };
     };
   };
   services.pihole-web = {

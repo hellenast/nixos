@@ -56,6 +56,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`trainers.nix`** — A `trainer` command for running Windows game trainers (Cheat Happens, FLiNG, Cheat Engine...) inside a Steam game's own Proton session: `trainer %command%` as a game's Launch Options starts the `.exe` in its `~/Games/Trainers/<game>/` folder along with it, and `trainer run <exe>` starts one by hand.
 - **`vr.nix`** — ALVR server + firewall ports, streaming SteamVR to a standalone headset.
 - **`vrchat-avatars.nix`** — The tools for making VRChat avatars: Unity Hub, ALCOM and `vrc-get` (VRChat SDK projects; the official Creator Companion is Windows-only), and Blender.
+- **`niflheim.nix`** — The libraries Niflheim's native Linux client loads at runtime (X11/Wayland, GL/Vulkan, sound, fonts, ICU), added to nix-ld. The client itself is installed and updated by Niflheim's own script, in `~/Niflheim`.
 
 ## `virtualisation/`
 

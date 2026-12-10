@@ -67,6 +67,7 @@
     ./gaming/vr.nix
     # Unity Hub, ALCOM and Blender, for making VRChat avatars.
     ./gaming/vrchat-avatars.nix
+    ./gaming/niflheim.nix
 
     # --- VMs and containers ---
     ./virtualisation/windows-vm.nix

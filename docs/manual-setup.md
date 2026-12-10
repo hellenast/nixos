@@ -6,7 +6,7 @@ Topic pages:
 - [Secrets](secrets.md) — the age key, needed before the first rebuild that decrypts anything; and your own tokens, encrypted with a key only you hold
 - [ProtonVPN](protonvpn.md) — getting and encrypting the WireGuard config
 - [Caelestia theming](theming.md) — one-time steps for Spotify, Spotube, Vesktop, VSCodium, Zen, Helium, ZapZap, Beeper, qBittorrent, Steam
-- [Gaming](gaming.md) — GameMode, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR headset
+- [Gaming](gaming.md) — GameMode, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR headset, installing Niflheim
 - [VMs and containers](virtualisation.md) — Windows VM / Dubbing AI, Waydroid
 - [Macro pad](macropad.md) — writing the layout to the pad, the soundboard keybinds in Dubbing AI
 - [Self-hosted Beeper bridges](beeper-bridges.md) — bridge and transcriber logins, the Oracle VM

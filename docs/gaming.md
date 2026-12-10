@@ -121,3 +121,19 @@ How it works: with `STEAM_COMPAT_LAUNCHER_SERVICE=proton` set (which `trainer %c
 - Sign in to Unity Hub once with a Unity account (free) and let it activate the Personal licence. VRChat's SDK names the exact Unity version it needs; install that one through the Hub.
 - ALCOM (or `vrc-get` in a terminal) creates the avatar project and adds VRChat's SDK to it. The VRChat sign-in is in the SDK's panel inside Unity, and uploading needs an account at the "New User" trust rank or above.
 - `~/roblox-to-vrchat/r2v.sh <Roblox username>` (outside the repo) turns a Roblox avatar into a rigged FBX with textures, ready to import into such a project.
+
+## Niflheim (`niflheim.nix`)
+
+Niflheim (a Brazilian Ragnarok Online server) has a native Linux client since 24/11/2026. It isn't packaged here: it updates itself in its own folder, like on Windows. To install it, or repair it (rerunning resumes and only fetches what's missing or wrong):
+
+```
+curl -fsSLO https://niflheim.com.br/patches/novo-stable-linux/instalar.sh
+nix shell nixpkgs#openssl -c bash instalar.sh      # into ~/Niflheim; needs OpenSSL 3, which isn't on the system
+```
+
+It checks the manifest's Ed25519 signature and every file's SHA-256, then adds a "Niflheim" menu entry that starts `~/Niflheim/NiflheimGuard` (their anti-cheat, which launches `Niflheim.x86_64`). The Guard is static; the game only links libc and loads everything else at runtime through nix-ld, which `niflheim.nix` gives the libraries it asks for.
+
+The files match the Windows client's (same GRFs), so a Windows install can seed it: copy the identical files in with `cp --reflink=always` before running the script, and it downloads only the Linux-specific ~300 MB.
+
+The same client also plays on the private server ([Private Ragnarok](https://github.com/hellenast/niflheim-ragnarok), "Client setup").
+

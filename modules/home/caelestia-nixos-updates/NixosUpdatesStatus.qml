@@ -4,47 +4,29 @@ import qs.components
 import qs.services
 
 // The bar's count of commits not deployed here: an icon with the number as
-// a badge on its corner, shrinking to nothing when there are none. A click
-// pulls and deploys them; while that runs, the icon pulses.
+// a badge on its corner, the icon alone when there are none. A click pulls
+// and deploys them; while that runs, the icon pulses.
 Item {
     id: root
 
     required property color colour
     // The popout shown on hover (bar/popouts/NixosUpdatesPopout.qml).
     readonly property string name: "nixosupdates"
-    readonly property bool present: NixosUpdates.count > 0 || NixosUpdates.deploying
+    readonly property bool pending: NixosUpdates.count > 0 && !NixosUpdates.deploying
 
-    property real shownHeight: present ? icon.implicitHeight + badge.height / 3 : 0
-
+    // Room above the icon for the badge's overhang.
     implicitWidth: icon.implicitWidth
-    implicitHeight: Math.round(shownHeight)
-
-    Behavior on shownHeight {
-        Anim {
-            type: Anim.SlowEffects
-        }
-    }
+    implicitHeight: icon.implicitHeight + badge.height / 3
 
     MouseArea {
         anchors.fill: parent
+        enabled: root.pending || NixosUpdates.deploying
         cursorShape: NixosUpdates.deploying ? Qt.BusyCursor : Qt.PointingHandCursor
         onClicked: NixosUpdates.deploy()
     }
 
     Item {
         anchors.fill: parent
-        opacity: root.present ? 1 : 0
-        scale: root.present ? 1 : 0.5
-
-        Behavior on opacity {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
-
-        Behavior on scale {
-            Anim {}
-        }
 
         MaterialIcon {
             id: icon
@@ -78,13 +60,24 @@ Item {
         Rectangle {
             id: badge
 
-            visible: NixosUpdates.count > 0
+            opacity: NixosUpdates.count > 0 ? 1 : 0
+            scale: NixosUpdates.count > 0 ? 1 : 0.5
             x: icon.x + icon.width - width * 2 / 3
             y: icon.y - height / 3
             width: Math.max(height, label.implicitWidth + 6)
             height: label.implicitHeight + 1
             radius: height / 2
             color: Colours.palette.m3primary
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.DefaultEffects
+                }
+            }
+
+            Behavior on scale {
+                Anim {}
+            }
 
             StyledText {
                 id: label

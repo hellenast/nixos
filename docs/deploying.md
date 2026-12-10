@@ -39,7 +39,7 @@ For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled com
 
 ### What's not deployed yet
 
-Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit its last `deploy` recorded. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones), and hides it when there's nothing to deploy. Hovering it lists the newest commits.
+Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit its last `deploy` recorded. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!".
 
 **Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 

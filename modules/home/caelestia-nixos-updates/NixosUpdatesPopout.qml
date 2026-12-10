@@ -4,12 +4,19 @@ import Caelestia.Config
 import qs.components
 import qs.services
 
-// Shown on hover over the bar's count: the newest commits not deployed here.
+// Shown on hover over the bar's count: the newest commits not deployed here,
+// or that there are none.
 ColumnLayout {
     spacing: Tokens.spacing.small
 
     StyledText {
-        text: NixosUpdates.deploying ? "Deploying..." : NixosUpdates.count === 1 ? "1 commit not deployed here" : `${NixosUpdates.count} commits not deployed here`
+        text: {
+            if (NixosUpdates.deploying)
+                return "Deploying...";
+            if (NixosUpdates.count === 0)
+                return "Up to date!";
+            return NixosUpdates.count === 1 ? "1 commit not deployed here" : `${NixosUpdates.count} commits not deployed here`;
+        }
         font: Tokens.font.body.medium
     }
 
@@ -33,7 +40,7 @@ ColumnLayout {
     }
 
     StyledText {
-        visible: !NixosUpdates.deploying
+        visible: NixosUpdates.count > 0 && !NixosUpdates.deploying
         text: "Click to pull and deploy"
         color: Colours.palette.m3outline
     }

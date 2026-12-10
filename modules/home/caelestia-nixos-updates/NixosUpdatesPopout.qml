@@ -41,6 +41,12 @@ ColumnLayout {
     }
 
     StyledText {
+        visible: NixosUpdates.dirty
+        text: "Running uncommitted changes"
+        color: Colours.palette.m3onSurfaceVariant
+    }
+
+    StyledText {
         visible: NixosUpdates.count > 0 && !NixosUpdates.deploying
         text: "Click the icon to pull and deploy"
         color: Colours.palette.m3outline

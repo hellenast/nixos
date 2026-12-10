@@ -54,4 +54,4 @@ docs/
 deploy
 ```
 
-It copies the repo from `~/nixos` to `/etc/nixos`, rebuilds from there and lists what changed. See [docs/deploying.md](docs/deploying.md) for what it does and doesn't copy, and for the same steps by hand on a machine that doesn't have the command yet.
+It builds the system straight from the git repo in `~/nixos` (as you, without a password), switches to it (that part asks for the password) and lists what changed. See [docs/deploying.md](docs/deploying.md) for what goes into the build, and for the same step by hand on a machine that doesn't have the command yet.

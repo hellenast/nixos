@@ -14,6 +14,8 @@ Singleton {
     property int count: 0
     property list<string> commits: []
     property bool deploying: false
+    // The running system was built with uncommitted changes.
+    property bool dirty: false
     readonly property bool checking: checkProc.running
 
     // git pull + deploy; the password is asked by polkit's dialog.
@@ -47,6 +49,7 @@ Singleton {
                 root.count = data.count ?? 0;
                 root.commits = data.commits ?? [];
                 root.deploying = data.deploying ?? false;
+                root.dirty = data.dirty ?? false;
             } catch (e) {
                 // Caught mid-write: the next change reloads it.
             }
@@ -55,6 +58,7 @@ Singleton {
             root.count = 0;
             root.commits = [];
             root.deploying = false;
+            root.dirty = false;
         }
     }
 }

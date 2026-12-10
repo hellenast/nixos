@@ -16,15 +16,15 @@
 # The desktop (empty list) gets `deploy-laptops` instead, below.
 let
   # `deploy-laptops [name...]`: updates the other machines in hosts/ (all of
-  # them, or the ones named) the way they'd update themselves: `git pull`
-  # in their ~/nixos, then their own `deploy`, which asks for the machine's
-  # sudo password. Before that, the desktop builds the pulled commit's
-  # system and copies it over, so `deploy` there finds it already built: a
-  # laptop with little memory (hyena-lt-intel) never has to build a big
-  # system itself. If that build fails here, the machine builds it itself.
+  # them, or the ones named): `git pull` in their ~/nixos, then the pulled
+  # commit's system is built here, copied over and switched to as root,
+  # through the same key, with no password asked. A laptop with little
+  # memory (hyena-lt-intel) never builds a big system itself. It's the
+  # same system the laptop's own `deploy` would build from that commit
+  # (both build it from git), so a laptop already running it is skipped.
   deployLaptops = pkgs.writeShellApplication {
     name = "deploy-laptops";
-    runtimeInputs = [ config.nix.package pkgs.git pkgs.openssh pkgs.iproute2 pkgs.gnutar pkgs.coreutils pkgs.gnused ];
+    runtimeInputs = [ config.nix.package pkgs.git pkgs.openssh pkgs.iproute2 pkgs.coreutils pkgs.gnused ];
     text = ''
       repo="$HOME/nixos"
       user="${username}"
@@ -33,8 +33,8 @@ let
       case "''${1:-}" in
         -h|--help)
           echo "Usage: deploy-laptops [machine...]"
-          echo "git pull + deploy on the other machines in ~/nixos/hosts (default: all of them),"
-          echo "with their system built here first."
+          echo "git pull on the other machines in ~/nixos/hosts (default: all of them),"
+          echo "then their system built here, copied over and switched to."
           exit 0
           ;;
       esac
@@ -93,29 +93,43 @@ let
         fi
         rev=$(ssh "''${ssh_opts[@]}" "$user@$addr" 'git -C ~/nixos rev-parse HEAD')
 
-        if git -C "$repo" cat-file -e "$rev^{commit}" 2> /dev/null; then
-          echo "Building $machine's system here (''${rev:0:7})..."
-          copy="$tmp/src-$rev"
-          if [ ! -d "$copy" ]; then
-            mkdir "$copy"
-            git -C "$repo" archive "$rev" | tar -x -C "$copy"
-          fi
-          # --no-check-sigs: what's built here has no signature (only
-          # cache.nixos.org's downloads do), and the machine would refuse
-          # it. It accepts the flag from root, which it trusts.
-          if out=$(nix build --no-link --print-out-paths "path:$copy#nixosConfigurations.$machine.config.system.build.toplevel") \
-            && nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out"; then
-            echo "Copied to $machine."
-          else
-            echo "Building here failed; $machine's deploy will build it itself."
-          fi
-        else
-          echo "Commit ''${rev:0:7} isn't in this repo; $machine's deploy will build it itself."
+        if ! git -C "$repo" cat-file -e "$rev^{commit}" 2> /dev/null; then
+          echo "Commit ''${rev:0:7} isn't in this repo (not pushed?); skipped. Its own deploy can do it."
+          failed+=("$machine")
+          continue
         fi
 
-        # -t: deploy's sudo asks for the machine's password.
-        if ! ssh -t -o ConnectTimeout=3 "$user@$addr" deploy; then
-          echo "deploy failed on $machine."
+        echo "Building $machine's system here (''${rev:0:7})..."
+        # allRefs: the commit can be on origin/main without being in this
+        # checkout's history yet.
+        if ! out=$(nix build --no-link --print-out-paths \
+          "git+file://$repo?rev=$rev&allRefs=1#nixosConfigurations.$machine.config.system.build.toplevel"); then
+          echo "Building failed; skipped."
+          failed+=("$machine")
+          continue
+        fi
+
+        if [ "$(ssh "''${ssh_opts[@]}" "root@$addr" readlink -f /run/current-system)" = "$out" ]; then
+          echo "$machine already runs it."
+          continue
+        fi
+
+        # --no-check-sigs: what's built here has no signature (only
+        # cache.nixos.org's downloads do), and the machine would refuse
+        # it. It accepts the flag from root, which it trusts.
+        # Then what `deploy` does there (its deploy-system): the boot
+        # entry, and switch-to-configuration as a unit, so it finishes even
+        # if the switch restarts the network under this connection.
+        # $out is meant to expand here, before the command goes over.
+        # shellcheck disable=SC2029
+        if nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out" \
+          && ssh "''${ssh_opts[@]}" "root@$addr" \
+            "nix-env -p /nix/var/nix/profiles/system --set $out && systemd-run -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER --collect --no-ask-password --pipe --quiet --service-type=exec --unit=nixos-rebuild-switch-to-configuration $out/bin/switch-to-configuration switch"; then
+          echo "Switched $machine."
+          # Its bar's count follows right away, if someone's logged in.
+          ssh "''${ssh_opts[@]}" "$user@$addr" 'systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
+        else
+          echo "Switching $machine failed."
           failed+=("$machine")
         fi
       done

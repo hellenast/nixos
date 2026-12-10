@@ -74,4 +74,4 @@ By hand:
 ## Shared between machines
 
 - **The age key.** `secrets/secrets.yaml` is encrypted for one age key, so every machine needs that same key at `/var/lib/sops-nix/key.txt` ([secrets.md](secrets.md)). With a copy on the install stick, `fresh-install.sh` puts it there.
-- **The repo.** Every machine gets all of `hosts/` in its deploy copy, but builds only its own.
+- **The repo.** Every machine has all of `hosts/` in its `~/nixos`, but builds only its own.

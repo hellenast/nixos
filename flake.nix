@@ -150,6 +150,12 @@
         # themselves.
         ./modules
         { disabledModules = disabled false; }
+        # The commit the system is built from ("<commit>-dirty" with
+        # uncommitted changes; `nixos-version --configuration-revision`
+        # shows it). The bar's count of commits not deployed yet starts
+        # from it (modules/system/nix.nix). Built from git, as `deploy` and
+        # deploy-laptops do; null from a plain folder.
+        { system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null; }
         ./hosts/${hostname}/hardware-configuration.nix
 
         # The user's home-manager config (modules/home), minus the ones this

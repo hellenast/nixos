@@ -2,50 +2,55 @@
 
 ## Deploying
 
-The repo lives in `~/nixos`; the system is built from a copy in `/etc/nixos`. The `deploy` command (`modules/system/nix.nix`) makes that copy, rebuilds, and then lists the packages that were added, removed or changed version:
+The system is built straight from the git repo in `~/nixos`. The `deploy` command (`modules/system/nix.nix`) builds it, switches to it, and then lists the packages that were added, removed or changed version:
 
 ```
-deploy              # rebuild and switch to it now
-deploy boot         # rebuild, and use it from the next boot
+deploy              # build and switch to it now
+deploy boot         # build, and use it from the next boot
 deploy test         # switch now, but boot the old one next time
 deploy dry-build    # only show what would be built
 ```
 
-Run it as your own user; it asks for the password itself: `sudo`'s prompt in a terminal, polkit's dialog without one (the bar's icon, below). Both run the same root half, `deploy-system`, which does the copy and the rebuild. By hand, which is also how the first deploy goes on a machine that doesn't have the command yet, it's:
+Run it as your own user. The build runs as you, with no password; only the switch needs root. `deploy` asks for the password itself: `sudo`'s prompt in a terminal, polkit's dialog without one (the bar's icon, below). Both run the same root half, `deploy-system`, which makes the built system the boot default and switches to it, as `nixos-rebuild` does.
+
+- **Only what git has is built**: committed files, plus uncommitted changes to files git already tracks. A new file is left out until it's `git add`ed; `deploy` lists the ones it leaves out. Building from git is what makes the same commit give the same system on every machine (`deploy-laptops` relies on it).
+- The commit goes into the system: `nixos-version --configuration-revision` shows it, with `-dirty` after it when the build included uncommitted changes. The bar's count starts from it.
+- It builds the `nixosConfigurations` entry named after the machine's hostname: its folder in `hosts/` ([machines.md](machines.md)).
+- `/etc/nixos` isn't used anymore. Earlier deploys built from a copy there, and the installer still puts one there. It's harmless, and `sudo rm -rf /etc/nixos` clears it.
+
+By hand, which is also how the first deploy goes on a machine that doesn't have the command yet:
 
 ```
-sudo rm -rf /etc/nixos/modules /etc/nixos/hosts && sudo cp -r ~/nixos/*.nix ~/nixos/flake.lock ~/nixos/modules ~/nixos/hosts ~/nixos/secrets /etc/nixos/ && cd /etc/nixos && sudo nixos-rebuild switch --flake .#
+nixos-rebuild switch --flake ~/nixos# --elevate sudo
 ```
 
-- `*.nix` picks up `flake.nix` and `variables.nix`; `flake.lock` is named on its own; `modules/`, `hosts/` and `secrets/` are copied whole. `secrets/secrets.yaml` is encrypted, so copying it around is fine ([secrets.md](secrets.md)).
-- `/etc/nixos/modules` and `/etc/nixos/hosts` are cleared first so a module or machine deleted or renamed in the repo doesn't linger there.
-- **`flake.lock` is copied too**, so `/etc/nixos` builds exactly the input versions locked in `~/nixos` — the ones reviewed with `update-flake.sh` (below). Leaving it out makes the rebuild use whatever lock `/etc/nixos` already has: input updates silently don't happen, and module changes that depend on them fail to build.
-- `nixos-rebuild switch --flake .#` (no name after `#`) builds the `nixosConfigurations` entry matching the machine's actual hostname: its folder in `hosts/` ([machines.md](machines.md)). The same command works on every machine.
+`--elevate sudo` builds as you and only uses `sudo` for the switch. Run as root instead (`sudo nixos-rebuild ...`), git can refuse the repo, which belongs to your user.
 
 ### The laptops, from the desktop
 
-`deploy-laptops` (desktop only, `modules/system/ssh.nix`) updates the laptops the way they'd update themselves, without walking over to them:
+`deploy-laptops` (desktop only, `modules/system/ssh.nix`) updates the laptops without walking over to them, and without their passwords:
 
 ```
 deploy-laptops                      # every machine in hosts/ but the desktop
 deploy-laptops hyena-lt-intel       # only the ones named
 ```
 
-For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled commit's system on the desktop and copies it over, then runs the laptop's own `deploy`, which asks for **that laptop's** sudo password and finds everything already built (so hyena-lt-intel, with its 3.5 GiB, never builds a big system itself). Push first: the laptops pull from GitHub.
+For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled commit's system on the desktop, copies it over, and switches the laptop to it as root, through the SSH key the desktop already logs in with ([machines.md](machines.md)). hyena-lt-intel, with its 3.5 GiB, never builds a big system itself. Push first: the laptops pull from GitHub.
 
 - The laptops have no fixed address, so it finds them by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped.
 - A `git pull` that can't fast-forward (local changes or commits on the laptop) skips that laptop.
-- If the build on the desktop fails, the laptop's `deploy` builds it itself.
+- A laptop already running that commit's system is skipped. Both sides build from git, so the laptop's own `deploy` of a commit and `deploy-laptops`' give the same system.
+- If the build on the desktop fails, the laptop is skipped; its own `deploy` can still build it.
 
 ### What's not deployed yet
 
-Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit its last `deploy` recorded. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!", with a **Check now** button that checks GitHub right away instead of waiting for the timer.
+Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit the running system was built from. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!", with a **Check now** button that checks GitHub right away instead of waiting for the timer.
 
 **Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 
 - `nixos-updates` (`modules/system/nix.nix`) counts them: every 10 minutes from a user timer (it fetches from GitHub first), and right after each `deploy`. **Check now**, or `systemctl --user start nixos-updates`, counts now.
-- `deploy` writes the commit it deployed to `~/.local/state/nixos-updates/deployed`. The first count on a machine that doesn't have one yet takes the current checkout as deployed.
-- Uncommitted changes aren't counted, only commits.
+- It counts from the commit the running system was built from (`nixos-version --configuration-revision`), so booting an older generation or deploying another way counts right too. A system from before the revision was recorded counts from what the old `deploy` wrote down, else from the checkout.
+- Uncommitted changes aren't counted, only commits. When the running system was built with some, the popout says "Running uncommitted changes".
 - The icon is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-nixos-updates/`), not a `statusIcons` entry in shell.json, so machines with an existing shell.json get it too.
 
 The cloud server and the Raspberry Pi deploy differently, over SSH from `~/nixos` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud), [raspberry-pi.md](raspberry-pi.md#deploying-changes)).

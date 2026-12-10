@@ -101,8 +101,8 @@ let
     ${home}/.var/app/org.vinegarhq.Sober/data/sober/appData/OTAPatchBackups
     ${home}/Niflheim
     ${home}/Niflheim-Android
-    ${home}/Niflheim-Privado
-    ${home}/Niflheim-Privado.anterior
+    ${home}/Private-Ragnarok
+    ${home}/Private-Ragnarok.anterior
     ${home}/VIctory-NVIDIA/proton
   '';
 

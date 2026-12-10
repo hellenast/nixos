@@ -82,6 +82,14 @@ It offers to reboot at the end.
 
 The boot partition gets its own check, since a broken one is a machine that doesn't start. If its filesystem is damaged — the kernel says `FAT-fs ... error` and makes it read-only, and the boot loader's installation fails; or, after an install with no error, `fsck` finds something — the script makes the filesystem again and has `nixos-install` write it again. Nothing is lost, as the boot loader, kernels and initrds are all it ever holds, and nothing is rebuilt. The first time it does this without asking; the summary at the end says it happened. A healthy machine doesn't damage a filesystem minutes after it was made, so take it as a reason to test the memory: boot the stick again and pick **Memtest86+** in its menu, for a few hours.
 
+**A machine with little RAM.** Building the system means evaluating the configuration and compiling a few packages inside the live ISO, which keeps its own files in RAM too: with 4 GB that froze the machine for good, twice. Below 6 GB the script asks whether another machine should build it (or `--build-elsewhere` says so up front). Then it sets up the disk as usual and waits, showing its address; on a machine that has this repo:
+
+```
+bash installer/build-for.sh ADDRESS
+```
+
+That logs in to the live ISO as `nixos` (give that user a password there first: `passwd`, on another console), fetches the config the installer patched for the machine, builds its system, and copies it into the new disk's store; what the public cache has, the machine being installed downloads by itself. The waiting installer notices and carries on: it only has to put the system in place. For the desktop that's a minute or two of building, since the compiled packages are already there. It can be started early: it waits for the disk to be ready.
+
 `sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--host`, `--disk` and `--age-key` answer those questions up front; `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe); and a path or git URL instead of searching the sticks.
 
 After the first boot, restore `/home` and (if kept) the Windows VM disk and Waydroid's data. For Waydroid, the order matters: run `sudo waydroid init -s GAPPS` first so `/var/lib/waydroid` exists, stop it (`sudo systemctl stop waydroid-container`), then put the backed-up `data` directory into `/var/lib/waydroid/` before starting a session. That's what brings apps and accounts back instead of a blank Android.

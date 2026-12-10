@@ -43,6 +43,10 @@
 #      and it's tried once more without asking (with less built at once, if
 #      a build was killed for lack of memory). A boot partition whose
 #      filesystem broke on the way is made again and written again.
+#      On a machine with little RAM (asked below 6 GB, or
+#      --build-elsewhere), nixos-install builds nothing: the script waits
+#      there for another machine to build the system and copy it in
+#      (installer/build-for.sh), then only puts it in place.
 #  12. Copies the config to /etc/nixos (the deploy copy, docs/deploying.md),
 #      the collected tokens to ~/.config/sops/incoming, where `secrets init`
 #      takes them in after the first login (modules/home/secrets.nix),
@@ -330,7 +334,7 @@ disk_health() {
 
 # --- Setup and preflight ---
 
-DRY_RUN=0 RESUME=0 HOST_ARG='' DISK_ARG='' AGE_KEY_ARG='' SOURCE_ARG=''
+DRY_RUN=0 RESUME=0 ELSEWHERE=0 HOST_ARG='' DISK_ARG='' AGE_KEY_ARG='' SOURCE_ARG=''
 
 usage() {
     cat <<'EOF'
@@ -350,6 +354,10 @@ Options:
   --resume          carry on with an install that stopped after the disk was
                     set up (nixos-install failed or was interrupted), in the
                     same live session: no questions, no wipe
+  --build-elsewhere have another machine build the system and send it over
+                    (installer/build-for.sh there), instead of building it
+                    here. For a machine with little RAM; asked by itself
+                    below 6 GB.
   --dry-run         ask and check everything, evaluate the configuration,
                     then stop before touching any disk. Works without root,
                     but then only already-mounted drives get searched.
@@ -364,6 +372,7 @@ parse_args() {
         case $1 in
             --dry-run) DRY_RUN=1 ;;
             --resume) RESUME=1 ;;
+            --build-elsewhere) ELSEWHERE=1 ;;
             --host)
                 HOST_ARG=${2-}
                 [[ -n $HOST_ARG ]] || die "--host needs a machine name (a folder in hosts/)."
@@ -442,6 +451,52 @@ check_memory() {
     if ((total_mib < 4096)); then
         warn "Under 4 GB of RAM: installing this configuration from the live ISO may still be very slow."
     fi
+}
+
+# Building the system here means evaluating it and compiling a few packages
+# (the caelestia shell, quickshell, Millennium) inside the live ISO, whose
+# own files are in RAM too. With 4 GB that froze the machine for good, twice.
+# Another machine can do it instead: this one sets up the disk and waits,
+# installer/build-for.sh over there builds the system from this one's
+# patched config and copies it into the new disk's store, and nixos-install
+# here only has to put it in place.
+choose_builder() {
+    local total_mib
+    ((!ELSEWHERE && !DRY_RUN)) || return 0
+    total_mib=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+    ((total_mib < 6144)) || return 0
+    step "Where the system gets built"
+    warn "This machine has $((total_mib / 1024)) GB of RAM: building its system here can take many hours, or freeze it."
+    info "Another machine that has this repo can build it and send it over the network"
+    info "(bash installer/build-for.sh there, when this install says so)."
+    if confirm "Have another machine build it?" y; then ELSEWHERE=1; fi
+}
+
+# This machine's address on the network, for the other one to reach it.
+own_address() { ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4; exit }'; }
+
+# Waits for the other machine: build-for.sh writes the system's store path
+# to $WORK/system once all of it is in the new disk's store. Sets SYSTEM.
+# Already there when an install is resumed.
+SYSTEM=''
+wait_for_system() {
+    local file=$WORK/system address waited=0
+    system_arrived() {
+        [[ -s $file ]] && SYSTEM=$(<"$file") && [[ $SYSTEM == /nix/store/* && -f $TARGET$SYSTEM/nixos-version ]]
+    }
+    if system_arrived; then return 0; fi
+    address=$(own_address)
+    info "The disk is ready. Now, on the machine that builds (in its copy of this repo):"
+    info "  ${BOLD}bash installer/build-for.sh ${address:-THIS-ADDRESS}${RESET}"
+    info "It logs in here as nixos: give that user a password first, on another"
+    info "console (Alt+F2, then: passwd). Ctrl+C stops the wait; --resume comes back to it."
+    until system_arrived; do
+        if [[ -t 1 ]]; then printf '\r\e[K    waiting for the system %s' "$(duration "$waited")"; fi
+        sleep 2
+        waited=$((waited + 2))
+    done
+    if [[ -t 1 ]]; then printf '\r\e[K'; fi
+    ok "The system arrived: $SYSTEM"
 }
 
 check_uefi() {
@@ -1849,10 +1904,19 @@ install_nixos() {
     local logs attempt log since status kernel damaged rebuilt=0 retried=0
     logs=$(install_logs)
     step "Installing NixOS"
-    info "It downloads several GiB and builds a few packages from source (the caelestia shell,"
-    info "quickshell, Millennium, ...): on a laptop, allow an hour or more. Nix's status line"
-    info "below moves as it goes; for a closer look, Alt+F2 opens another console"
-    info "(top, free -h, df -h $TARGET). Ctrl+C stops it and offers to try again, keeping what's done."
+    # What it installs: the flake, built here, or the system another
+    # machine built (no evaluation and nothing to build, then).
+    local what=(--flake "$CONFIG_DIR#$HOST")
+    if ((ELSEWHERE)); then
+        wait_for_system
+        what=(--system "$SYSTEM")
+        info "Putting it in place: the boot loader and the first generation. A minute or two."
+    else
+        info "It downloads several GiB and builds a few packages from source (the caelestia shell,"
+        info "quickshell, Millennium, ...): on a laptop, allow an hour or more. Nix's status line"
+        info "below moves as it goes; for a closer look, Alt+F2 opens another console"
+        info "(top, free -h, df -h $TARGET). Ctrl+C stops it and offers to try again, keeping what's done."
+    fi
 
     # Each parallel compile wants RAM, and the live ISO has nothing else:
     # below 16 GB, fewer at once (a 7.6 GB laptop gets one build of up to 4
@@ -1882,7 +1946,7 @@ install_nixos() {
         # --no-root-passwd: both passwords are set right after, from the
         # hashes asked for up front. --no-channel-copy: a flake system has
         # no use for the ISO's channel.
-        run_logged "$log.raw" env TMPDIR="$tmp" nixos-install --flake "$CONFIG_DIR#$HOST" --root "$TARGET" \
+        run_logged "$log.raw" env TMPDIR="$tmp" nixos-install "${what[@]}" --root "$TARGET" \
             --no-root-passwd --no-channel-copy --max-jobs "$jobs" --cores "$cores" || status=$?
         if [[ -f $log.raw ]]; then
             tidy_log "$log.raw" >"$log"
@@ -1965,7 +2029,7 @@ save_state() {
     local name
     (
         umask 077
-        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS; do
+        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS ELSEWHERE; do
             printf '%s=%q\n' "$name" "${!name-}"
         done >"$WORK/state"
     )
@@ -1973,8 +2037,11 @@ save_state() {
 
 resume() {
     [[ -f $WORK/state ]] || die "Nothing to resume: no install got past partitioning in this live session (its state lives in RAM, so not across a reboot)."
+    # --build-elsewhere can also be added to an install that began without.
+    local elsewhere=$ELSEWHERE
     # shellcheck source=/dev/null
     source "$WORK/state"
+    if ((elsewhere)); then ELSEWHERE=1; fi
     mountpoint -q "$TARGET" || die "$TARGET isn't mounted anymore, so there's nothing to resume; run fresh-install from the start."
     [[ -d $CONFIG_DIR ]] || die "$CONFIG_DIR is gone; run fresh-install from the start."
     step "Resuming the install of $HOST on $DISK"
@@ -2123,6 +2190,7 @@ main() {
     init_selection
     pick_modules
     apply_modules
+    choose_builder
     if ((!DRY_RUN)); then
         step "Passwords"
         USER_HASH=$(new_password "Password for $USERNAME")

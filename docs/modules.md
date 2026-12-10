@@ -55,6 +55,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`openrazer.nix`** — OpenRazer (kernel drivers + per-user daemon, `openrazer` group) and Polychromatic, its GUI, for Razer device lighting (the Tartarus Pro's), with the daemon started at login so saved lighting comes back.
 - **`trainers.nix`** — A `trainer` command for running Windows game trainers (Cheat Happens, FLiNG, Cheat Engine...) inside a Steam game's own Proton session: `trainer %command%` as a game's Launch Options starts the `.exe` in its `~/Games/Trainers/<game>/` folder along with it, and `trainer run <exe>` starts one by hand.
 - **`vr.nix`** — ALVR server + firewall ports, streaming SteamVR to a standalone headset.
+- **`vrchat-avatars.nix`** — The tools for making VRChat avatars: Unity Hub, ALCOM and `vrc-get` (VRChat SDK projects; the official Creator Companion is Windows-only), and Blender.
 
 ## `virtualisation/`
 

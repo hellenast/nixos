@@ -65,6 +65,8 @@
     ./gaming/trainers.nix
     # ALVR streams SteamVR, so this is only useful with gaming/steam.nix.
     ./gaming/vr.nix
+    # Unity Hub, ALCOM and Blender, for making VRChat avatars.
+    ./gaming/vrchat-avatars.nix
 
     # --- VMs and containers ---
     ./virtualisation/windows-vm.nix

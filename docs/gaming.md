@@ -115,3 +115,9 @@ How it works: with `STEAM_COMPAT_LAUNCHER_SERVICE=proton` set (which `trainer %c
 
 - Headset pairing — installing the ALVR client on the headset and connecting it to this PC — is done once per headset, outside Nix.
 - SteamVR itself is installed and configured through Steam.
+
+## VRChat avatars (`vrchat-avatars.nix`)
+
+- Sign in to Unity Hub once with a Unity account (free) and let it activate the Personal licence. VRChat's SDK names the exact Unity version it needs; install that one through the Hub.
+- ALCOM (or `vrc-get` in a terminal) creates the avatar project and adds VRChat's SDK to it. The VRChat sign-in is in the SDK's panel inside Unity, and uploading needs an account at the "New User" trust rank or above.
+- `~/roblox-to-vrchat/r2v.sh <Roblox username>` (outside the repo) turns a Roblox avatar into a rigged FBX with textures, ready to import into such a project.

@@ -62,5 +62,6 @@
     "virtualisation/audio-routing.nix"  # the Windows VM's virtual mic
     "virtualisation/waydroid.nix"
     "apps/beeper-bridges.nix"           # runs on one machine only: the desktop, then the cloud server
+    "network/tailscale.nix"             # the Ragnarok test server's network: the desktop only
   ];
 }

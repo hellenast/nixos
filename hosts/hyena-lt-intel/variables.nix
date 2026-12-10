@@ -10,7 +10,7 @@
   # The machine's maker, for its own platform controls: "asus" turns on
   # asusd (fan profiles, battery charge limit; system/power.nix). "" for
   # none.
-  vendor = "";
+  vendor = "asus";
   # "amd" or "intel".
   cpu = "intel";
   # Every GPU vendor in the machine: "amd", "intel" and/or "nvidia".
@@ -20,7 +20,7 @@
   gpuBusIds = { };
   # The disk fresh-install.sh installs on (modules/system/disko.nix). It
   # sets this to the disk picked during the install.
-  disk = "/dev/disk/by-id/set-by-fresh-install";
+  disk = "/dev/disk/by-id/nvme-SWG256G-112HI_34DE071B04C900005168";
 
   # --- Keyboard ---
   # TTY keymap (`localectl list-keymaps`): plain virtual consoles, and the
@@ -33,11 +33,12 @@
   keyboardModel = "abnt2";
 
   # --- Monitors ---
-  # The built-in screen, at its native mode, scaled for its size by
-  # Hyprland. External monitors are laid out automatically; list them here
-  # (like hosts/hyena does) to pin their mode and position.
+  # The built-in screen, at its native mode and unscaled, like the other
+  # laptop's: left to Hyprland ("auto"), everything came out too big.
+  # External monitors are laid out automatically; list them here (like
+  # hosts/hyena does) to pin their mode and position.
   monitors = [
-    { output = "eDP-1"; mode = "preferred"; position = "0x0"; scale = "auto"; }
+    { output = "eDP-1"; mode = "preferred"; position = "0x0"; scale = 1; }
   ];
 
   # --- Modules ---

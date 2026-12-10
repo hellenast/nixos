@@ -1,4 +1,4 @@
-{ lib, pkgs, inputs, isLaptop, keyboardLayout, keyboardVariant, keyboardModel, monitors, cursorTheme, cursorSize, ... }:
+{ lib, pkgs, inputs, isLaptop, lowMemory, keyboardLayout, keyboardVariant, keyboardModel, monitors, cursorTheme, cursorSize, ... }:
 
 # Hyprland's user config: the caelestia dots' config as the base, my
 # overrides on top (hypr-user.lua), and the screenshot scripts bound there.
@@ -157,18 +157,53 @@ in
     -- Drawing isn't tagged "+float" either: only the screenshot-annotation
     -- window should float, and a class rule can't tell it apart, so
     -- screenshot-region.sh floats just the window it opens.
+  '' + lib.optionalString lowMemory ''
+
+    -- Low memory (lowMemory in the machine's variables.nix): the shell's
+    -- game mode, all the time. Game mode sets these options at runtime
+    -- (utilities.gameMode.options in the shell's config); here they're the
+    -- config itself. No window, workspace or layer animations, and tearing
+    -- allowed, so games (the dots tag them `immediate`) skip vsync's wait
+    -- for lower latency. Blur, shadows, gaps and rounding are off too,
+    -- through hypr-vars.lua. Toggling game mode off reloads this config,
+    -- so it changes nothing here.
+    hl.config({
+      animations = {
+        enabled = false,
+      },
+      general = {
+        allow_tearing = true,
+      },
+    })
   '';
 
+  # hypr-vars.lua is the dots' own file for overriding their variables, read
+  # before their config uses them.
+  #
   # Laptops: the dots' sleep bind (Super+Shift+L) and four-finger swipe down
   # run `systemctl suspend-then-hibernate`, which fails without hibernation
-  # (system/power.nix) — plain suspend instead. hypr-vars.lua is the dots'
-  # own file for overriding their variables, read before the binds are made.
-  # (On the desktop, which never sleeps, the dots' default stays.)
-  xdg.configFile."caelestia/hypr-vars.lua" = lib.mkIf isLaptop {
+  # (system/power.nix) — plain suspend instead. (On the desktop, which never
+  # sleeps, the dots' default stays.)
+  #
+  # Low memory: what the shell's game mode turns off (see hypr-user.lua
+  # above). Blur and shadows are drawn into extra framebuffers every frame,
+  # and on integrated graphics those come out of the same RAM; rounded
+  # corners are one more shader pass per window. No gaps either, game
+  # mode's other change, including the dots' wider ones around a window
+  # alone on its workspace, which game mode leaves in place.
+  xdg.configFile."caelestia/hypr-vars.lua" = lib.mkIf (isLaptop || lowMemory) {
     text = ''
       return {
+      ${lib.optionalString isLaptop ''
         sleepGestureCmd = "systemctl suspend",
-      }
+      ''}${lib.optionalString lowMemory ''
+        blurEnabled = false,
+        shadowEnabled = false,
+        windowRounding = 0,
+        windowGapsIn = 0,
+        windowGapsOut = 0,
+        singleWindowGapsOut = 0,
+      ''}}
     '';
   };
 

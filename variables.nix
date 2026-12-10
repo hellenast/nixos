@@ -24,6 +24,13 @@
   cursorTheme = "Bibata-Modern-Ice";
   cursorSize = 24;
 
+  # --- Low memory ---
+  # For a machine with little RAM (hyena-lt-intel's 3.5 GiB): a bigger zram
+  # (system/memory.nix), and Hyprland as the shell's game mode sets it: no
+  # animations, blur, shadows, gaps or rounding (home/hyprland.nix). Off
+  # unless the machine turns it on in its own variables.nix.
+  lowMemory = false;
+
   # --- Environments ---
   # Work kept apart from everything else: each name is an environment, with
   # the folders (under the home folder, and everything inside them) that

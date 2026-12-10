@@ -1,4 +1,4 @@
-{ ... }:
+{ lowMemory, ... }:
 
 # Memory pressure handling: compressed swap in RAM ahead of the disk, and
 # staying responsive if something eats all the RAM anyway. Tuned on the
@@ -8,9 +8,16 @@
   # the higher priority, and zram's default (5) beats the disk swapfile's
   # (-2, from disko.nix), so zram is used first and the disk swapfile only
   # once zram is full — at the default 50% of RAM, that's a lot of headroom.
+  #
+  # With little RAM (lowMemory), half of it fills up fast: on 3.5 GiB, zram
+  # was full and gigabytes had gone on to the disk swapfile, which is where
+  # the stalls come from. zstd packs this kind of memory about 2:1 (1.5 GiB
+  # into 767 MiB there), so zram as large as RAM itself takes about half of
+  # it when full, and keeps twice as much off the disk as the default.
   zramSwap = {
     enable = true;
     algorithm = "zstd";
+    memoryPercent = if lowMemory then 100 else 50;
   };
 
   # When memory gets tight the kernel frees some in one of two ways: it

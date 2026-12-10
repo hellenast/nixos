@@ -21,6 +21,9 @@
   # The disk fresh-install.sh installs on (modules/system/disko.nix). It
   # sets this to the disk picked during the install.
   disk = "/dev/disk/by-id/nvme-SWG256G-112HI_34DE071B04C900005168";
+  # 3.5 GiB of RAM: a bigger zram, and Hyprland in the shell's game mode
+  # all the time (the default, off, is in the shared variables.nix).
+  lowMemory = true;
 
   # --- Keyboard ---
   # TTY keymap (`localectl list-keymaps`): plain virtual consoles, and the

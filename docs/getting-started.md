@@ -11,6 +11,7 @@ How to use this repo on machines other than mine.
    - `virtualisation/windows-vm.nix` + `virtualisation/audio-routing.nix` — a Windows VM for one Windows-only voice changer, plus the virtual mic that brings its output back to the host. They go together.
    - `gaming/vr.nix` — a specific headset workflow.
    - `desktop/macropad.nix`, `gaming/input-remapper.nix`, `gaming/openrazer.nix` — one macro pad and one Razer keypad, with my layouts.
+   - `gaming/niflheim.nix`, `network/tailscale.nix` — the libraries for one game's Linux client, and the private network a test server of it is played over.
    - `apps/beeper-bridges.nix` — bridges for my Beeper account; yours needs its own logins ([beeper-bridges.md](beeper-bridges.md)).
    - `system/backup.nix` — backs up to Proton Drive; its list of what to leave out is written around my home folder ([backups.md](backups.md)).
    - `network/protonvpn.nix` needs your own WireGuard config in `secrets/secrets.yaml` (see [protonvpn.md](protonvpn.md)); its `apps` list and `network/tor.nix`'s launcher are personal choices too.

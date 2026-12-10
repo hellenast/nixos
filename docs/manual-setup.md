@@ -43,6 +43,12 @@ Topic pages:
 - Its VSCodium extension comes with `home/apps/vscodium.nix` and uses the same login.
 - A machine with environments has one more login per environment, from inside its folders ([environments.md](environments.md#setting-one-up)).
 
+## Tailscale (`network/tailscale.nix`)
+
+- Log in once: `sudo tailscale up`, then open the link it prints.
+- `sudo tailscale set --operator=$USER` lets `tailscale` commands run without `sudo` from then on.
+- While it's connected, the machine's DNS goes through Tailscale's resolver (`/etc/resolv.conf` points at `100.100.100.100`). `sudo tailscale set --accept-dns=false` turns that off.
+
 ## Project environments (`home/terminal.nix`)
 
 - direnv loads a project's own tools when the shell enters its folder. A project needs an `.envrc` (one line, `use nix` next to a `shell.nix`, or `use flake`), and `direnv allow` run once in that folder, and again whenever the `.envrc` changes.

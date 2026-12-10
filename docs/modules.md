@@ -68,6 +68,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 
 - **`protonvpn.nix`** — Per-app ProtonVPN: a network namespace whose only connection is its WireGuard tunnel (no tunnel, no network), a `protonvpn-run` wrapper, and a "<Name> (VPN)" launcher for each app in its `apps` list. See [protonvpn.md](protonvpn.md).
 - **`tor.nix`** — The Tor daemon (SOCKS on `127.0.0.1:9050`) and a "Vesktop (Tor)" launcher using Chromium's `--proxy-server`.
+- **`tailscale.nix`** — Tailscale, with the Ragnarok test server's game ports (6900, 6121, 5121) open on the tailnet only, so friends who accept a share of the machine can play. Log in once with `sudo tailscale up`. The test server itself is in its own repo, [Private Ragnarok](https://github.com/hellenast/niflheim-ragnarok).
 
 ## `home/` (home-manager)
 

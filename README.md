@@ -21,7 +21,7 @@ modules/
   apps/              dev tooling, Claude Code, Amazfit watch, self-hosted Beeper bridges
   gaming/            Steam (+ Millennium theme), Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR, Niflheim
   virtualisation/    Windows VM + its virtual mic, Waydroid
-  network/           ProtonVPN split tunnel, Tor
+  network/           ProtonVPN split tunnel, Tor, Tailscale
   home/              home-manager: caelestia, Hyprland config, terminal, your own secrets, apps
 server/              the Oracle Cloud server, for the self-hosted Beeper bridges
 pi/                  the Raspberry Pi at home: Pi-hole (nix build path:.#pi-sd-image)

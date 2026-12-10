@@ -80,5 +80,6 @@
     ./network/protonvpn.nix
     # Its launcher runs Vesktop, from home/apps/vesktop.nix.
     ./network/tor.nix
+    ./network/tailscale.nix
   ];
 }

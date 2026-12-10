@@ -14,7 +14,8 @@
 # Expressive app and follows caelestia's light/dark mode; both can be
 # switched off in the mod's Sine settings.
 #
-# Also the extensions every install starts with (`extensions` below).
+# Also the extensions and the spaces every install starts with (`extensions`
+# and `spaces` below).
 let
   dots = inputs.caelestia-dots-src;
 
@@ -66,6 +67,79 @@ let
     "{1be309c5-3e4f-4b99-927d-bb500eb4fa88}" = "augmented-steam";          # prices, history and more on the Steam store
     "btroblox@nrmu.eu" = "rebtroblox";                                     # the same for roblox.com
   };
+
+  # The spaces every install starts with, in sidebar order, and the
+  # essentials of each. Each space has a container of the same name, so each
+  # keeps its own cookies and logins, and its essentials are the ones of
+  # that container.
+  #
+  # zen-spaces.py, next to this file, writes them into the profile, when Zen
+  # isn't running: at every activation and every time Zen is started. It
+  # says how: on a new profile they're created before Zen's first start; on
+  # one whose spaces were made by hand, the first space there is taken as
+  # the first here, the second as the second, and so on, each keeping its
+  # tabs and logins. From then on a space is known by what it was, not by its
+  # place or its name, so `name`, `icon` and the container's colour and icon
+  # can change here freely. `id` is what it's known by: it stays as it is.
+  # For a new space, `uuidgen` gives one.
+  #
+  # An essential is an address. One that's missing from its space is added;
+  # one that's there, pinned by hand on that site, is left as it is. So is
+  # everything not listed here: spaces, essentials and tabs made in Zen stay,
+  # on that machine. An essential taken off this list stays too, until it's
+  # removed in Zen; one still on the list comes back.
+  #
+  # Only addresses, not logins: those stay in the profile, and the nightly
+  # backup has them.
+  spaces = [
+    {
+      name = "Personal";
+      icon = "🤓";
+      id = "882023e4-51d8-4b14-9efe-db286bd2bee8";
+      container = { color = "yellow"; icon = "fingerprint"; };
+      essentials = [
+        "https://mail.proton.me/"
+      ];
+    }
+    {
+      name = "Hyena";
+      icon = "😈";
+      id = "d3ae8a9a-cbad-4ac4-b62c-00bad3c55d37";
+      container = { color = "pink"; icon = "pet"; };
+      essentials = [
+        "https://mail.proton.me/"
+      ];
+    }
+    {
+      name = "Work";
+      icon = "💼";
+      id = "cf3debfd-b1df-4f2b-8f36-b3c5d04ad331";
+      container = { color = "violet"; icon = "briefcase"; };
+      essentials = [
+        "https://mail.google.com/mail/u/0/"
+        "https://calendar.google.com/calendar/u/0/r"
+        "https://chat.google.com/app/home"
+        "https://outlook.cloud.microsoft/mail/"
+        "https://outlook.cloud.microsoft/calendar/view/workweek"
+        "https://teams.cloud.microsoft/"
+      ];
+    }
+  ];
+
+  # Not the zen-browser flake's `spaces` and `pins` options: whenever one is
+  # used, its step sorts every tab in the profile by `index`, which is a
+  # tab's place in its own back/forward history, so essentials and tabs
+  # changed order at every boot. They also want each machine's spaces and
+  # containers to have the same IDs, which ones made by hand don't. Nor
+  # home-manager's `containers`, which replaces the whole file with a
+  # read-only one and doesn't know Zen's newer colours.
+  writeSpaces = lib.escapeShellArgs [
+    "${pkgs.python3.withPackages (ps: [ ps.lz4 ])}/bin/python3"
+    "${./zen-spaces.py}"
+    zenProfileDir
+    "${pkgs.writeText "zen-spaces.json" (builtins.toJSON spaces)}"
+    "${pkgs.lsof}/bin/lsof"
+  ];
 in
 {
   imports = [ inputs.zen-browser.homeModules.beta ];
@@ -144,4 +218,24 @@ in
       "$mods" > "$mods.tmp" \
       && $DRY_RUN_CMD mv "$mods.tmp" "$mods"
   '';
+
+  # A failure here mustn't stop the rest of the activation: Zen still works
+  # without it.
+  home.activation.zenSpaces = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    $DRY_RUN_CMD ${writeSpaces} \
+      || echo "zen.nix: couldn't write Zen's spaces into its profile" >&2
+  '';
+
+  # Zen is usually open during a rebuild, and the activation then leaves its
+  # spaces alone. So they're also written whenever Zen is started: this
+  # `zen-beta` goes in front of the browser's own on the PATH, which is how
+  # its launcher entry, links from other apps and the macro pad start it.
+  # With Zen already running, or nothing to change, it only passes on to
+  # the browser.
+  home.packages = [
+    (lib.hiPrio (pkgs.writeShellScriptBin "zen-beta" ''
+      ${writeSpaces} || true
+      exec ${config.programs.zen-browser.finalPackage}/bin/zen-beta "$@"
+    ''))
+  ];
 }

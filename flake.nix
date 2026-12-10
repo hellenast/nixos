@@ -104,6 +104,15 @@
     # whose exact version the Bun dependencies' fixed-output hash depends on
     # comes from a separate, pinned input (nixpkgs-bun) that must not
     # follow anything.
+    # ai-memory: long-term memory for Claude Code shared by all the
+    # machines, served from the desktop (modules/apps/ai-memory.nix,
+    # docs/ai-memory.md). Its NixOS module and package. Its nixpkgs is left
+    # its own on purpose: ours links Rust crates against system libraries
+    # (libgit2, SQLite, zlib) instead of the copies they bundle, which its
+    # build doesn't expect. Its binary is self-contained, so the second
+    # nixpkgs is only there while building.
+    ai-memory.url = "github:akitaonrails/ai-memory";
+
     millennium = {
       url = "github:SteamClientHomebrew/Millennium/6522c24e8bd3de41a7601ceb4e78a619930f1704?dir=packages/nix";
       inputs.nixpkgs.follows = "nixpkgs";

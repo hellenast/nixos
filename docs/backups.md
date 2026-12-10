@@ -20,7 +20,7 @@ Until step 1 is done on a machine, its nightly run does nothing.
 
 - The home folder, **without** what can be downloaded or rebuilt again: the `Downloads` folder, disk images (`~/isos`), caches, installed games and the Wine/Proton builds that run them, Flatpak apps, language toolchains (mise's, rustup's) and npm/cargo download caches, `node_modules` and build folders in projects.
 - Game saves and settings are kept: Steam's `userdata`, and every Wine/Proton prefix minus its copy of Windows and `Program Files`.
-- The age key (`/var/lib/sops-nix`), and the Beeper bridges' and transcriber's data (`/var/lib/beeper-bridges`, `/var/lib/beeper-transcriber`).
+- The age key (`/var/lib/sops-nix`), the Beeper bridges' and transcriber's data (`/var/lib/beeper-bridges`, `/var/lib/beeper-transcriber`), and Claude's shared memory (`/var/lib/ai-memory`, [ai-memory.md](ai-memory.md)).
 
 **Not in it**: the Windows VM's disk (`/var/lib/libvirt/images`, about 40 GB) and Waydroid's data. To add something, put its path in `paths` at the top of `backup.nix`; to leave something out, add a line to `excludes` there. Both lists say what each entry is.
 

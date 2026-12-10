@@ -20,6 +20,7 @@ let
     "/var/lib/sops-nix"            # the age key (docs/secrets.md)
     "/var/lib/beeper-bridges"      # the bridges' sessions (apps/beeper-bridges.nix)
     "/var/lib/beeper-transcriber"  # the transcriber's login
+    "/var/lib/ai-memory"           # Claude's shared memory (apps/ai-memory.nix)
   ];
 
   # --- What is left out ---

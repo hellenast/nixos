@@ -94,6 +94,7 @@ REQUIRED_MODULES=(
 # B. Mirrors the notes in modules/default.nix; keep the two in step.
 declare -gA MODULE_NEEDS=(
     [network/protonvpn.nix]="system/secrets.nix"  # reads config.sops.secrets
+    [apps/ai-memory.nix]="system/secrets.nix"     # its token is a sops secret
     [apps/amazfit.nix]="desktop/flatpak.nix"      # a Flatpak app
     [gaming/roblox.nix]="desktop/flatpak.nix"     # a Flatpak app
     [home/apps/spotify.nix]="desktop/flatpak.nix" # user-scope Flatpak still needs the system service

@@ -43,6 +43,11 @@ Topic pages:
 - Its VSCodium extension comes with `home/apps/vscodium.nix` and uses the same login.
 - A machine with environments has one more login per environment, from inside its folders ([environments.md](environments.md#setting-one-up)).
 
+## Shared Claude memory (`apps/ai-memory.nix`)
+
+- Nothing to set up: the token is a sops secret, and every activation wires Claude Code up. Restart any Claude Code session that was open during the deploy, so it loads the hooks and the MCP server.
+- `ai-memory status` on a laptop should show the server answering. If it can't reach `hyena.local`, check that the desktop is on and on the home network ([ai-memory.md](ai-memory.md)).
+
 ## Tailscale (`network/tailscale.nix`)
 
 - Log in once: `sudo tailscale up`, then open the link it prints.

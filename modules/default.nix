@@ -47,6 +47,9 @@
     # --- Apps ---
     ./apps/dev.nix
     ./apps/ai.nix
+    # Claude Code's memory, shared by every machine (docs/ai-memory.md).
+    # Needs system/secrets.nix: its token is a sops secret.
+    ./apps/ai-memory.nix
     ./apps/amazfit.nix
     # Only one machine may run it at a time (docs/beeper-bridges.md): the laptops
     # leave it out, and the desktop will once the cloud server takes over.

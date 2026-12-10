@@ -33,6 +33,7 @@ docs/
 - [Getting started](docs/getting-started.md) — adapting this repo to your own machines
 - [Machines](docs/machines.md) — the desktop and the laptops, and what each machine's variables do
 - [Self-hosted Beeper bridges](docs/beeper-bridges.md) — Beeper's bridges and voice message transcription on the desktop, later an Oracle Cloud VM
+- [Shared Claude memory](docs/ai-memory.md) — one long-term memory for Claude Code on every machine, served from the desktop
 - [Raspberry Pi](docs/raspberry-pi.md) — Pi-hole for the home network on a Pi 3B, installed from an SD card image that already has SSH
 - [Deploying and updating](docs/deploying.md) — the `deploy` command, keeping things up to date
 - [Backups](docs/backups.md) — nightly, encrypted, to Proton Drive; restoring

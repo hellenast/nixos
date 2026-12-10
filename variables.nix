@@ -41,6 +41,13 @@
   # unless the machine turns it on in its own variables.nix.
   lowMemory = false;
 
+  # --- Shared Claude memory ---
+  # The machine in hosts/ that runs the ai-memory server every machine's
+  # Claude Code shares its memory through (apps/ai-memory.nix,
+  # docs/ai-memory.md); the others reach it as <name>.local on the home
+  # network. It has to be one that's on whenever the others are used.
+  aiMemoryServer = "hyena";
+
   # --- Environments ---
   # Work kept apart from everything else: each name is an environment, with
   # the folders (under the home folder, and everything inside them) that

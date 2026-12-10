@@ -100,8 +100,11 @@ let
             mkdir "$copy"
             git -C "$repo" archive "$rev" | tar -x -C "$copy"
           fi
+          # --no-check-sigs: what's built here has no signature (only
+          # cache.nixos.org's downloads do), and the machine would refuse
+          # it. It accepts the flag from root, which it trusts.
           if out=$(nix build --no-link --print-out-paths "path:$copy#nixosConfigurations.$machine.config.system.build.toplevel") \
-            && nix copy --to "ssh-ng://root@$addr" "$out"; then
+            && nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out"; then
             echo "Copied to $machine."
           else
             echo "Building here failed; $machine's deploy will build it itself."

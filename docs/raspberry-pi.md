@@ -36,7 +36,7 @@ No screen or keyboard is needed: the SD card image is the Pi's finished system, 
    ```
 3. **Make the network use it**: in the router's DHCP settings, set the DNS server it hands out to the Pi's address, and only that one (a second, ordinary one lets ads through whenever a device picks it). Devices switch as they reconnect.
 
-The dashboard is at `http://ADDRESS/admin`, without a password; it's only reachable from the home network. Pi-hole's own settings are fixed in `pi/default.nix` and read-only in the dashboard. Lists, allowed and blocked names, and per-device rules can also be edited in the dashboard, and those live on the Pi (`/var/lib/pihole`). A list removed from `pi/variables.nix` after the Pi has loaded it has to be deleted in the dashboard too.
+The dashboard is at `http://ADDRESS/`, without a password; it's only reachable from the home network. Pi-hole's own settings are fixed in `pi/default.nix` and read-only in the dashboard. Lists, allowed and blocked names, and per-device rules can also be edited in the dashboard, and those live on the Pi (`/var/lib/pihole`). A list removed from `pi/variables.nix` after the Pi has loaded it has to be deleted in the dashboard too.
 
 - If the Pi is off, devices that only know its address can't look anything up. Putting the router's DNS setting back is the quick way out.
 - A device on a VPN (the desktop's ProtonVPN apps, a VPN app on the TV) asks the VPN's DNS instead, and isn't filtered. A VPN set up on the router is different: the devices still ask the Pi.
@@ -60,8 +60,10 @@ If an app stops working, the dashboard's Query Log filtered to the TV shows what
 From the desktop; it builds there and copies to the Pi:
 
 ```
-nixos-rebuild switch --flake path:$HOME/nixos#hyena-pi-3b --target-host root@ADDRESS
+nixos-rebuild switch --no-reexec --flake path:$HOME/nixos#hyena-pi-3b --target-host root@ADDRESS
 ```
+
+(`--no-reexec`: otherwise it first builds the Pi's own copy of `nixos-rebuild` and runs that one, emulated.)
 
 The SD image is only for the first install. A new card (or a dead one) is the same steps again, plus the dashboard's own edits, which are in `/var/lib/pihole/gravity.db`.
 

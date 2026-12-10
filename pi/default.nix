@@ -49,6 +49,24 @@ in
   sdImage.compressImage = false;
   image.baseName = lib.mkForce vars.hostname;
 
+  # The image module's first-boot step that grows the system to fill the
+  # card, with the partition number read right. Its own script takes it
+  # from `lsblk -o MAJ:MIN`, which util-linux 2.42 pads with spaces, and
+  # sfdisk then refuses it ("failed to parse partition number: '2  '"). The
+  # system stayed at the image's 2 GB, completely full: no blocklists, no
+  # DNS settings of its own, no clock.
+  systemd.services.expand-root-partition = {
+    path = with pkgs; [ util-linux parted e2fsprogs ];
+    script = lib.mkForce ''
+      rootPart=$(findmnt -n -o SOURCE /)
+      bootDevice=$(lsblk -npo PKNAME "$rootPart" | tr -d '[:space:]')
+      partNum=$(lsblk -npo PARTN "$rootPart" | tr -d '[:space:]')
+      echo ",+," | sfdisk -N"$partNum" --no-reread "$bootDevice"
+      partprobe
+      resize2fs "$rootPart"
+    '';
+  };
+
   # --- Network ---
   # The Ethernet port, with an address from the router. A DNS server needs
   # one that never changes: reserve it for the Pi in the router's DHCP
@@ -73,7 +91,7 @@ in
 
   # --- Pi-hole ---
   # DNS for the home network, answering blocked names with nothing. The
-  # dashboard is at http://<the Pi's address>/admin, without a password:
+  # dashboard is at http://<the Pi's address>/, without a password:
   # it's only reachable from the home network. Settings are fixed here
   # (pihole.toml is read-only); lists and per-device rules can also be
   # edited in the dashboard, and live in /var/lib/pihole.
@@ -104,7 +122,11 @@ in
   # malware and phishing ones above all); DNS keeps answering meanwhile.
   systemd.services.pihole-gravity-update = {
     description = "Refresh Pi-hole's blocklists";
-    after = [ "network-online.target" "pihole-ftl.service" ];
+    # After the setup at startup, never alongside it. The Pi has no clock
+    # of its own: it boots with the time it last knew, and when the real one
+    # arrives past 04:30 this timer fires at once, while the setup is still
+    # making the same database. Both then fail on its lock.
+    after = [ "network-online.target" "pihole-ftl.service" "pihole-ftl-setup.service" ];
     wants = [ "network-online.target" ];
     requisite = [ "pihole-ftl.service" ];
     serviceConfig = {

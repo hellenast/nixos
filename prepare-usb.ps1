@@ -385,9 +385,11 @@ function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
 # Out-Dir DIR: DIR, made and absolute, as long as it's outside the repo
 # (which gets copied into it, and would then hold its own copy).
 function Out-Dir([string]$Dir) {
-    $full = [IO.Path]::GetFullPath((Join-Path (Get-Location) $Dir))
-    $repoFull = [IO.Path]::GetFullPath($Repo).TrimEnd('\') + '\'
-    if (($full.TrimEnd('\') + '\').StartsWith($repoFull, [StringComparison]::OrdinalIgnoreCase)) {
+    # Relative to where it's run from, unless it's absolute already.
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $repoFull = [IO.Path]::GetFullPath($Repo).TrimEnd($sep) + $sep
+    if (($full.TrimEnd($sep) + $sep).StartsWith($repoFull, [StringComparison]::OrdinalIgnoreCase)) {
         Die "$full is inside the repo, which gets copied into it: pick a folder outside $Repo."
     }
     New-Item -ItemType Directory -Force -Path $full | Out-Null

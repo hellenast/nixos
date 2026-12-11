@@ -21,8 +21,9 @@
   # The disk fresh-install.sh installs on (modules/system/disko.nix). It
   # sets this to the disk picked during the install.
   disk = "/dev/disk/by-id/nvme-SWG256G-112HI_34DE071B04C900005168";
-  # 3.5 GiB of RAM: a bigger zram, and Hyprland in the shell's game mode
-  # all the time (the default, off, is in the shared variables.nix).
+  # 3.5 GiB of RAM: a bigger zram, earlyoom stepping in sooner, and
+  # Hyprland in the shell's game mode all the time (the default, off, is
+  # in the shared variables.nix).
   lowMemory = true;
 
   # --- Keyboard ---
@@ -54,10 +55,10 @@
     "network/tailscale.nix"             # the Ragnarok test server's network: the desktop only
     "gaming/vrchat-avatars.nix"         # Unity Hub, Blender, ALCOM: avatars are made on the desktop
     "gaming/vr.nix"                     # ALVR needs a GPU that can render VR
-  ];
     "gaming/crossmacro.nix"             # macros and the Roblox anti-AFK toggle: the desktop only
     "gaming/input-remapper.nix"         # the Razer keypad's keys: the keypad stays with the desktop
     "gaming/openrazer.nix"              # the Razer keypad's lighting
     "network/tor.nix"                   # its daemon holds 88 MiB all the time, for one launcher
     "virtualisation/waydroid.nix"       # Android doesn't fit in 3.5 GiB of RAM
+  ];
 }

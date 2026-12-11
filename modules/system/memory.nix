@@ -40,6 +40,31 @@
   # decompressed for nothing: 0 reads just the one asked for.
   boot.kernel.sysctl."vm.page-cluster" = 0;
 
+  # The kernel frees memory in the background (kswapd) once free RAM drops
+  # below a mark, and stops at a second, higher one. A program asking for
+  # more than what's free at that moment has to free it itself, and waits
+  # meanwhile: that wait is the stutter. The marks are 0.1% of RAM apart
+  # by default (10, in ten-thousandths), 3.5 MiB on hyena-lt-intel, which
+  # one browser tab uses up before kswapd has done anything. 125 puts them
+  # 1.25% apart, so the background work starts earlier and stays ahead:
+  # the usual value with zram, where freeing is compressing and cheap.
+  boot.kernel.sysctl."vm.watermark_scale_factor" = 125;
+
+  # When memory gets fragmented the kernel raises those marks for a while
+  # and frees far more than was asked for, to put larger blocks back
+  # together. With zram that means compressing a burst of pages nobody
+  # needed gone. 0 turns the raise off (the default is 15000, 150%).
+  boot.kernel.sysctl."vm.watermark_boost_factor" = 0;
+
+  # What was used during the last second is never freed. Without this,
+  # when everything in RAM is in use at once, the kernel keeps evicting
+  # pages that are needed again right away, and the machine spends its
+  # time on that instead of on the programs: frozen, but never quite out
+  # of memory, so nothing gets killed. With it, the kernel's OOM killer
+  # ends the largest program at that point instead. (An option of the
+  # multi-generational LRU, which this kernel uses; 0, off, by default.)
+  boot.kernel.sysfs.kernel.mm.lru_gen.min_ttl_ms = 1000;
+
   # earlyoom kills the worst offender before the kernel's own OOM killer
   # would. The kernel only acts once memory is completely exhausted, by
   # which point the desktop has usually been frozen for a while.
@@ -49,10 +74,16 @@
   # through systembus-notify, which enableNotifications turns on. Upstream
   # warns this lets any local user spam the session with notifications —
   # fine on a single-user desktop.
+  #
+  # With little RAM (lowMemory), 10% of the swap left is far too late. The
+  # swap is zram plus the 8 GiB swapfile (disko.nix): 11.5 GiB on 3.5 GiB
+  # of RAM, so 10% left means over 10 GiB swapped out, nearly 7 of them on
+  # the disk, and the machine was already stalling with 2.4 there. At 60%
+  # left, zram is full and about 1 GiB has gone on to the disk.
   services.earlyoom = {
     enable = true;
     freeMemThreshold = 5;
-    freeSwapThreshold = 10;
+    freeSwapThreshold = if lowMemory then 60 else 10;
     enableNotifications = true;
   };
 }

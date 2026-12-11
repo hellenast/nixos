@@ -48,7 +48,7 @@ Every machine counts the commits in its `~/nixos` that it hasn't deployed: the o
 
 **Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 
-- `nixos-updates` (`modules/system/nix.nix`) counts them: every 10 minutes from a user timer (it fetches from GitHub first), and right after each `deploy`. **Check now**, or `systemctl --user start nixos-updates`, counts now.
+- `nixos-updates` (`modules/system/nix.nix`) counts them: every two hours from a user timer (it fetches from GitHub first), and right after each `deploy`. **Check now**, or `systemctl --user start nixos-updates`, counts now.
 - It counts from the commit the running system was built from (`nixos-version --configuration-revision`), so booting an older generation or deploying another way counts right too. A system from before the revision was recorded counts from what the old `deploy` wrote down, else from the checkout.
 - Uncommitted changes aren't counted, only commits. When the running system was built with some, the popout says "Running uncommitted changes".
 - The icon is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-nixos-updates/`), not a `statusIcons` entry in shell.json, so machines with an existing shell.json get it too.

@@ -187,8 +187,8 @@ let
   # running yet: the ones on GitHub (fetched first) and the local ones
   # alike, since the commit the running system was built from (its
   # configurationRevision, see flake.nix). Writes the count and the newest
-  # subjects to status.json, which the bar's icon shows. Run every 10
-  # minutes by the user timer below, by `deploy` when it's done, and by the
+  # subjects to status.json, which the bar's icon shows. Run every two
+  # hours by the user timer below, by `deploy` when it's done, and by the
   # popout's Check now.
   nixosUpdates = pkgs.writeShellApplication {
     name = "nixos-updates";
@@ -331,7 +331,7 @@ in
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnStartupSec = "1min";
-      OnUnitActiveSec = "10min";
+      OnUnitActiveSec = "2h";
     };
   };
 }

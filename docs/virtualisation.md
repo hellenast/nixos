@@ -8,7 +8,7 @@ A Windows 10 VM for the Dubbing AI voice changer, which needs real Windows kerne
 
 ### One-time setup
 
-- Put a Windows 10 ISO at `~/isos/Win10.iso` before the VM first boots.
+- Put a Windows 10 ISO at `~/isos/Win10.iso` before the VM first boots. Once Windows is installed it can be deleted: the VM then starts with an empty CD drive.
 - After installing Windows, install the SPICE Guest Tools inside it. They make the QXL video device work (instead of a slow generic VGA driver) and provide clipboard sharing and cursor integration. Nix can't do this — it runs inside the guest.
 - If the physical mic ever changes, look up its USB vendor/product id with `lsusb` and update `micVendorId`/`micProductId` in `windows-vm.nix`.
 - Install the QEMU guest agent inside Windows too: download and run [`virtio-win-guest-tools.exe`](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/latest-virtio/virtio-win-guest-tools.exe) (the VirtIO drivers, including the serial driver the agent talks through, and the agent itself as the "QEMU Guest Agent" service). The VM already has the matching `org.qemu.guest_agent.0` channel. It lets the host check on Windows and run commands in it, e.g. `virsh -c qemu:///system qemu-agent-command dubbingai-win10 '{"execute":"guest-ping"}'`, or `guest-exec` to run PowerShell. Those commands run as SYSTEM, which is no more than anyone in the `libvirtd` group could already do through the VM's disk.

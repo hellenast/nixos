@@ -17,8 +17,8 @@ let
   vmDiskPath = "/var/lib/libvirt/images/dubbingai-win10.qcow2";
   vmDiskSizeGB = 60;
 
-  # Windows 10 install ISO. Has to exist whenever the VM boots, so keep it
-  # somewhere permanent.
+  # Windows 10 install ISO. Only needed to (re)install Windows: once it's
+  # installed the ISO can go, and the VM boots with an empty CD drive.
   winIsoPath = "/home/${username}/isos/Win10.iso";
 
   # The FIFINE USB mic's vendor/product id, from `lsusb`:
@@ -84,9 +84,12 @@ let
           <target dev='sda' bus='sata'/>
         </disk>
 
+        <!-- startupPolicy='optional': if the ISO is missing, the VM starts
+             with an empty drive instead of refusing to start at all. The
+             ISO only matters for (re)installing Windows. -->
         <disk type='file' device='cdrom'>
           <driver name='qemu' type='raw'/>
-          <source file='${winIsoPath}'/>
+          <source file='${winIsoPath}' startupPolicy='optional'/>
           <target dev='sdb' bus='sata'/>
           <readonly/>
         </disk>

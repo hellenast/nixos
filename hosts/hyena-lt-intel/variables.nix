@@ -55,4 +55,9 @@
     "gaming/vrchat-avatars.nix"         # Unity Hub, Blender, ALCOM: avatars are made on the desktop
     "gaming/vr.nix"                     # ALVR needs a GPU that can render VR
   ];
+    "gaming/crossmacro.nix"             # macros and the Roblox anti-AFK toggle: the desktop only
+    "gaming/input-remapper.nix"         # the Razer keypad's keys: the keypad stays with the desktop
+    "gaming/openrazer.nix"              # the Razer keypad's lighting
+    "network/tor.nix"                   # its daemon holds 88 MiB all the time, for one launcher
+    "virtualisation/waydroid.nix"       # Android doesn't fit in 3.5 GiB of RAM
 }

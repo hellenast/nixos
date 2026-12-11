@@ -42,8 +42,8 @@ in
   # Font and slight background transparency. kitty is deliberately not
   # tagged "+opaque" in Hyprland (as foot was in the dots): that tag makes
   # the compositor treat the window as fully opaque, which fights with
-  # background_opacity. The dots' global 0.99 window opacity rule still
-  # applies on top, as a barely visible fade; background_opacity is what
+  # background_opacity. The dots' global window opacity rule (0.95, 0.98 with
+  # lowMemory) still applies on top, as a slight fade; background_opacity is what
   # makes the background see-through while text stays fully opaque.
   programs.kitty = {
     enable = true;

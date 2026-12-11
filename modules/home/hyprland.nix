@@ -191,6 +191,9 @@ in
   # corners are one more shader pass per window. No gaps either, game
   # mode's other change, including the dots' wider ones around a window
   # alone on its workspace, which game mode leaves in place.
+  #
+  # Without blur, the dots' 0.95 opacity on every window shows the
+  # wallpaper sharply through text, so windows are nearly opaque instead.
   xdg.configFile."caelestia/hypr-vars.lua" = lib.mkIf (isLaptop || lowMemory) {
     text = ''
       return {
@@ -203,6 +206,7 @@ in
         windowGapsIn = 0,
         windowGapsOut = 0,
         singleWindowGapsOut = 0,
+        windowOpacity = 0.98,
       ''}}
     '';
   };

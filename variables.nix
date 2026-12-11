@@ -37,7 +37,8 @@
   # --- Low memory ---
   # For a machine with little RAM (hyena-lt-intel's 3.5 GiB): a bigger zram
   # (system/memory.nix), and Hyprland as the shell's game mode sets it: no
-  # animations, blur, shadows, gaps or rounding (home/hyprland.nix). Off
+  # animations, blur, shadows, gaps or rounding, and near-opaque windows
+  # since there's no blur behind them (home/hyprland.nix). Off
   # unless the machine turns it on in its own variables.nix.
   lowMemory = false;
 

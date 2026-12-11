@@ -2,8 +2,8 @@
 
 # Nix itself: flakes, unfree packages, store cleanup and deduplication,
 # running non-Nix binaries, building for ARM, the `deploy` command, and the
-# count of commits not deployed yet that the bar shows (and deploys on a
-# click).
+# count of commits not deployed yet that the bar shows (and deploys from
+# its popout's Deploy button).
 let
   # Where `nixos-updates` writes the count of commits not deployed yet (read
   # by the bar, home/caelestia.nix), and deploy-from-bar keeps its lock.
@@ -241,7 +241,7 @@ let
     '';
   };
 
-  # `deploy-from-bar`: what clicking the bar's count runs. `git pull`, then
+  # `deploy-from-bar`: what the bar popout's Deploy button runs. `git pull`, then
   # `deploy`, which asks for the password through polkit's dialog, since
   # there's no terminal. Says how it went in a notification; the output goes
   # to the journal (journalctl --user -t deploy-from-bar). Started by the

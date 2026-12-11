@@ -128,8 +128,9 @@ in
       # Also added: the count of ~/nixos commits not deployed on this
       # machine (system/nix.nix's nixos-updates writes it), as an icon with
       # the number as a badge, the last of the status icons (without the
-      # badge at 0). Hovering it lists the commits, or says "Up to date!"; clicking it pulls and deploys them
-      # (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-nixos-updates. It's
+      # badge at 0). Hovering it lists the commits, or says "Up to date!", with Check now
+      # and Deploy buttons; Deploy (enabled when there's something to deploy)
+      # pulls and deploys them (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-nixos-updates. It's
       # in the code, not the statusIcons list above, because shell.json is
       # only seeded once: a new entry there wouldn't reach the machines
       # that already have one.

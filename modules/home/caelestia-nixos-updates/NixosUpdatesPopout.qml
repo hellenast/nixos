@@ -6,7 +6,8 @@ import qs.components.controls
 import qs.services
 
 // Shown on hover over the bar's count: the newest commits not deployed here,
-// or that there are none, and a button to check GitHub now.
+// or that there are none, and buttons to check GitHub now and to pull and
+// deploy them (enabled only when there's something to deploy).
 ColumnLayout {
     spacing: Tokens.spacing.small
 
@@ -46,22 +47,34 @@ ColumnLayout {
         color: Colours.palette.m3onSurfaceVariant
     }
 
-    StyledText {
-        visible: NixosUpdates.count > 0 && !NixosUpdates.deploying
-        text: "Click the icon to pull and deploy"
-        color: Colours.palette.m3outline
-    }
-
-    IconTextButton {
+    RowLayout {
         Layout.fillWidth: true
         Layout.topMargin: Tokens.spacing.small
-        inactiveColour: Colours.palette.m3primaryContainer
-        inactiveOnColour: Colours.palette.m3onPrimaryContainer
-        verticalPadding: Tokens.padding.extraSmall
-        disabled: NixosUpdates.checking || NixosUpdates.deploying
-        text: NixosUpdates.checking ? "Checking GitHub..." : "Check now"
-        icon: "refresh"
+        spacing: Tokens.spacing.small
 
-        onClicked: NixosUpdates.check()
+        IconTextButton {
+            Layout.fillWidth: true
+            inactiveColour: Colours.palette.m3primaryContainer
+            inactiveOnColour: Colours.palette.m3onPrimaryContainer
+            verticalPadding: Tokens.padding.extraSmall
+            disabled: NixosUpdates.checking || NixosUpdates.deploying
+            text: NixosUpdates.checking ? "Checking GitHub..." : "Check now"
+            icon: "refresh"
+
+            onClicked: NixosUpdates.check()
+        }
+
+        // git pull + deploy (deploy-from-bar, polkit asks for the password).
+        IconTextButton {
+            Layout.fillWidth: true
+            inactiveColour: Colours.palette.m3primary
+            inactiveOnColour: Colours.palette.m3onPrimary
+            verticalPadding: Tokens.padding.extraSmall
+            disabled: NixosUpdates.count === 0 || NixosUpdates.checking || NixosUpdates.deploying
+            text: NixosUpdates.deploying ? "Deploying..." : "Deploy"
+            icon: "system_update_alt"
+
+            onClicked: NixosUpdates.deploy()
+        }
     }
 }

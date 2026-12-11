@@ -4,26 +4,19 @@ import qs.components
 import qs.services
 
 // The bar's count of commits not deployed here: an icon with the number as
-// a badge on its corner, the icon alone when there are none. A click pulls
-// and deploys them; while that runs, the icon pulses.
+// a badge on its corner, the icon alone when there are none. The hover
+// popout's Deploy button pulls and deploys them; while that runs, the icon
+// pulses.
 Item {
     id: root
 
     required property color colour
     // The popout shown on hover (bar/popouts/NixosUpdatesPopout.qml).
     readonly property string name: "nixosupdates"
-    readonly property bool pending: NixosUpdates.count > 0 && !NixosUpdates.deploying
 
     // Room above the icon for the badge's overhang.
     implicitWidth: icon.implicitWidth
     implicitHeight: icon.implicitHeight + badge.height / 3
-
-    MouseArea {
-        anchors.fill: parent
-        enabled: root.pending || NixosUpdates.deploying
-        cursorShape: NixosUpdates.deploying ? Qt.BusyCursor : Qt.PointingHandCursor
-        onClicked: NixosUpdates.deploy()
-    }
 
     Item {
         anchors.fill: parent

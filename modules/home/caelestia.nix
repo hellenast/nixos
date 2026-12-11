@@ -111,13 +111,19 @@ in
       # files from modules/ and services/ into daemons/: the inhibitor is
       # still on a 0x0 window.
       #
-      # Also patched: the battery popout on a laptop with a charge limit
-      # (system/power.nix). Plugged in and held at the limit, the battery
-      # isn't charging and never will be full, which UPower reports as
-      # "pending charge", with no time until full. The popout only knows
-      # "has a time", "is at 100%" and otherwise "Calculating time until
-      # charged...", so it said that for as long as the charger was in.
-      # It says "Plugged in, not charging" for that state now.
+      # Also patched: the battery popout and bar icon on a laptop with a
+      # charge limit (system/power.nix). Plugged in and held at or above
+      # the limit, the battery isn't charging and never will be full. The
+      # ASUS firmware's status for that flips every few seconds between
+      # "Not charging" and "Discharging", and UPower passes it on as
+      # "pending charge" (or "fully charged" from 90% up) and
+      # "discharging" with no time to empty, since the charger is in. The
+      # popout only knows "has a time", "is at 100%" and otherwise
+      # "Calculating time until charged...", so it said that for as long
+      # as the charger was in, and the icon flickered between charging
+      # and not. Now, on the charger, anything but "charging" below 100%
+      # is "Plugged in, not charging", and the icon has the bolt only
+      # while it really charges.
       #
       # Also added: the count of ~/nixos commits not deployed on this
       # machine (system/nix.nix's nixos-updates writes it), as an icon with
@@ -137,9 +143,11 @@ in
                       return false;'
 
           substituteInPlace modules/bar/popouts/Battery.qml \
-            --replace-fail 'return Tr.tr("Calculating time until charged...");' 'if (dev.state === UPowerDeviceState.PendingCharge)
+            --replace-fail 'return Tr.tr("Calculating time until charged...");' 'if (dev.state !== UPowerDeviceState.Charging)
                           return Tr.tr("Plugged in, not charging");
                       return Tr.tr("Calculating time until charged...");'
+          substituteInPlace modules/bar/components/status/BatteryStatus.qml \
+            --replace-fail '[UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state)' 'UPower.displayDevice.state === UPowerDeviceState.Charging'
 
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml

@@ -20,6 +20,8 @@
     ./system/memory.nix
     ./system/power.nix
     ./system/disk-health.nix
+    # Hourly snapshots of /home on the disk (docs/backups.md).
+    ./system/snapshots.nix
     # The desktop's SSH access to the other machines.
     ./system/ssh.nix
     # Needed by network/protonvpn.nix. fresh-install.sh leaves both out if
@@ -84,5 +86,8 @@
     # Its launcher runs Vesktop, from home/apps/vesktop.nix.
     ./network/tor.nix
     ./network/tailscale.nix
+    # Laptops: SSH, mDNS and Steam discovery open on the home Wi-Fi only.
+    # Needs system/secrets.nix: the home Wi-Fi names are a sops secret.
+    ./network/home-network.nix
   ];
 }

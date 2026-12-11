@@ -78,6 +78,22 @@ backup restore --in-place ~/Pictures/Wallpapers
 
 `backup restic mount /tmp/snapshots` shows every snapshot as a folder to browse instead (Ctrl+C to unmount), and `backup restic restore ...` is restic's own restore, for anything this doesn't cover.
 
+## The last few days
+
+Besides the nightly backup, `/home` has a snapshot on the disk itself every hour (`modules/system/snapshots.nix`, snapper): the last 24 hours hour by hour, and one a day for the week before. They're instant to get files from and need no network, but they're on the same disk, so they don't replace the backup.
+
+```
+snapper -c home list                                    # the snapshots, numbered, with their dates
+ls /home/.snapshots/42/snapshot/hyena/Documents         # browse one: read-only, as it was then
+cp -a /home/.snapshots/42/snapshot/hyena/notes.txt ~/notes.restored.txt
+snapper -c home status 42..0                            # what changed since snapshot 42 (0 is now)
+snapper -c home undochange 42..0 /home/hyena/notes.txt  # put that file back as it was in 42
+```
+
+No sudo needed for any of these. `undochange` overwrites the current file, so copying it out first is the safer habit.
+
+Space: a snapshot only costs what changed after it, but something deleted keeps its space until the last snapshot holding it expires, up to a week. To free it now (after deleting a game, say), delete the snapshots: `sudo snapper -c home delete 30-45` (numbers from `snapper -c home list`).
+
 ## After losing the disk
 
 On the reinstalled machine (or any Linux machine with `restic` and Proton's client):

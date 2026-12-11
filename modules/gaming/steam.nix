@@ -1,4 +1,4 @@
-{ pkgs, inputs, username, ... }:
+{ pkgs, inputs, username, isLaptop, ... }:
 
 # Steam (with the Millennium client-modding framework and a caelestia-themed
 # skin), gamescope and GameMode.
@@ -22,8 +22,15 @@ in
     # If Millennium is ever removed, delete those two symlinks by hand, or
     # Steam keeps trying to load a library that no longer exists.
     package = pkgs.callPackage "${inputs.millennium}/steam.nix" { inherit millennium; };
-    remotePlay.openFirewall = true;      # Remote Play ports
-    dedicatedServer.openFirewall = true; # ports for hosting game servers
+    # Remote Play's ports (for streaming games from this machine) and the
+    # ones for hosting game servers: on the desktop only. A laptop joins
+    # any network, a café's included, and would offer them there too.
+    # Joining a server or streaming from the desktop connects outward, and
+    # the laptops open the local discovery port (UDP 27036), which finds
+    # the desktop for Remote Play, on the home Wi-Fi only
+    # (network/home-network.nix).
+    remotePlay.openFirewall = !isLaptop;
+    dedicatedServer.openFirewall = !isLaptop;
     # A "Steam (gamescope)" session where gamescope is the only compositor.
     # -f: games always run fullscreen, since there's no window manager to
     # un-fullscreen into.

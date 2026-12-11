@@ -23,6 +23,14 @@
   # Samsung NVMe.
   disk = "/dev/disk/by-id/nvme-SAMSUNG_MZVL8512HELU-00BTW_S7J1NX4X668372";
 
+  # --- SSH host key ---
+  # This machine's SSH host key (/etc/ssh/ssh_host_ed25519_key.pub), which
+  # the desktop's deploy-laptops checks it by (system/ssh.nix): a machine
+  # answering with any other key is refused. fresh-install.sh sets it to the
+  # key it makes during the install. null: not pinned, and deploy-laptops
+  # skips the machine.
+  sshHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBEbB0HGdMv1ODdTSrSqNm/TcjF0y7AUz/rwUfrQoyfz";
+
   # --- Keyboard ---
   # TTY keymap (`localectl list-keymaps`): plain virtual consoles, and the
   # LUKS passphrase prompt (system/base.nix).

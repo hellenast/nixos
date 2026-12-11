@@ -37,7 +37,8 @@ deploy-laptops hyena-lt-intel       # only the ones named
 
 For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled commit's system on the desktop, copies it over, and switches the laptop to it as root, through the SSH key the desktop already logs in with ([machines.md](machines.md)). hyena-lt-intel, with its 3.5 GiB, never builds a big system itself. Push first: the laptops pull from GitHub.
 
-- The laptops have no fixed address, so it finds them by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped.
+- The laptops have no fixed address. Each one announces its name over mDNS, so it's asked for as `<name>.local` first; one that doesn't answer that way is looked for by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped: away from the home Wi-Fi, its SSH port is closed (`modules/network/home-network.nix`).
+- It only accepts a laptop that answers with the host key pinned in its `hosts/<name>/variables.nix` (`sshHostKey`), whatever its address or the name it claims. A laptop without one is skipped with the command that prints its key; a reinstalled laptop gets a new key, which `fresh-install.sh` pins by itself (commit, push, deploy the desktop).
 - A `git pull` that can't fast-forward (local changes or commits on the laptop) skips that laptop.
 - A laptop already running that commit's system is skipped. Both sides build from git, so the laptop's own `deploy` of a commit and `deploy-laptops`' give the same system.
 - If the build on the desktop fails, the laptop is skipped; its own `deploy` can still build it.

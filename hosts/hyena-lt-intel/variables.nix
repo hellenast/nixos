@@ -26,6 +26,14 @@
   # in the shared variables.nix).
   lowMemory = true;
 
+  # --- SSH host key ---
+  # This machine's SSH host key (/etc/ssh/ssh_host_ed25519_key.pub), which
+  # the desktop's deploy-laptops checks it by (system/ssh.nix): a machine
+  # answering with any other key is refused. fresh-install.sh sets it to the
+  # key it makes during the install. null: not pinned, and deploy-laptops
+  # skips the machine.
+  sshHostKey = null;
+
   # --- Keyboard ---
   # TTY keymap (`localectl list-keymaps`): plain virtual consoles, and the
   # LUKS passphrase prompt (system/base.nix).

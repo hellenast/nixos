@@ -33,7 +33,7 @@ Topic pages:
 - **GitHub.** Put a token in `secrets edit` as `GH_TOKEN`. git's HTTPS clones and pushes to GitHub already go through gh with it (`dev.nix` sets the credential helper). Skip `gh auth login`: without a keyring, it would write the token to `~/.config/gh/hosts.yml` in plain text. Skip `gh auth setup-git` too: it writes gh's store path into `~/.gitconfig`, which breaks after an update.
 - **Prisma.** Prisma (up to 6) has no NixOS build of its engines, so `prisma generate`, often a project's postinstall, fails until they're fetched: run `prisma-engines` in the project before its first `npm install`, and again after a Prisma upgrade. It fetches the Debian builds for the version the project pins, which run under nix-ld; `PRISMA_QUERY_ENGINE_LIBRARY` and `PRISMA_SCHEMA_ENGINE_BINARY` already point at them. mongodb-memory-server needs nothing: `MONGOMS_DISTRO` is set.
 - **Docker registry logins in pass.** Create a GPG key (`gpg --full-generate-key`), run `pass init <key id>`, and put `{"credsStore": "pass"}` in `~/.docker/config.json`. After that, `docker login` stores its token encrypted in pass, and gpg-agent asks for the key's passphrase when it's needed.
-- **Docker and Rancher.** Neither starts at boot, to avoid idle resource use. Any `docker` command starts the daemon on demand; Rancher needs `systemctl start docker-rancher`. The first visit to the Rancher GUI (`https://localhost:8443`) walks through its own admin account setup.
+- **Docker and Rancher.** Neither starts at boot, to avoid idle resource use. Any `docker` command starts the daemon on demand; Rancher needs `systemctl start docker-rancher`. Published container ports listen on `127.0.0.1` only (Docker's ports skip the firewall, so this is what keeps them off other networks); `-p 0.0.0.0:3000:3000` shows one to other devices on purpose. The first visit to the Rancher GUI (`https://localhost:8443`) walks through its own admin account setup.
 - **Cloud sign-ins.** `az login`, then `az aks get-credentials ...` and `kubelogin convert-kubeconfig -l azurecli` for an AKS cluster; Tilt picks up the kubeconfig's current context. SonarCloud/SonarQube need a personal token for `sonar-scanner`: `SONAR_TOKEN` in `secrets edit`.
 - **Playwright.** Install its browsers with `npx playwright install chromium firefox` (`--with-deps` runs apt, which NixOS doesn't have). WebKit needs more than nix-ld provides; run those tests in Microsoft's image, matching the project's Playwright version: `docker run --rm -it --ipc=host -v "$PWD":/work -w /work mcr.microsoft.com/playwright:v<version>-noble npx playwright test --project=webkit`.
 
@@ -51,6 +51,7 @@ Topic pages:
 ## Tailscale (`network/tailscale.nix`)
 
 - Log in once: `sudo tailscale up`, then open the link it prints.
+- tailscaled leaves the firewall to NixOS (`--netfilter-mode=off`, set at every boot), so only the Ragnarok ports are reachable over Tailscale. A later `tailscale up` that complains about non-default flags needs `--netfilter-mode=off` added.
 - `sudo tailscale set --operator=$USER` lets `tailscale` commands run without `sudo` from then on.
 - While it's connected, the machine's DNS goes through Tailscale's resolver (`/etc/resolv.conf` points at `100.100.100.100`). `sudo tailscale set --accept-dns=false` turns that off.
 

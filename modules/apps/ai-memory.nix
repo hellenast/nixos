@@ -50,18 +50,8 @@ in
   # The NixOS module only adds it where the server runs.
   environment.systemPackages = [ package ];
 
-  # mDNS: the server answers to <its hostname>.local, and the others can
-  # look that name up (IPv4 only: nss-mdns4).
-  services.avahi = {
-    enable = true;
-    nssmdns4 = true;
-    openFirewall = true;
-    # Only the server announces its name; the others just look it up.
-    settings.publish = {
-      disable-publishing = !isServer;
-      publish-addresses = isServer;
-    };
-  };
+  # <server>.local comes from mDNS, which system/base.nix turns on for
+  # every machine.
 
   services.ai-memory = lib.mkIf isServer {
     enable = true;

@@ -117,6 +117,15 @@ in
   # Run `docker` without sudo (applies after logging out and back in).
   users.users.${username}.extraGroups = [ "docker" ];
 
+  # A published port (`-p 3000:3000`, `ports:` in a compose file) listens
+  # on this machine only, not on every network it's connected to. Docker
+  # forwards published ports to the container before the NixOS firewall
+  # sees them, so without this the firewall doesn't protect them: a dev
+  # server or database in a container was reachable from a café's Wi-Fi,
+  # and over Tailscale. To show one to another device on purpose, publish
+  # it on all addresses explicitly: `-p 0.0.0.0:3000:3000`.
+  virtualisation.docker.daemon.settings.ip = "127.0.0.1";
+
   # --- Rancher server (web GUI) ---
   # Rancher's GUI is this web dashboard, run as a container (Rancher Desktop
   # is a different, unpackaged app). It bundles its own k3s cluster for its
@@ -125,13 +134,21 @@ in
   #
   # --privileged is required for the embedded k3s. State (users, clusters)
   # persists in the "rancher-data" volume. Host ports 8080/8443 leave 80/443
-  # free. Only runs when started by hand:
+  # free, on 127.0.0.1 only: it's an admin panel for a privileged
+  # container, and Docker's ports bypass the firewall (above). Only runs
+  # when started by hand:
   #   systemctl start docker-rancher   # https://localhost:8443
   #   systemctl stop docker-rancher
+  #
+  # A fixed version rather than `latest`, so an update is a decision and
+  # not whatever was pushed last. Rancher upgrades its data in place and
+  # won't run on data a newer version wrote, so this only ever goes up:
+  # check the release notes (github.com/rancher/rancher/releases), and that
+  # Docker Hub has the tag (some releases are Rancher Prime only).
   virtualisation.oci-containers.backend = "docker";
   virtualisation.oci-containers.containers.rancher = {
-    image = "rancher/rancher:latest";
-    ports = [ "8080:80" "8443:443" ];
+    image = "rancher/rancher:v2.16.0";
+    ports = [ "127.0.0.1:8080:80" "127.0.0.1:8443:443" ];
     volumes = [ "rancher-data:/var/lib/rancher" ];
     extraOptions = [ "--privileged" ];
     autoStart = false;

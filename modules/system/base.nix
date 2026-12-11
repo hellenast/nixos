@@ -8,6 +8,29 @@
   networking.hostName = hostname;
   networking.networkmanager.enable = true;
 
+  # mDNS (Avahi): every machine answers to <its hostname>.local on the
+  # network it's on, and can look those names up (IPv4 only: nss-mdns4).
+  # Their addresses come from DHCP and nothing else on the network knows
+  # their names: this is how the laptops find the desktop's ai-memory
+  # server (apps/ai-memory.nix), and how the desktop's `deploy-laptops`
+  # finds the laptops (system/ssh.nix). On the laptops it runs on the home
+  # Wi-Fi only, so they don't announce themselves anywhere else
+  # (network/home-network.nix).
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+    openFirewall = true;
+    settings.publish = {
+      disable-publishing = false;
+      publish-addresses = true;
+    };
+  };
+
+  # dbus-broker instead of the reference D-Bus daemon: the same protocol,
+  # faster and lighter, and what Fedora and Arch ship. Takes over at the
+  # next boot; the running bus isn't swapped under the session.
+  services.dbus.implementation = "broker";
+
   # --- Time / locale ---
   time.timeZone = timeZone;
   i18n.defaultLocale = defaultLocale;

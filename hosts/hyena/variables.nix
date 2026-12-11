@@ -9,6 +9,8 @@
   # so no SSH server here (system/ssh.nix). The shared variables.nix has the
   # key the other machines allow.
   sshAuthorizedKeys = [ ];
+  # No SSH server, so no host key for the others to check.
+  sshHostKey = null;
 
   # --- Hardware ---
   # Laptop features: battery, brightness, lid, suspend.

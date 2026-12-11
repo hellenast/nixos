@@ -46,6 +46,19 @@ SOPS_AGE_KEY_FILE=/path/to/key.txt sops secrets/secrets.yaml
 
 (or without the variable if the key is at sops' default lookup path). It opens the decrypted file in `$EDITOR` and re-encrypts on save. Deploy as usual afterwards — the deploy command copies `secrets/` too ([deploying.md](deploying.md)).
 
+## The home Wi-Fi names
+
+`secrets/home-network.yaml` holds the Wi-Fi names the laptops treat as home (`modules/network/home-network.nix`): on those, and only those, they open SSH, mDNS and Steam's discovery. One name per line under `home-wifi`, exactly as `nmcli -t -f NAME connection show` lists them. A separate file, so it can be rewritten with the public key alone, from any machine:
+
+```fish
+cd ~/nixos
+printf 'home-wifi: |\n  First-Name\n  Second-Name\n' > /tmp/hn.yaml
+sops --filename-override secrets/home-network.yaml -e /tmp/hn.yaml > secrets/home-network.yaml
+rm /tmp/hn.yaml
+```
+
+That replaces the whole list, so give every name each time. Or edit it in place with the machine key, as above: `sudo env SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops secrets/home-network.yaml`. Deploy afterwards; a laptop already at home re-checks at its next connect, or right away with `sudo home-network-firewall`.
+
 ## Your own secrets (`home/secrets.nix`)
 
 Tokens that belong to a person rather than to the machines — a private npm registry's, GitHub's, SonarCloud's, a cloud CLI's — get their own sops file, encrypted for an age key only that person holds. `secrets/secrets.yaml` above is readable by everyone with the shared machine key, so these stay out of it. Neither the key nor the encrypted file is in this repo: both live in `~/.config/sops`.

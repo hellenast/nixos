@@ -8,13 +8,31 @@
 # server/variables.nix and pi/variables.nix, with the same key.)
 #
 # With an empty list, there's no SSH server at all. Otherwise, keys only:
-# no passwords, so the port being open on a café's Wi-Fi only lets in the
-# desktop. The key logs in both as the user, for a shell, and as root, so
-# the desktop can also deploy to the machine the way it does to the Pi:
+# no passwords, so only the desktop gets in. On the laptops the port is
+# also open on the home Wi-Fi only (network/home-network.nix). The key
+# logs in both as the user, for a shell, and as root, so the desktop can
+# also deploy to the machine the way it does to the Pi:
 #   nixos-rebuild switch --flake path:$HOME/nixos#<name> --target-host root@<name>
 #
 # The desktop (empty list) gets `deploy-laptops` instead, below.
+#
+# Each machine with an SSH server has its host key pinned as sshHostKey in
+# its hosts/<name>/variables.nix: the desktop only accepts a machine whose
+# key is that one, whatever its address or the name it claims.
 let
+  # sshHostKey of every machine in hosts/ that has one, as "type key"
+  # (without the comment).
+  hostsDir = ../../hosts;
+  hostKeys = lib.filterAttrs (_: key: key != null) (lib.mapAttrs
+    (name: _: let key = (import (hostsDir + "/${name}/variables.nix")).sshHostKey or null; in
+      if key == null then null else lib.concatStringsSep " " (lib.take 2 (lib.splitString " " key)))
+    (lib.filterAttrs (_: type: type == "directory") (builtins.readDir hostsDir)));
+
+  # A known_hosts file with them, under each machine's name and
+  # <name>.local.
+  knownHostsFile = pkgs.writeText "laptops-known-hosts" (lib.concatStrings
+    (lib.mapAttrsToList (name: key: "${name},${name}.local ${key}\n") hostKeys));
+
   # `deploy-laptops [name...]`: updates the other machines in hosts/ (all of
   # them, or the ones named): `git pull` in their ~/nixos, then the pulled
   # commit's system is built here, copied over and switched to as root,
@@ -24,7 +42,7 @@ let
   # (both build it from git), so a laptop already running it is skipped.
   deployLaptops = pkgs.writeShellApplication {
     name = "deploy-laptops";
-    runtimeInputs = [ config.nix.package pkgs.git pkgs.openssh pkgs.iproute2 pkgs.coreutils pkgs.gnused ];
+    runtimeInputs = [ config.nix.package pkgs.git pkgs.openssh pkgs.iproute2 pkgs.coreutils pkgs.gnused pkgs.getent ];
     text = ''
       repo="$HOME/nixos"
       user="${username}"
@@ -49,49 +67,101 @@ let
         done
       fi
 
-      ssh_opts=(-o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=accept-new)
+      # Each machine's pinned host key (sshHostKey in its variables.nix).
+      declare -A hostKey=(
+        ${lib.concatStrings (lib.mapAttrsToList (name: key: "[${lib.escapeShellArg name}]=${lib.escapeShellArg key}\n        ") hostKeys)}
+      )
+
+      # Only those keys, checked against the machine's name rather than
+      # its address (HostKeyAlias, set per machine below): one that answers
+      # with any other key is refused, whatever it calls itself.
+      ssh_opts=(-o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=yes
+        -o UserKnownHostsFile=${knownHostsFile} -o GlobalKnownHostsFile=/dev/null)
       tmp=$(mktemp -d)
       trap 'rm -rf "$tmp"' EXIT
 
-      # The laptops get their addresses by DHCP and nothing on the network
-      # knows their names, so look for them: every address on this
-      # machine's /24 with SSH open is asked for its hostname.
-      src=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-      net=''${src%.*}
-      echo "Looking for ''${machines[*]} on $net.0/24..."
-      for i in $(seq 1 254); do
+      failed=()
+      pinned=()
+      for machine in "''${machines[@]}"; do
+        if [ -n "''${hostKey[$machine]:-}" ]; then
+          pinned+=("$machine")
+        else
+          echo "$machine: no host key pinned, so skipped. On it, run"
+          echo "  cat /etc/ssh/ssh_host_ed25519_key.pub"
+          echo "and put that in hosts/$machine/variables.nix as sshHostKey."
+          failed+=("$machine")
+        fi
+      done
+      machines=("''${pinned[@]}")
+
+      # The laptops get their addresses by DHCP. Each one announces its
+      # name over mDNS (network/home-network.nix), so it's asked for as
+      # <name>.local first, all of them at once. It counts as found when it
+      # proves it holds that machine's host key.
+      for machine in "''${machines[@]}"; do
         (
-          if timeout 1 bash -c "echo > /dev/tcp/$net.$i/22" 2> /dev/null; then
-            if name=$(ssh "''${ssh_opts[@]}" "root@$net.$i" cat /proc/sys/kernel/hostname 2> /dev/null); then
-              echo "$net.$i" > "$tmp/host-$name"
-            fi
+          addr=""
+          read -r addr _ < <(getent ahostsv4 "$machine.local" 2> /dev/null) || true
+          if [ -n "$addr" ] && ssh "''${ssh_opts[@]}" -o "HostKeyAlias=$machine" "root@$addr" true 2> /dev/null; then
+            echo "$addr" > "$tmp/host-$machine"
           fi
         ) &
       done
       wait
 
+      # The ones that didn't answer that way (a system from before mDNS,
+      # avahi not up yet) are looked for the slow way: every address on
+      # this machine's /24 with SSH open is asked for its host key, which
+      # says which machine it is.
+      missing=()
+      for machine in "''${machines[@]}"; do
+        [ -f "$tmp/host-$machine" ] || missing+=("$machine")
+      done
+      if [ "''${#missing[@]}" -gt 0 ]; then
+        src=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+        net=''${src%.*}
+        echo "Looking for ''${missing[*]} on $net.0/24..."
+        for i in $(seq 1 254); do
+          (
+            if timeout 1 bash -c "echo > /dev/tcp/$net.$i/22" 2> /dev/null; then
+              while read -r _ type key; do
+                for machine in "''${missing[@]}"; do
+                  if [ "$type $key" = "''${hostKey[$machine]}" ]; then
+                    echo "$net.$i" > "$tmp/host-$machine"
+                  fi
+                done
+              done < <(ssh-keyscan -T 2 "$net.$i" 2> /dev/null)
+            fi
+          ) &
+        done
+        wait
+      fi
+
       # The laptops pull from GitHub; fetching here too means the commit
       # they end up on is known to this repo, so it can be built here.
       git -C "$repo" fetch --quiet origin || echo "git fetch failed here; the machines may build for themselves."
 
-      failed=()
       for machine in "''${machines[@]}"; do
         echo
         echo "=== $machine"
         if [ ! -f "$tmp/host-$machine" ]; then
-          echo "Not found on the network (off, asleep, or on another network)."
+          echo "Not found on the network (off, asleep, on another network, or"
+          echo "answering with another host key than its pinned one: reinstalled?)."
           failed+=("$machine")
           continue
         fi
         addr=$(cat "$tmp/host-$machine")
         echo "At $addr."
+        # Every connection to it checks its pinned key, nix copy's too.
+        to=("''${ssh_opts[@]}" -o "HostKeyAlias=$machine")
+        export NIX_SSHOPTS="''${to[*]}"
 
-        if ! ssh "''${ssh_opts[@]}" "$user@$addr" 'git -C ~/nixos pull --ff-only'; then
+        if ! ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos pull --ff-only'; then
           echo "git pull failed there (local changes or commits?); skipped."
           failed+=("$machine")
           continue
         fi
-        rev=$(ssh "''${ssh_opts[@]}" "$user@$addr" 'git -C ~/nixos rev-parse HEAD')
+        rev=$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos rev-parse HEAD')
 
         if ! git -C "$repo" cat-file -e "$rev^{commit}" 2> /dev/null; then
           echo "Commit ''${rev:0:7} isn't in this repo (not pushed?); skipped. Its own deploy can do it."
@@ -109,7 +179,7 @@ let
           continue
         fi
 
-        if [ "$(ssh "''${ssh_opts[@]}" "root@$addr" readlink -f /run/current-system)" = "$out" ]; then
+        if [ "$(ssh "''${to[@]}" "root@$addr" readlink -f /run/current-system)" = "$out" ]; then
           echo "$machine already runs it."
           continue
         fi
@@ -123,12 +193,12 @@ let
         # $out is meant to expand here, before the command goes over.
         # shellcheck disable=SC2029
         if nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out" \
-          && ssh "''${ssh_opts[@]}" "root@$addr" \
+          && ssh "''${to[@]}" "root@$addr" \
             "nix-env -p /nix/var/nix/profiles/system --set $out && systemd-run -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER --collect --no-ask-password --pipe --quiet --service-type=exec --unit=nixos-rebuild-switch-to-configuration $out/bin/switch-to-configuration switch"; then
           echo "Switched $machine."
           # If someone's logged in: its bar restarts if it has a new version
           # (system/nix.nix), and its count follows right away.
-          ssh "''${ssh_opts[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed; systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
+          ssh "''${to[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed; systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
         else
           echo "Switching $machine failed."
           failed+=("$machine")
@@ -161,5 +231,13 @@ lib.mkMerge [
 
   (lib.mkIf (sshAuthorizedKeys == [ ]) {
     environment.systemPackages = [ deployLaptops ];
+
+    # The same pinned keys for any ssh from here, `ssh <name>.local` by
+    # hand included: a machine answering with another key gets ssh's
+    # host-key-changed refusal.
+    programs.ssh.knownHosts = lib.mapAttrs (name: key: {
+      hostNames = [ name "${name}.local" ];
+      publicKey = key;
+    }) hostKeys;
   })
 ]

@@ -96,6 +96,7 @@ REQUIRED_MODULES=(
 declare -gA MODULE_NEEDS=(
     [network/protonvpn.nix]="system/secrets.nix"  # reads config.sops.secrets
     [apps/ai-memory.nix]="system/secrets.nix"     # its token is a sops secret
+    [network/home-network.nix]="system/secrets.nix" # the home Wi-Fi names are a sops secret
     [apps/amazfit.nix]="desktop/flatpak.nix"      # a Flatpak app
     [gaming/roblox.nix]="desktop/flatpak.nix"     # a Flatpak app
     [home/apps/spotify.nix]="desktop/flatpak.nix" # user-scope Flatpak still needs the system service
@@ -809,6 +810,25 @@ set_host_line() {
     value=${value//\\/\\\\}
     value=${value//&/\\&}
     sed -i -E "s|^([[:space:]]*$name = ).*;([[:space:]]*)$|\1$value;\2|" "$file"
+}
+
+# pin_host_key — makes the new system's SSH host key now, instead of
+# leaving it to sshd's first start, and pins it as the machine's
+# sshHostKey: the desktop's deploy-laptops only accepts a machine holding
+# its pinned key (modules/system/ssh.nix). Only on a machine that runs an
+# SSH server (a non-empty sshAuthorizedKeys); sshd keeps an existing key.
+pin_host_key() {
+    local key=$TARGET/etc/ssh/ssh_host_ed25519_key
+    [[ $(host_eval 'toString (builtins.length v.sshAuthorizedKeys)') != 0 ]] || return 0
+    if ! grep -qE '^[[:space:]]*sshHostKey = .*;[[:space:]]*$' "$(host_file)"; then
+        warn "hosts/$HOST/variables.nix has no 'sshHostKey = ...;' line, so its SSH host key isn't pinned; deploy-laptops will skip it until it is."
+        return 0
+    fi
+    mkdir -p "$TARGET/etc/ssh"
+    rm -f "$key" "$key.pub"
+    ssh-keygen -q -t ed25519 -N '' -C "root@$HOST" -f "$key"
+    set_host_line sshHostKey "\"$(cut -d' ' -f1,2 "$key.pub")\""
+    ok "hosts/$HOST: sshHostKey pinned. Commit and push it, then deploy the desktop, so its deploy-laptops accepts this machine."
 }
 
 # What this machine actually has, read from sysfs.
@@ -2228,6 +2248,7 @@ main() {
         install -D -m 0400 -o root -g root "$AGE_KEY" "$TARGET/var/lib/sops-nix/key.txt"
         ok "Age key installed to /var/lib/sops-nix/key.txt."
     fi
+    pin_host_key
     save_state
     install_nixos
     set_passwords

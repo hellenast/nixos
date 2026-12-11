@@ -59,6 +59,21 @@ in
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
+  # At most 10 generations in the boot menu. Each one's kernel and initrd
+  # sit on the 512M EFI partition (disko.nix), and the garbage collection's
+  # week (nix.nix) is no limit there: a busy week of deploys across kernel
+  # updates could fill it, and a full /boot fails the switch halfway. Older
+  # generations stay in the store for `nixos-rebuild --rollback` until the
+  # collection takes them; they just leave the menu.
+  boot.loader.systemd-boot.configurationLimit = 10;
+
+  # No editing the kernel command line from the boot menu (`e`). With it,
+  # anyone at the keyboard can boot with `init=/bin/sh` or into an
+  # emergency shell as root. Picking an older generation still works; to
+  # boot with different parameters, add them in boot.kernelParams and
+  # deploy.
+  boot.loader.systemd-boot.editor = false;
+
   # The initrd is systemd-based, which is what lets Plymouth draw the LUKS
   # passphrase prompt (disko.nix): systemd-ask-password talks to Plymouth
   # directly. That's the only kind NixOS has now — the classic scripted

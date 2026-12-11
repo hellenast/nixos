@@ -285,6 +285,17 @@ in
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   nixpkgs.config.allowUnfree = true;
 
+  # Room for 256 MiB of downloads waiting to be unpacked into the store,
+  # instead of the default 64: with a big flake update, fetching gets ahead
+  # of unpacking, and at 64 Nix pauses with "download buffer is full".
+  nix.settings.download-buffer-size = 256 * 1024 * 1024;
+
+  # No nix-channel: everything here comes from the flake. `nixpkgs` in
+  # `nix shell nixpkgs#...` and `<nixpkgs>` in NIX_PATH both point at the
+  # flake's own nixpkgs (set by lib.nixosSystem), so leaving the channel
+  # out drops a second, unpinned nixpkgs nobody updates.
+  nix.channel.enable = false;
+
   # Every system and home-manager generation keeps its whole closure in the
   # store until something collects it, and frequent flake updates pile them
   # up fast. A daily sweep keeps a week of generations — enough to roll back

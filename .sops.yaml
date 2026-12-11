@@ -8,6 +8,12 @@ creation_rules:
     key_groups:
       - age:
           - *host_hyena
+  # The home Wi-Fi names (modules/network/home-network.nix): out of the
+  # public repo's plain text, and made with the public key alone too.
+  - path_regex: secrets/home-network\.yaml$
+    key_groups:
+      - age:
+          - *host_hyena
   - path_regex: secrets/secrets\.yaml$
     key_groups:
       - age:

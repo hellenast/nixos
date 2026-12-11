@@ -126,8 +126,9 @@ let
           && ssh "''${ssh_opts[@]}" "root@$addr" \
             "nix-env -p /nix/var/nix/profiles/system --set $out && systemd-run -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER --collect --no-ask-password --pipe --quiet --service-type=exec --unit=nixos-rebuild-switch-to-configuration $out/bin/switch-to-configuration switch"; then
           echo "Switched $machine."
-          # Its bar's count follows right away, if someone's logged in.
-          ssh "''${ssh_opts[@]}" "$user@$addr" 'systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
+          # If someone's logged in: its bar restarts if it has a new version
+          # (system/nix.nix), and its count follows right away.
+          ssh "''${ssh_opts[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed; systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
         else
           echo "Switching $machine failed."
           failed+=("$machine")

@@ -64,9 +64,49 @@ let
     </policyconfig>
   '';
 
+  # `restart-shell-if-changed`: once a deploy has switched, restarts the
+  # bar (caelestia-shell) if the new system has a different one, so a
+  # change to it shows right away instead of at the next login. Nothing
+  # happens when it's the same or no shell is running (nobody logged in).
+  # It asks Hyprland to run the restart, so the new shell is a Hyprland
+  # child with its environment, as at login, even when this runs over
+  # SSH (deploy-laptops). It waits until the new shell is up: the shell is
+  # also the notification daemon, and deploy-from-bar notifies next.
+  restartShell = pkgs.writeShellApplication {
+    name = "restart-shell-if-changed";
+    runtimeInputs = [ pkgs.jq pkgs.coreutils config.programs.hyprland.package ];
+    text = ''
+      new=$(readlink -f "/etc/profiles/per-user/$USER/bin/caelestia-shell" 2> /dev/null || true)
+      [ -n "$new" ] || exit 0
+      new=''${new%/bin/caelestia-shell}
+
+      running() { "$new/bin/caelestia-shell" list -j 2> /dev/null | jq -r '.[].config_path' 2> /dev/null || true; }
+      current=$(running)
+      [ -n "$current" ] || exit 0
+      case "$current" in
+        "$new"/*) exit 0 ;;
+      esac
+
+      # Over SSH there's no HYPRLAND_INSTANCE_SIGNATURE: the first instance.
+      hypr=(hyprctl)
+      [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || hypr+=(-i 0)
+      echo "Restarting the bar for its new version."
+      "''${hypr[@]}" eval 'hl.exec_cmd("caelestia shell -r -d")' > /dev/null
+
+      for _ in $(seq 1 30); do
+        case "$(running)" in
+          "$new"/*) sleep 1; exit 0 ;;
+        esac
+        sleep 0.5
+      done
+      echo "The bar didn't come back by itself: caelestia shell -d" >&2
+    '';
+  };
+
   # `deploy`: builds this machine's system from ~/nixos, as you (no
-  # password), then switches to it (deploy-system, above), then lists what
-  # changed. It builds what git has: committed files plus changes to
+  # password), then switches to it (deploy-system, above), lists what
+  # changed, and restarts the bar if it changed (restart-shell-if-changed,
+  # above). It builds what git has: committed files plus changes to
   # tracked ones, never untracked files (it warns about those). The
   # commit goes into the system (system.configurationRevision, in
   # flake.nix), which is how the bar's count knows what's deployed.
@@ -131,6 +171,11 @@ let
       if [ "$out" != "$before" ]; then
         echo
         nvd diff "$before" "$out"
+      fi
+
+      # A new version of the bar shows now, not at the next login.
+      if [ "$action" != boot ]; then
+        ${restartShell}/bin/restart-shell-if-changed || true
       fi
 
       # The bar's count follows the new system right away.
@@ -273,7 +318,7 @@ in
   # prebuilt from the cache; only what's specific to the Pi runs emulated.
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-  environment.systemPackages = [ deploy nixosUpdates deployFromBar deployPolkitAction ];
+  environment.systemPackages = [ deploy nixosUpdates deployFromBar deployPolkitAction restartShell ];
 
   systemd.user.services.nixos-updates = {
     description = "Count the ~/nixos commits not deployed on this machine";

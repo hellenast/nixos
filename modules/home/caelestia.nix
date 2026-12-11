@@ -1,4 +1,4 @@
-{ config, pkgs, lib, inputs, isLaptop, ... }:
+{ config, pkgs, lib, inputs, isLaptop, lowMemory, ... }:
 
 # caelestia-shell (bar, launcher, lock screen, notifications, wallpaper
 # picker, ...) and caelestia-cli, which drives its dynamic theming: on every
@@ -248,6 +248,24 @@ in
         $DRY_RUN_CMD chmod u+w "$dest"
       fi
     '';
+
+    # Low memory (lowMemory in the machine's variables.nix) has no window
+    # gaps (home/hyprland.nix), so windows reach the shell's screen border
+    # and its rounded inner corners (border.rounding, 25 px by default)
+    # cover the corners of the windows there. Square corners instead.
+    # shell.json is only seeded once, so this adds the key to the existing
+    # file, and only when it isn't there: a value set later from the
+    # shell's settings stays. The shell reloads the file when it changes.
+    home.activation.squareCaelestiaBorder = lib.mkIf lowMemory (lib.hm.dag.entryAfter [ "seedCaelestiaShellConfig" ] ''
+      dest="$HOME/.config/caelestia/shell.json"
+      if [ -f "$dest" ] && ! ${pkgs.jq}/bin/jq -e '.border | has("rounding")' "$dest" >/dev/null 2>&1; then
+        tmp="$(mktemp "$dest.XXXXXX")"
+        if ${pkgs.jq}/bin/jq -c '.border.rounding = 0' "$dest" > "$tmp"; then
+          $DRY_RUN_CMD mv "$tmp" "$dest"
+        fi
+        rm -f "$tmp"
+      fi
+    '');
 
     # The CLI only renders ~/.config/caelestia/templates on a scheme change,
     # so a new or edited template would do nothing until the next wallpaper

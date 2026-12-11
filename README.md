@@ -10,7 +10,8 @@ My personal NixOS + Hyprland + [caelestia-shell](https://github.com/caelestia-do
 flake.nix            inputs, and one configuration per machine in hosts/
 variables.nix        what every machine shares: user, locale, cursor
 hosts/<name>/        each machine: its variables.nix and hardware-configuration.nix
-prepare-usb.sh       makes the install stick: installer ISO + this repo + the age key
+prepare-usb.sh       makes the install stick: installer ISO + this repo + the age key (or, with --vm, two ISOs for a VM)
+prepare-usb.ps1      the same, from Windows
 fresh-install.sh     from-scratch install, run from that stick (`sudo fresh-install`)
 installer/           the installer ISO (nix build .#installer-iso)
 secrets/             sops-encrypted secrets (safe to commit)

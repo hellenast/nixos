@@ -15,7 +15,7 @@ My machine was originally installed without disk encryption; `modules/system/dis
    Copy them somewhere separate, or plan to reinstall Windows / regenerate the key / redo Waydroid apps from scratch.
 
    The nightly backup ([backups.md](backups.md)) already holds the home folder's own files, the age key and the Beeper bridges' data, but by design not games, downloads, the Windows VM's disk or Waydroid: check what it leaves out before relying on it for a reinstall, and that the backup's password is somewhere outside this machine.
-2. **Make the install stick** (below): the installer ISO, plus this repo and a copy of the age key.
+2. **Make the install stick** (below): the installer ISO, plus this repo and a copy of the age key. From Linux (NixOS or not) or from Windows; for a virtual machine, two ISO files instead ([In a virtual machine](#in-a-virtual-machine)).
 3. Boot the machine from it, in UEFI mode.
 
 ## Making the install stick: `prepare-usb.sh`
@@ -28,12 +28,28 @@ sudo bash ~/nixos/prepare-usb.sh
 
 It asks which USB drive to use (or takes it as an argument, e.g. `/dev/sdb`), then:
 
-1. Builds the installer ISO from this repo (`nix build .#installer-iso`, from `installer/iso.nix`): NixOS's minimal installer plus a `fresh-install` command, and compressed swap in RAM from boot. The first build downloads ~75 MiB and takes a couple of minutes.
+1. Builds the installer ISO from this repo (`nix build .#installer-iso`, from `installer/iso.nix`): NixOS's minimal installer plus a `fresh-install` command, and compressed swap in RAM from boot. The first build downloads ~75 MiB and takes a couple of minutes. That takes Nix, which any Linux can have; without it (or with `--download`), it downloads NixOS's own minimal ISO instead, of the release the flake follows, checks it against its published SHA-256 and keeps it in `~/.cache/nixos-installer` for the next stick. That one has no `fresh-install` command ([below](#the-easy-way-fresh-installsh) for what to type instead).
 2. Writes it to the start of the stick, and makes the rest of the stick, whatever its size, a FAT32 partition labelled `NIXCFG`.
-3. Copies the repo there as it is now (working tree and `.git`, uncommitted changes included), with the age key from `/var/lib/sops-nix/key.txt` next to `flake.nix`. Anyone holding the stick can read the key, so keep it safe; `--no-key` leaves it off.
+3. Copies the repo there as it is now (working tree and `.git`, uncommitted changes included), with the age key from `/var/lib/sops-nix/key.txt` next to `flake.nix` (`--key FILE` takes it from elsewhere: a system that isn't this config doesn't have that file). Anyone holding the stick can read the key, so keep it safe; `--no-key` leaves it off.
 4. Makes an empty `personal-secrets/` folder next to it, for the tokens of whoever the machine is for (below).
 
-After changing the repo, `sudo bash prepare-usb.sh --config-only` refreshes just `NIXCFG` — no new ISO needed, since the ISO runs the `fresh-install.sh` it finds there. `--iso FILE` writes a stock NixOS ISO instead of building one (see below for how to start the install from it).
+After changing the repo, `sudo bash prepare-usb.sh --config-only` refreshes just `NIXCFG` — no new ISO needed, since the ISO runs the `fresh-install.sh` it finds there. `--iso FILE` writes another ISO instead of building one, such as NixOS's own (see below for how to start the install from it). On a Linux that isn't NixOS it needs a few common tools — `sfdisk`, `mkfs.vfat`, `curl` — and names the package of any that's missing.
+
+### From Windows: `prepare-usb.ps1`
+
+From a clone of this repo (or its downloaded zip), in PowerShell:
+
+```
+powershell -ExecutionPolicy Bypass -File prepare-usb.ps1
+```
+
+It asks for administrator rights, lists the USB drives, and makes the same stick: NixOS's own minimal ISO (downloaded and checked like above, and kept in `%LOCALAPPDATA%\nixos-installer`; Windows can't build the repo's), then `NIXCFG` with the repo, the age key and `personal-secrets/`. It asks where the age key is (`-AgeKey FILE` says so up front, `-NoKey` goes without), and reads what it wrote back from the stick. The differences from the Linux one:
+
+- `NIXCFG` stops at 31 GiB, the largest FAT32 partition Windows formats. The rest of a bigger stick stays unused.
+- A clone made by Git for Windows has Windows line endings (`CRLF`) unless told otherwise, and bash can't run scripts that have them: the copy on the stick gets Unix ones back. (`.gitattributes` keeps new clones Unix-style.)
+- `-Iso FILE` writes another ISO, such as the repo's own built on a Linux machine; `-ConfigOnly` refreshes `NIXCFG` on a stick made before.
+
+`Get-Help .\prepare-usb.ps1 -Detailed` lists the options.
 
 **Tokens from the system being replaced.** The install erases the disk, and with it the tokens that only exist there (a private npm registry's, GitHub's, ...). While the old system still runs, plug the stick in and fill the two files in `NIXCFG`'s `personal-secrets/` folder: `npmrc`, a copy of `~/.npmrc`, and `env`, one `KEY=value` per line (its `README.txt` has where to look for them). The install carries them into the new home, and `secrets init` there encrypts them after the first login ([secrets.md](secrets.md#your-own-secrets-homesecretsnix)). They stay on the stick in plain text until you empty the two files again; `--config-only` keeps what's in them.
 
@@ -47,10 +63,10 @@ sudo fresh-install
 
 That finds the stick's `NIXCFG` partition and runs the `fresh-install.sh` on it (or, on a stick without one, the copy built into the ISO); options go through, e.g. `sudo fresh-install --dry-run`.
 
-**From a stock NixOS ISO** — best avoided on machines with little RAM: the repo's ISO carries disko and every tool the partitioning uses, while a stock one downloads them into its RAM-backed store at that step (hundreds of MiB, compiler included), and can run out of space there. There's no `fresh-install` command either: mount the stick with the repo and run the script from it. With the repo on a separate stick, that's `sudo mount /dev/sdX1 /mnt && sudo bash /mnt/nixos/fresh-install.sh`. With it on a partition of the stick the ISO itself booted from, a plain mount fails with "Can't open blockdev" — the running ISO holds the stick's whole disk — so it has to go through a loop device over the disk, at the partition's offset:
+**From a stock NixOS ISO** (the one `prepare-usb.sh` downloads without Nix, and `prepare-usb.ps1` always) — best avoided on machines with little RAM: the repo's ISO carries disko and every tool the partitioning uses, while a stock one downloads them into its RAM-backed store at that step (hundreds of MiB, compiler included), and can run out of space there. There's no `fresh-install` command either: mount the stick with the repo and run the script from it. With the repo on a separate stick, that's `sudo mount /dev/sdX1 /mnt && sudo bash /mnt/nixos/fresh-install.sh`. With it on a partition of the stick the ISO itself booted from, a plain mount fails with "Can't open blockdev" — the running ISO holds the stick's whole disk — so it has to go through a loop device over the disk, at the partition's offset. The first line does that for whichever partition is labelled `NIXCFG` (both scripts print it at the end, too):
 
 ```
-sudo mount -o ro,loop,offset=$((512 * $(cat /sys/class/block/sdX3/start))),sizelimit=$((512 * $(cat /sys/class/block/sdX3/size))) /dev/sdX /mnt
+sudo bash -c 'p=$(blkid -L NIXCFG); n=${p##*/}; d=$(basename $(readlink -f /sys/class/block/$n/..)); mount -o ro,loop,offset=$((512 * $(cat /sys/class/block/$n/start))) /dev/$d /mnt'
 sudo bash /mnt/nixos/fresh-install.sh
 ```
 
@@ -93,6 +109,37 @@ That logs in to the live ISO as `nixos` (give that user a password there first: 
 `sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--host`, `--disk` and `--age-key` answer those questions up front; `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe); and a path or git URL instead of searching the sticks.
 
 After the first boot, restore `/home` and (if kept) the Windows VM disk and Waydroid's data. For Waydroid, the order matters: run `sudo waydroid init -s GAPPS` first so `/var/lib/waydroid` exists, stop it (`sudo systemctl stop waydroid-container`), then put the backed-up `data` directory into `/var/lib/waydroid/` before starting a session. That's what brings apps and accounts back instead of a blank Android.
+
+### In a virtual machine
+
+No stick needed: the VM gets two ISO files as CD/DVD drives, the installer and a small disc with what `NIXCFG` would hold. From Linux:
+
+```
+sudo bash ~/nixos/prepare-usb.sh --vm ~/nixos-vm
+```
+
+and from Windows:
+
+```
+powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\nixos-vm
+```
+
+Both put the installer ISO (the repo's own from Linux with Nix, NixOS's otherwise, as for a stick) and `nixcfg.iso` in that folder, and a `personal-secrets/` folder to fill in before making it, if the tokens are wanted. sudo is only for reading the age key (`--no-key` or `--key FILE` don't need it). `nixcfg.iso` holds the key, so it's readable by you only; delete it once the VM is installed. After changing the repo, `--config-only` (`-ConfigOnly`) makes just `nixcfg.iso` again.
+
+The VM needs:
+
+- **UEFI firmware**, since the config boots with systemd-boot: in Hyper-V a generation 2 VM with Secure Boot off; in VirtualBox, Settings → System → Enable EFI; in virt-manager, the OVMF firmware (Customize configuration before install → Overview → Firmware).
+- **8 GB of RAM or more**: the live ISO keeps everything in RAM, and the evaluation alone takes 2 GB.
+- **A disk of 64 GB or more** (it asks before using a smaller one).
+- **Two CD/DVD drives**: the installer ISO first, so the VM boots it, and `nixcfg.iso` second.
+
+Then, with the repo's ISO, `sudo fresh-install`, as on a machine. With NixOS's own, the disc mounts like any other:
+
+```
+sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh
+```
+
+`fresh-install.sh` searches discs labelled `NIXCFG` along with the sticks, and leaves the CD drives out of the disks it offers to install on. A virtio disk has no `/dev/disk/by-id` link unless the VM gives it a serial number; it says so and uses the `by-path` one.
 
 ### Adding the secrets back
 

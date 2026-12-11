@@ -7,7 +7,8 @@
 #   1. Checks the ISO was booted in UEFI mode (boot.nix uses systemd-boot)
 #      and is online, offering to join a Wi-Fi network through nmcli if not.
 #   2. Looks for this repo (flake.nix next to variables.nix, modules/ and
-#      hosts/, up to 4 folders deep) on every USB stick, mounting each
+#      hosts/, up to 4 folders deep) on every USB stick (or a VM's disc
+#      labelled NIXCFG, from prepare-usb.sh --vm), mounting each
 #      filesystem read-only, then on the other drives if the sticks have
 #      none. Age private keys get collected on the way. With more than one
 #      copy it asks which, showing each one's last commit or change. The
@@ -618,10 +619,14 @@ search_dir() {
 scan_devices() {
     local want=$1 dev fstype tran hotplug rm label mountpoint removable where disk
     while IFS=$SEP read -r -u 3 dev fstype tran hotplug rm label mountpoint; do
+        # Discs only when labelled NIXCFG: the one prepare-usb.sh --vm (or
+        # prepare-usb.ps1 -VM) makes for a virtual machine, next to the
+        # installer's own.
+        if [[ $fstype == iso9660 || $fstype == udf || ${dev##*/} == sr* ]] && [[ $(unescape "$label") != NIXCFG ]]; then continue; fi
         case $fstype in
-            '' | swap | crypto_LUKS | LVM2_member | linux_raid_member | zfs_member | iso9660 | squashfs | BitLocker) continue ;;
+            '' | swap | crypto_LUKS | LVM2_member | linux_raid_member | zfs_member | squashfs | BitLocker) continue ;;
         esac
-        case ${dev##*/} in zram* | loop* | ram* | sr*) continue ;; esac
+        case ${dev##*/} in zram* | loop* | ram*) continue ;; esac
         # Only whole disks report their transport reliably; a partition
         # (or a LUKS/LVM volume on one) takes its disk's.
         disk=$(lsblk -nsrpo NAME,TYPE "$dev" 2>/dev/null | awk '$2 == "disk" { print $1; exit }') || disk=''
@@ -1152,7 +1157,8 @@ find_personal_secrets() {
             rm -rf "$PERSONAL_DIR"
             (umask 077 && mkdir -p "$PERSONAL_DIR")
         fi
-        (umask 077 && cp "$from/$name" "$PERSONAL_DIR/$name")
+        # Without Windows line endings, in case they were filled in there.
+        (umask 077 && tr -d '\r' <"$from/$name" >"$PERSONAL_DIR/$name")
         PERSONAL_FOUND+="${PERSONAL_FOUND:+, }$name"
     done
     if [[ -n $PERSONAL_FOUND ]]; then

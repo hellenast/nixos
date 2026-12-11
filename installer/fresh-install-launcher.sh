@@ -1,5 +1,6 @@
 # `fresh-install` on the installer ISO (installer/iso.nix): runs the
-# fresh-install.sh on the stick's NIXCFG partition — the repo's latest, which
+# fresh-install.sh on the stick's NIXCFG partition (or, in a VM, the NIXCFG
+# disc from `prepare-usb.sh --vm`) — the repo's latest, which
 # `prepare-usb.sh --config-only` refreshes without a new ISO — or, without
 # one, the copy built into the ISO. Arguments go through to it.
 
@@ -23,7 +24,7 @@ fi
 
 script=$(find "$config" -maxdepth 3 -name fresh-install.sh -print -quit 2>/dev/null) || true
 if [[ -n $script ]]; then
-    echo "Running $script, from the stick's NIXCFG partition."
+    echo "Running $script, from NIXCFG."
     exec bash "$script" "$@"
 fi
 echo "No NIXCFG partition with fresh-install.sh on it; running the copy built into this ISO."

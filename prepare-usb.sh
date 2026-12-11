@@ -1,33 +1,46 @@
 #!/usr/bin/env bash
 # Makes a USB stick for installing any machine in hosts/ from scratch
 # (docs/installing.md). Any stick with room for the ISO and a bit more:
-#   partitions 1-2  the installer ISO (boots in UEFI and BIOS mode). By
-#                   default the one this repo builds (installer/iso.nix),
-#                   which has a `fresh-install` command; --iso writes
-#                   another NixOS ISO instead.
+#   partitions 1-2  the installer ISO (boots in UEFI and BIOS mode). With
+#                   Nix around (NixOS or not), the one this repo builds
+#                   (installer/iso.nix), which has a `fresh-install`
+#                   command; without it, or with --download, NixOS's own
+#                   minimal ISO, downloaded; --iso writes another one.
 #   partition 3     FAT32 "NIXCFG", the rest of the stick: this repo (working
 #                   tree and .git) with the age key next to flake.nix, which
 #                   fresh-install.sh finds and installs. And an empty
 #                   personal-secrets/ folder, for collecting someone's own
 #                   tokens before their old system is erased (its README).
 #
-# Usage: sudo bash prepare-usb.sh [--iso FILE] [--no-key] [--config-only] [DEVICE]
+# For a virtual machine, --vm DIR writes no stick: it puts the installer ISO
+# and nixcfg.iso, a disc with what NIXCFG would hold, in DIR, to attach to
+# the VM as two CD/DVD drives. Root is only needed to read the age key.
+#
+# Usage: sudo bash prepare-usb.sh [OPTIONS] [DEVICE]
+#        sudo bash prepare-usb.sh --vm DIR [OPTIONS]
 #   DEVICE         the stick, e.g. /dev/sdb (default: asks among USB drives)
-#   --iso FILE     write this ISO instead of building the repo's
-#   --no-key       leave the age key off the stick
-#   --config-only  only refresh NIXCFG (repo and key) on a stick made before
+#   --vm DIR       the two ISOs for a virtual machine, in DIR, instead
+#   --iso FILE     write this ISO instead of building or downloading one
+#   --download     download NixOS's minimal ISO even with Nix around
+#   --key FILE     the age key to put on it (default: /var/lib/sops-nix/key.txt)
+#   --no-key       leave the age key off
+#   --config-only  only refresh NIXCFG (repo and key) on a stick made before,
+#                  or with --vm, only nixcfg.iso
+#
+# prepare-usb.ps1 does the same from Windows.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 KEY=/var/lib/sops-nix/key.txt
 MIN_CONFIG_MIB=256 # the repo takes a few MiB; FAT32 wants some room anyway
 
-ISO='' WITH_KEY=1 CONFIG_ONLY=0 DEV=''
+ISO='' DOWNLOAD=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR=''
 
 die() {
     echo "!! $*" >&2
     exit 1
 }
+warn() { echo "!! $*" >&2; }
 
 while (($#)); do
     case $1 in
@@ -37,8 +50,20 @@ while (($#)); do
             ISO=$(realpath "$ISO")
             shift
             ;;
+        --download) DOWNLOAD=1 ;;
+        --key)
+            KEY=${2-}
+            [[ -f $KEY ]] || die "--key needs the age key's file."
+            KEY=$(realpath "$KEY")
+            shift
+            ;;
         --no-key) WITH_KEY=0 ;;
         --config-only) CONFIG_ONLY=1 ;;
+        --vm)
+            VM_DIR=${2-}
+            [[ -n $VM_DIR ]] || die "--vm needs a folder for the ISOs."
+            shift
+            ;;
         -h | --help)
             sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
             exit 0
@@ -48,10 +73,238 @@ while (($#)); do
     esac
     shift
 done
-((EUID == 0)) || die "Run it as root: sudo bash prepare-usb.sh"
 [[ -f $REPO/flake.nix ]] || die "$REPO doesn't look like the repo."
+[[ -z $VM_DIR || -z $DEV ]] || die "--vm writes no stick: leave out $DEV."
+if [[ -z $VM_DIR ]] && ((EUID != 0)); then die "Run it as root: sudo bash prepare-usb.sh"; fi
+if ((WITH_KEY)) && [[ -e $KEY && ! -r $KEY ]]; then
+    die "Can't read the age key ($KEY) without root: sudo bash prepare-usb.sh ..., or --no-key to go without it."
+fi
+
+# Nix, when it's there: NixOS has it, and so does any Linux it was
+# installed on (in /nix/var/nix/profiles/default, which sudo's PATH skips).
+NIX=''
+for candidate in "$(command -v nix || true)" /nix/var/nix/profiles/default/bin/nix /run/current-system/sw/bin/nix; do
+    if [[ -n $candidate && -x $candidate ]]; then
+        NIX=$candidate
+        break
+    fi
+done
+
+# As the user who ran sudo, for what doesn't need root (builds, downloads).
+as_user() {
+    if ((EUID == 0)) && [[ -n ${SUDO_USER-} && $SUDO_USER != root ]]; then
+        sudo -H -u "$SUDO_USER" "$@"
+    else
+        "$@"
+    fi
+}
+nix_cmd() { as_user "$NIX" --extra-experimental-features "nix-command flakes" "$@"; }
+
+# Every command that's needed, or what to install for the missing ones.
+# Package names differ a bit between distributions; these are the usual.
+need() {
+    local cmd missing=()
+    declare -A package=([sfdisk]="fdisk or util-linux" [partx]=util-linux [lsblk]=util-linux
+        [blockdev]=util-linux [mkfs.vfat]=dosfstools [udevadm]=systemd [cmp]=diffutils
+        [sha256sum]=coreutils [curl]=curl)
+    for cmd in "$@"; do
+        command -v "$cmd" >/dev/null || missing+=("$cmd (${package[$cmd]:-$cmd})")
+    done
+    ((${#missing[@]} == 0)) || die "Missing commands; install them with the package manager: ${missing[*]}"
+}
+
+# --- The ISO ---
+
+# What the stick boots: a given ISO, the repo's own build, or NixOS's.
+# Sets ISO.
+get_iso() {
+    if [[ -n $ISO ]]; then return 0; fi
+    if [[ -n $NIX ]] && ((!DOWNLOAD)); then
+        echo "==> Building the installer ISO from $REPO (the first time: ~75 MiB of downloads, a few minutes)"
+        local out isos
+        out=$(nix_cmd build --no-link --print-out-paths "path:$REPO#installer-iso")
+        isos=("${out%%$'\n'*}"/iso/*.iso)
+        ISO=${isos[0]}
+        [[ -f $ISO ]] || die "The build produced no ISO."
+    else
+        if [[ -z $NIX ]]; then echo "==> No Nix here, so NixOS's own installer ISO it is (without the fresh-install command)"; fi
+        download_iso "$1"
+    fi
+}
+
+# download_iso DIR — the latest minimal ISO of the NixOS release the flake
+# follows, into DIR, checked against its published SHA-256. One already
+# there with the right checksum is reused; older ones are removed.
+download_iso() {
+    local dir=$1 channel arch base sums sha name old
+    need curl sha256sum
+    channel=$(sed -n 's|.*nixpkgs\.url *= *"github:nixos/nixpkgs/\(nixos-[0-9a-z.]*\)".*|\1|ip' "$REPO/flake.nix" | head -n 1)
+    channel=${channel:-nixos-unstable}
+    case $(uname -m) in
+        x86_64) arch=x86_64 ;;
+        aarch64 | arm64) arch=aarch64 ;;
+        *) die "No NixOS ISO for $(uname -m); give one with --iso." ;;
+    esac
+    base=https://channels.nixos.org/$channel/latest-nixos-minimal-$arch-linux.iso
+    sums=$(curl -fsSL --retry 3 "$base.sha256") || die "Couldn't reach $base.sha256 (offline?)."
+    read -r sha name <<<"$sums"
+    [[ $sha =~ ^[0-9a-f]{64}$ && $name == *.iso ]] || die "Unexpected checksum file at $base.sha256: $sums"
+    as_user mkdir -p "$dir"
+    ISO=$dir/$name
+    if [[ -f $ISO ]] && sha256sum "$ISO" | grep -q "^$sha "; then
+        echo "==> $name already downloaded"
+        return 0
+    fi
+    echo "==> Downloading $name (~1.5 GB) from $channel"
+    as_user curl -fL --retry 3 --progress-bar -o "$ISO.part" "$base" || die "The download failed; run this again to retry."
+    echo "==> Checking its checksum"
+    sha256sum "$ISO.part" | grep -q "^$sha " || {
+        rm -f "$ISO.part"
+        die "The download doesn't match its SHA-256; run this again to download it once more."
+    }
+    mv "$ISO.part" "$ISO"
+    for old in "$dir"/nixos-minimal-*.iso; do
+        if [[ $old != "$ISO" ]]; then rm -f "$old"; fi
+    done
+}
+
+# --- What NIXCFG holds ---
+
+# fill_config DIR [SECRETS] — the repo in DIR/nixos, with the age key, and
+# a personal-secrets/ folder: DIR's own, or a copy of SECRETS.
+fill_config() {
+    local dest=$1 secrets=${2-$1/personal-secrets} entry
+    # FAT keeps no permissions or symlinks: no `result` links (and no modes;
+    # fresh-install.sh restores them from git). A refresh leaves no stale
+    # files behind.
+    if command -v rsync >/dev/null; then
+        rsync -rt --delete --exclude /result --exclude '/result-*' "$REPO"/ "$dest"/nixos/
+    else
+        rm -rf "$dest"/nixos
+        mkdir -p "$dest"/nixos
+        for entry in "$REPO"/* "$REPO"/.[!.]*; do
+            case ${entry##*/} in result | result-*) continue ;; esac
+            if [[ -e $entry ]]; then cp -r --no-preserve=mode,ownership "$entry" "$dest"/nixos/; fi
+        done
+    fi
+    if ((WITH_KEY)); then
+        if [[ -f $KEY ]]; then
+            cp "$KEY" "$dest"/nixos/key.txt
+            echo "    Age key copied (nixos/key.txt): keep it safe, anyone holding it can read the secrets."
+        else
+            warn "No $KEY here, so it goes without the age key (--key FILE gives one)."
+        fi
+    fi
+    personal_secrets "$secrets"
+    if [[ $secrets != "$dest/personal-secrets" ]]; then
+        rm -rf "$dest"/personal-secrets
+        cp -r "$secrets" "$dest"/personal-secrets
+    fi
+    echo "    $(du -sh "$dest"/nixos | cut -f1) of config."
+}
+
+# personal_secrets DIR — where the tokens of whoever the machine is for get
+# collected, by hand, before the old system goes: fresh-install.sh carries
+# them into the new home, for `secrets init` there. Next to nixos/, not in
+# it: a refresh never deletes them, and they never become part of ~/nixos.
+# What's already in them is kept.
+personal_secrets() {
+    local dir=$1 name filled=''
+    mkdir -p "$dir"
+    cp "$REPO"/installer/personal-secrets-README.txt "$dir"/README.txt
+    for name in env npmrc; do
+        if [[ -s $dir/$name ]]; then
+            filled+=" $name"
+        else
+            : >"$dir/$name"
+        fi
+    done
+    if [[ -n $filled ]]; then echo "    personal-secrets/ holds:$filled (in plain text)."; fi
+}
+
+# --- A virtual machine: two ISOs, no stick ---
+
+# make_disc DIR — an ISO image of DIR on stdout, labelled NIXCFG (what
+# fresh-install.sh and the `fresh-install` command look for on a disc),
+# with Rock Ridge for the file names.
+make_disc() {
+    local dir=$1 tool
+    for tool in xorriso genisoimage mkisofs; do
+        command -v "$tool" >/dev/null || continue
+        case $tool in
+            xorriso) xorriso -as mkisofs -quiet -R -V NIXCFG -o - "$dir" ;;
+            *) "$tool" -quiet -R -V NIXCFG "$dir" ;;
+        esac
+        return
+    done
+    [[ -n $NIX ]] || die "Making nixcfg.iso takes xorriso (or genisoimage): install it with the package manager."
+    # `nix shell`, not `nix run`: the package's main program is osirrox,
+    # xorriso's read-only mode.
+    nix_cmd shell --inputs-from "path:$REPO" nixpkgs#xorriso -c xorriso -as mkisofs -quiet -R -V NIXCFG -o - "$dir"
+}
+
+prepare_vm() {
+    local out stage iso_name owner=''
+    if ((EUID == 0)) && [[ -n ${SUDO_USER-} && $SUDO_USER != root ]]; then owner=$SUDO_USER; fi
+    as_user mkdir -p "$VM_DIR"
+    VM_DIR=$(realpath "$VM_DIR")
+    if ((CONFIG_ONLY)); then
+        iso_name=$(find "$VM_DIR" -maxdepth 1 -name '*.iso' ! -name nixcfg.iso -printf '%f\n' | head -n 1)
+    else
+        get_iso "$VM_DIR"
+        iso_name=${ISO##*/}
+        if [[ $(dirname "$ISO") != "$VM_DIR" ]]; then
+            echo "==> Copying $iso_name to $VM_DIR"
+            as_user cp --reflink=auto --no-preserve=mode "$ISO" "$VM_DIR/$iso_name"
+        fi
+    fi
+
+    echo "==> Making nixcfg.iso"
+    stage=$(mktemp -d)
+    # shellcheck disable=SC2064 # $stage is meant to expand now
+    trap "rm -rf '$stage' '$stage.log'" EXIT
+    # personal-secrets/ stays next to the ISOs, to fill in before a refresh.
+    fill_config "$stage" "$VM_DIR"/personal-secrets
+    if [[ -n $owner ]]; then
+        chown -R "$owner": "$VM_DIR"/personal-secrets
+        # For the xorriso nix runs as the user, when there's no other.
+        chown -R "$owner": "$stage"
+    fi
+    out=$VM_DIR/nixcfg.iso
+    # With the key in it, the disc is as sensitive as the key: the user's
+    # only. Its tool's chatter only shows when it fails.
+    rm -f "$out" "$stage.log"
+    if ! (umask 077 && make_disc "$stage" >"$out" 2>"$stage.log") || [[ ! -s $out ]]; then
+        cat "$stage.log" >&2
+        rm -f "$out" "$stage.log"
+        die "Making nixcfg.iso failed."
+    fi
+    rm -f "$stage.log"
+    if [[ -n $owner ]]; then chown "$owner": "$out"; fi
+
+    echo
+    ls -lh "$VM_DIR"/*.iso
+    echo
+    echo "Done. Make a VM with UEFI firmware (Hyper-V: generation 2, Secure Boot off;"
+    echo "VirtualBox: Enable EFI; virt-manager: OVMF), 8 GB of RAM or more and a disk"
+    echo "of 64 GB or more, with two CD/DVD drives: ${iso_name:-the installer ISO} first,"
+    echo "nixcfg.iso second. Boot it, then run:"
+    if [[ $iso_name == nixos-hyena-installer* ]]; then
+        echo "  sudo fresh-install"
+    else
+        echo "  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh"
+    fi
+    echo "After changing the repo: bash $0 --vm $VM_DIR --config-only"
+}
+
+if [[ -n $VM_DIR ]]; then
+    prepare_vm
+    exit 0
+fi
 
 # --- The stick ---
+
+need lsblk sfdisk partx blockdev udevadm mkfs.vfat cmp
 
 # USB or removable whole disks: "path<TAB>size model".
 candidates() {
@@ -99,36 +352,8 @@ copy_config() {
     local part=$1 mnt
     mnt=$(mktemp -d)
     mount "$part" "$mnt"
-    # FAT keeps no permissions or symlinks: -rt only, and no `result` links
-    # (fresh-install.sh restores the file modes from git). --delete: a
-    # refresh leaves no stale files behind.
-    rsync -rt --delete --exclude /result --exclude '/result-*' "$REPO"/ "$mnt"/nixos/
-    if ((WITH_KEY)); then
-        if [[ -f $KEY ]]; then
-            cp "$KEY" "$mnt"/nixos/key.txt
-            echo "    Age key copied (nixos/key.txt): keep the stick safe."
-        else
-            echo "!! No $KEY here; the stick goes without the age key." >&2
-        fi
-    fi
-    # Where the tokens of whoever the machine is for get collected, by
-    # hand, before the old system goes: fresh-install.sh carries them into
-    # the new home, for `secrets init` there. Next to nixos/, not in it: the
-    # rsync above never deletes them on a refresh, and they never become
-    # part of ~/nixos. What's already in them is kept.
-    mkdir -p "$mnt"/personal-secrets
-    cp "$REPO"/installer/personal-secrets-README.txt "$mnt"/personal-secrets/README.txt
-    local name filled=''
-    for name in env npmrc; do
-        if [[ -s $mnt/personal-secrets/$name ]]; then
-            filled+=" $name"
-        else
-            : >"$mnt"/personal-secrets/"$name"
-        fi
-    done
-    if [[ -n $filled ]]; then echo "    personal-secrets/ already holds:$filled (kept, in plain text)."; fi
+    fill_config "$mnt"
     sync
-    echo "    $(du -sh "$mnt"/nixos | cut -f1) of config on NIXCFG."
     umount "$mnt"
     rmdir "$mnt"
 }
@@ -143,17 +368,10 @@ if ((CONFIG_ONLY)); then
     exit 0
 fi
 
-# --- The ISO ---
-
-if [[ -z $ISO ]]; then
-    echo "==> Building the installer ISO from $REPO (the first time: ~75 MiB of downloads, a few minutes)"
-    # As the user who ran sudo, like any other build of the repo.
-    build=(nix --extra-experimental-features "nix-command flakes" build --no-link --print-out-paths "path:$REPO#installer-iso")
-    if [[ -n ${SUDO_USER-} ]]; then out=$(sudo -H -u "$SUDO_USER" "${build[@]}"); else out=$("${build[@]}"); fi
-    isos=("${out%%$'\n'*}"/iso/*.iso)
-    ISO=${isos[0]}
-    [[ -f $ISO ]] || die "The build produced no ISO."
-fi
+# Downloads are kept for the next stick, in the user's cache.
+# shellcheck disable=SC2016 # expanded by the user's shell, not this one
+cache=$(as_user bash -c 'echo "${XDG_CACHE_HOME:-$HOME/.cache}"')/nixos-installer
+get_iso "$cache"
 iso_bytes=$(stat -c %s "$ISO")
 stick_bytes=$(lsblk -dnbo SIZE "$DEV")
 # NIXCFG starts at the first MiB boundary after the ISO and takes the rest.
@@ -166,7 +384,7 @@ config_mib=$(((stick_bytes / 512 - start) / 2048))
 echo
 lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DEV"
 echo
-echo "Will write ${ISO##*/} ($((iso_bytes / 1048576)) MiB), then NIXCFG with the repo$( ((WITH_KEY)) && echo ' and the age key') ($((config_mib / 1024)) GiB)."
+echo "Will write ${ISO##*/} ($((iso_bytes / 1048576)) MiB), then NIXCFG with the repo$( ((WITH_KEY)) && [[ -f $KEY ]] && echo ' and the age key') ($((config_mib / 1024)) GiB)."
 read -rp "EVERYTHING ON $DEV ($DESC) WILL BE ERASED. Type YES: " answer
 [[ $answer == YES ]] || die "Aborted; nothing written."
 
@@ -214,9 +432,8 @@ if [[ ${ISO##*/} == nixos-hyena-installer* ]]; then
     echo "  sudo fresh-install"
 else
     # A stock ISO has no fresh-install command, and holds the stick's whole
-    # disk while running, so NIXCFG only mounts through a loop device.
-    name=${part##*/}
-    echo "  sudo mount -o ro,loop,offset=$((start * 512)),sizelimit=\$((512 * \$(cat /sys/class/block/$name/size))) /dev/${DEV##*/} /mnt"
+    # disk while running, so NIXCFG only mounts through a loop device over
+    # that disk, at the partition's offset.
+    echo "  sudo bash -c 'p=\$(blkid -L NIXCFG); n=\${p##*/}; d=\$(basename \$(readlink -f /sys/class/block/\$n/..)); mount -o ro,loop,offset=\$((512 * \$(cat /sys/class/block/\$n/start))) /dev/\$d /mnt'"
     echo "  sudo bash /mnt/nixos/fresh-install.sh"
-    echo "(The device names are this machine's; check them with lsblk there.)"
 fi

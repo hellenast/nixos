@@ -51,6 +51,23 @@ It asks for administrator rights, lists the USB drives, and makes the same stick
 
 `Get-Help .\prepare-usb.ps1 -Detailed` lists the options.
 
+### Files in a folder instead
+
+To put things on sticks some other way — a favourite ISO writer, a stick the script can't partition, a copy made on another machine — both scripts write the files to a folder instead, formatting nothing:
+
+```
+bash ~/nixos/prepare-usb.sh --folder ~/nixos-install
+powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\nixos-install
+```
+
+The folder gets the installer ISO (built or downloaded, as for a stick), `nixos/` (the repo with the age key; `sudo` only to read it, as for a VM) and `personal-secrets/`. The folder can't be inside the repo. Then:
+
+1. Write the ISO to a stick with any tool that writes ISOs: `dd`, GNOME Disks, balenaEtcher, Rufus (in DD mode).
+2. Copy `nixos/` and `personal-secrets/` to the top of a second stick, FAT32 or exFAT, labelled `NIXCFG`.
+3. Boot the first stick with both plugged in, and start the install as from a prepared stick: `sudo fresh-install` with the repo's ISO, `sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh` with NixOS's own (the second stick isn't held by the ISO, so a plain mount works).
+
+The label is what the `fresh-install` command and the mount look for; `fresh-install.sh` itself searches every stick whatever its label. `--config-only` (`-ConfigOnly`) refreshes just `nixos/` in the folder.
+
 **Tokens from the system being replaced.** The install erases the disk, and with it the tokens that only exist there (a private npm registry's, GitHub's, ...). While the old system still runs, plug the stick in and fill the two files in `NIXCFG`'s `personal-secrets/` folder: `npmrc`, a copy of `~/.npmrc`, and `env`, one `KEY=value` per line (its `README.txt` has where to look for them). The install carries them into the new home, and `secrets init` there encrypts them after the first login ([secrets.md](secrets.md#your-own-secrets-homesecretsnix)). They stay on the stick in plain text until you empty the two files again; `--config-only` keeps what's in them.
 
 ## The easy way: `fresh-install.sh`

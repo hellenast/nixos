@@ -20,15 +20,23 @@ The stick gets:
 what NIXCFG would hold, in DIR, to attach to a VM (Hyper-V, VirtualBox,
 VMware) as two CD/DVD drives.
 
+-Folder DIR writes no stick either: it puts the installer ISO, and NIXCFG's
+nixos and personal-secrets as plain folders, in DIR, to put on sticks by other
+means (Rufus or balenaEtcher for the ISO, a stick labelled NIXCFG for the
+folders).
+
 Run it from this repo's folder (a git clone or the downloaded zip), in
 PowerShell; it asks for administrator rights when it needs them:
   powershell -ExecutionPolicy Bypass -File prepare-usb.ps1
   powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\nixos-vm
+  powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\nixos-install
 
 .PARAMETER Disk
 The stick's disk number (Get-Disk). Default: asks among USB drives.
 .PARAMETER VM
 The folder for the two ISOs for a virtual machine, instead of a stick.
+.PARAMETER Folder
+The folder for the ISO and NIXCFG's files, instead of a stick.
 .PARAMETER Iso
 An ISO file to write instead of downloading NixOS's.
 .PARAMETER AgeKey
@@ -36,13 +44,15 @@ The age key (key.txt) to put on it. Default: asks; Enter goes without.
 .PARAMETER NoKey
 Leave the age key off, without asking.
 .PARAMETER ConfigOnly
-Only refresh NIXCFG (repo and key) on a stick made before, or with -VM,
+Only refresh NIXCFG (repo and key) on a stick made before; with -Folder, only
+the nixos folder; with -VM,
 only nixcfg.iso.
 #>
 [CmdletBinding()]
 param(
     [int]$Disk = -1,
     [string]$VM = '',
+    [string]$Folder = '',
     [string]$Iso = '',
     [string]$AgeKey = '',
     [switch]$NoKey,
@@ -71,13 +81,14 @@ function Warn([string]$Message) { Write-Host "!! $Message" -ForegroundColor Yell
 function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 
 if (-not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like the repo (no flake.nix)." }
-if ($VM -and $Disk -ge 0) { Die '-VM writes no stick: leave out -Disk.' }
+if ($VM -and $Folder) { Die '-VM and -Folder are two different things: pick one.' }
+if (($VM -or $Folder) -and $Disk -ge 0) { Die '-VM and -Folder write no stick: leave out -Disk.' }
 
 # --- Administrator rights (writing a whole disk takes them) ---
 
 $identity = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 $isAdmin = $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $VM -and -not $isAdmin) {
+if (-not $VM -and -not $Folder -and -not $isAdmin) {
     # Again, elevated, in a window of its own, with the same arguments.
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated')
     foreach ($entry in $PSBoundParameters.GetEnumerator()) {
@@ -371,19 +382,67 @@ function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
     Write-Host ('    {0:N1} MiB of config.' -f ($size / 1MB))
 }
 
+# Out-Dir DIR: DIR, made and absolute, as long as it's outside the repo
+# (which gets copied into it, and would then hold its own copy).
+function Out-Dir([string]$Dir) {
+    $full = [IO.Path]::GetFullPath((Join-Path (Get-Location) $Dir))
+    $repoFull = [IO.Path]::GetFullPath($Repo).TrimEnd('\') + '\'
+    if (($full.TrimEnd('\') + '\').StartsWith($repoFull, [StringComparison]::OrdinalIgnoreCase)) {
+        Die "$full is inside the repo, which gets copied into it: pick a folder outside $Repo."
+    }
+    New-Item -ItemType Directory -Force -Path $full | Out-Null
+    return $full
+}
+
+# Iso-Into DIR: the installer ISO in DIR (downloaded or given), or with
+# -ConfigOnly the one already there. Returns its name.
+function Iso-Into([string]$Dir) {
+    if ($ConfigOnly) {
+        return Get-ChildItem $Dir -Filter '*.iso' | Where-Object { $_.Name -ne 'nixcfg.iso' } | Select-Object -First 1 -ExpandProperty Name
+    }
+    if ($Iso) {
+        $name = Split-Path -Leaf $Iso
+        if ((Split-Path -Parent (Resolve-Path $Iso).Path) -ne $Dir) {
+            Step "Copying $name to $Dir"
+            Copy-Item $Iso (Join-Path $Dir $name)
+        }
+        return $name
+    }
+    return Split-Path -Leaf (Get-Iso $Dir)
+}
+
+# --- Files in a folder, to put on sticks by other means ---
+
+if ($Folder) {
+    $Folder = Out-Dir $Folder
+    $isoName = Iso-Into $Folder
+    $key = Get-AgeKey
+    Step 'Copying the repo'
+    Fill-Config $Folder (Join-Path $Folder 'personal-secrets') $key
+
+    Write-Host ''
+    Get-ChildItem $Folder | Format-Table Name, @{ n = 'MiB'; e = { if ($_.PSIsContainer) { '' } else { [int]($_.Length / 1MB) } } } -AutoSize | Out-Host
+    Write-Host 'Done. To install from it:'
+    Write-Host "  1. Write $isoName to a stick, with any tool that writes ISOs:"
+    Write-Host '     Rufus (in DD mode) or balenaEtcher.'
+    Write-Host '  2. Copy nixos and personal-secrets to the top of a second stick, FAT32 or exFAT,'
+    Write-Host '     labelled NIXCFG (Format... in Explorer, Volume label).'
+    if ($key) { Write-Host '     nixos\key.txt is the age key: keep it safe.' }
+    Write-Host '  3. Boot the first stick (UEFI) with both plugged in, then run:'
+    if ($isoName -like 'nixos-hyena-installer*') {
+        Write-Host '       sudo fresh-install'
+    } else {
+        Write-Host '       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh'
+    }
+    Write-Host "After changing the repo: prepare-usb.ps1 -Folder $Folder -ConfigOnly"
+    exit 0
+}
+
 # --- A virtual machine: two ISOs, no stick ---
 
 if ($VM) {
-    New-Item -ItemType Directory -Force -Path $VM | Out-Null
-    $VM = (Resolve-Path $VM).Path
-    if ($ConfigOnly) {
-        $isoName = Get-ChildItem $VM -Filter '*.iso' | Where-Object { $_.Name -ne 'nixcfg.iso' } | Select-Object -First 1 -ExpandProperty Name
-    } elseif ($Iso) {
-        $isoName = Split-Path -Leaf $Iso
-        if ((Split-Path -Parent (Resolve-Path $Iso).Path) -ne $VM) { Copy-Item $Iso (Join-Path $VM $isoName) }
-    } else {
-        $isoName = Split-Path -Leaf (Get-Iso $VM)
-    }
+    $VM = Out-Dir $VM
+    $isoName = Iso-Into $VM
     $key = Get-AgeKey
 
     Step 'Making nixcfg.iso'

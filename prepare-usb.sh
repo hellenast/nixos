@@ -14,18 +14,24 @@
 #
 # For a virtual machine, --vm DIR writes no stick: it puts the installer ISO
 # and nixcfg.iso, a disc with what NIXCFG would hold, in DIR, to attach to
-# the VM as two CD/DVD drives. Root is only needed to read the age key.
+# the VM as two CD/DVD drives. And --folder DIR writes no stick either: it
+# puts the installer ISO, and NIXCFG's nixos/ and personal-secrets/ as plain
+# folders, in DIR, to put on sticks by other means (any tool that writes an
+# ISO, and a stick labelled NIXCFG for the folders). For both, root is only
+# needed to read the age key.
 #
 # Usage: sudo bash prepare-usb.sh [OPTIONS] [DEVICE]
 #        sudo bash prepare-usb.sh --vm DIR [OPTIONS]
+#        sudo bash prepare-usb.sh --folder DIR [OPTIONS]
 #   DEVICE         the stick, e.g. /dev/sdb (default: asks among USB drives)
 #   --vm DIR       the two ISOs for a virtual machine, in DIR, instead
+#   --folder DIR   the ISO and NIXCFG's files, in DIR, instead
 #   --iso FILE     write this ISO instead of building or downloading one
 #   --download     download NixOS's minimal ISO even with Nix around
 #   --key FILE     the age key to put on it (default: /var/lib/sops-nix/key.txt)
 #   --no-key       leave the age key off
 #   --config-only  only refresh NIXCFG (repo and key) on a stick made before,
-#                  or with --vm, only nixcfg.iso
+#                  with --vm, only nixcfg.iso, and with --folder, only nixos/
 #
 # prepare-usb.ps1 does the same from Windows.
 set -euo pipefail
@@ -34,7 +40,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 KEY=/var/lib/sops-nix/key.txt
 MIN_CONFIG_MIB=256 # the repo takes a few MiB; FAT32 wants some room anyway
 
-ISO='' DOWNLOAD=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR=''
+ISO='' DOWNLOAD=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR='' FOLDER=''
 
 die() {
     echo "!! $*" >&2
@@ -64,6 +70,11 @@ while (($#)); do
             [[ -n $VM_DIR ]] || die "--vm needs a folder for the ISOs."
             shift
             ;;
+        --folder)
+            FOLDER=${2-}
+            [[ -n $FOLDER ]] || die "--folder needs a folder to write to."
+            shift
+            ;;
         -h | --help)
             sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
             exit 0
@@ -74,8 +85,9 @@ while (($#)); do
     shift
 done
 [[ -f $REPO/flake.nix ]] || die "$REPO doesn't look like the repo."
-[[ -z $VM_DIR || -z $DEV ]] || die "--vm writes no stick: leave out $DEV."
-if [[ -z $VM_DIR ]] && ((EUID != 0)); then die "Run it as root: sudo bash prepare-usb.sh"; fi
+[[ -z $VM_DIR || -z $FOLDER ]] || die "--vm and --folder are two different things: pick one."
+[[ -z $VM_DIR$FOLDER || -z $DEV ]] || die "--vm and --folder write no stick: leave out $DEV."
+if [[ -z $VM_DIR$FOLDER ]] && ((EUID != 0)); then die "Run it as root: sudo bash prepare-usb.sh"; fi
 if ((WITH_KEY)) && [[ -e $KEY && ! -r $KEY ]]; then
     die "Can't read the age key ($KEY) without root: sudo bash prepare-usb.sh ..., or --no-key to go without it."
 fi
@@ -243,21 +255,41 @@ make_disc() {
     nix_cmd shell --inputs-from "path:$REPO" nixpkgs#xorriso -c xorriso -as mkisofs -quiet -R -V NIXCFG -o - "$dir"
 }
 
-prepare_vm() {
-    local out stage iso_name owner=''
-    if ((EUID == 0)) && [[ -n ${SUDO_USER-} && $SUDO_USER != root ]]; then owner=$SUDO_USER; fi
-    as_user mkdir -p "$VM_DIR"
-    VM_DIR=$(realpath "$VM_DIR")
+# out_dir DIR — DIR, made and absolute, as long as it's outside the repo
+# (which gets copied into it, and would then hold its own copy).
+out_dir() {
+    local dir
+    dir=$(realpath -m "$1")
+    case $dir/ in "$REPO"/*) die "$dir is inside the repo, which gets copied into it: pick a folder outside $REPO." ;; esac
+    as_user mkdir -p "$dir"
+    printf '%s\n' "$dir"
+}
+
+# iso_into DIR — the installer ISO in DIR (built, downloaded or given), or
+# with --config-only the one already there. Sets ISO_NAME.
+iso_into() {
+    local dir=$1
     if ((CONFIG_ONLY)); then
-        iso_name=$(find "$VM_DIR" -maxdepth 1 -name '*.iso' ! -name nixcfg.iso -printf '%f\n' | head -n 1)
-    else
-        get_iso "$VM_DIR"
-        iso_name=${ISO##*/}
-        if [[ $(dirname "$ISO") != "$VM_DIR" ]]; then
-            echo "==> Copying $iso_name to $VM_DIR"
-            as_user cp --reflink=auto --no-preserve=mode "$ISO" "$VM_DIR/$iso_name"
-        fi
+        ISO_NAME=$(find "$dir" -maxdepth 1 -name '*.iso' ! -name nixcfg.iso -printf '%f\n' | head -n 1)
+        return 0
     fi
+    get_iso "$dir"
+    ISO_NAME=${ISO##*/}
+    if [[ $(dirname "$ISO") != "$dir" ]]; then
+        echo "==> Copying $ISO_NAME to $dir"
+        as_user cp --reflink=auto --no-preserve=mode "$ISO" "$dir/$ISO_NAME"
+    fi
+}
+
+# The user who ran sudo, to own what's written for them.
+OWNER=''
+if ((EUID == 0)) && [[ -n ${SUDO_USER-} && $SUDO_USER != root ]]; then OWNER=$SUDO_USER; fi
+
+prepare_vm() {
+    local out stage iso_name owner=$OWNER
+    VM_DIR=$(out_dir "$VM_DIR")
+    iso_into "$VM_DIR"
+    iso_name=$ISO_NAME
 
     echo "==> Making nixcfg.iso"
     stage=$(mktemp -d)
@@ -297,8 +329,39 @@ prepare_vm() {
     echo "After changing the repo: bash $0 --vm $VM_DIR --config-only"
 }
 
+# --- Files in a folder, to put on sticks by other means ---
+
+prepare_folder() {
+    FOLDER=$(out_dir "$FOLDER")
+    iso_into "$FOLDER"
+    echo "==> Copying the repo"
+    fill_config "$FOLDER"
+    if [[ -f $FOLDER/nixos/key.txt ]]; then chmod 600 "$FOLDER"/nixos/key.txt; fi
+    if [[ -n $OWNER ]]; then chown -R "$OWNER": "$FOLDER"/nixos "$FOLDER"/personal-secrets; fi
+
+    echo
+    ls -lh "$FOLDER"
+    echo
+    echo "Done. To install from it:"
+    echo "  1. Write ${ISO_NAME:-the installer ISO} to a stick, with any tool that"
+    echo "     writes ISOs: dd, GNOME Disks, balenaEtcher, Rufus (in DD mode)."
+    echo "  2. Copy nixos/ and personal-secrets/ to the top of a second stick, FAT32 or exFAT,"
+    echo "     labelled NIXCFG$( [[ -f $FOLDER/nixos/key.txt ]] && echo ' (nixos/key.txt is the age key: keep it safe)')."
+    echo "  3. Boot the first stick (UEFI) with both plugged in, then run:"
+    if [[ $ISO_NAME == nixos-hyena-installer* ]]; then
+        echo "       sudo fresh-install"
+    else
+        echo "       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh"
+    fi
+    echo "After changing the repo: bash $0 --folder $FOLDER --config-only"
+}
+
 if [[ -n $VM_DIR ]]; then
     prepare_vm
+    exit 0
+fi
+if [[ -n $FOLDER ]]; then
+    prepare_folder
     exit 0
 fi
 

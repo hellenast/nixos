@@ -256,18 +256,33 @@ in
       fi
     '';
 
-    # Low memory (lowMemory in the machine's variables.nix) has no window
-    # gaps (home/hyprland.nix), so windows reach the shell's screen border
-    # and its rounded inner corners (border.rounding, 25 px by default)
-    # cover the corners of the windows there. Square corners instead.
-    # shell.json is only seeded once, so this adds the key to the existing
-    # file, and only when it isn't there: a value set later from the
-    # shell's settings stays. The shell reloads the file when it changes.
-    home.activation.squareCaelestiaBorder = lib.mkIf lowMemory (lib.hm.dag.entryAfter [ "seedCaelestiaShellConfig" ] ''
+    # Low memory (lowMemory in the machine's variables.nix):
+    #
+    # - border.rounding = 0: there are no window gaps (home/hyprland.nix),
+    #   so windows reach the shell's screen border and its rounded inner
+    #   corners (25 px by default) cover the corners of the windows there.
+    #   Square corners instead.
+    # - appearance.anim.durations.scale = 0: the shell's animations off.
+    #   Every duration is multiplied by it, so panels and popouts appear at
+    #   once, and looping ones (the deploy icon's pulse, loading spinners)
+    #   stop instead of redrawing every frame: with the pulse showing, the
+    #   shell went from 11% of a core to 0% on hyena-lt-intel. Hyprland's
+    #   own animations are already off (home/hyprland.nix).
+    #
+    # shell.json is only seeded once, so these keys are added to the
+    # existing file, each only when it isn't there: a value set later from
+    # the shell's settings stays. The shell reloads the file when it
+    # changes.
+    home.activation.lowMemoryCaelestiaSettings = lib.mkIf lowMemory (lib.hm.dag.entryAfter [ "seedCaelestiaShellConfig" ] ''
       dest="$HOME/.config/caelestia/shell.json"
-      if [ -f "$dest" ] && ! ${pkgs.jq}/bin/jq -e '.border | has("rounding")' "$dest" >/dev/null 2>&1; then
+      if [ -f "$dest" ]; then
         tmp="$(mktemp "$dest.XXXXXX")"
-        if ${pkgs.jq}/bin/jq -c '.border.rounding = 0' "$dest" > "$tmp"; then
+        if ${pkgs.jq}/bin/jq -c '
+            def default(path; value): if getpath(path) == null then setpath(path; value) else . end;
+            default(["border", "rounding"]; 0)
+            | default(["appearance", "anim", "durations", "scale"]; 0)
+          ' "$dest" > "$tmp" \
+          && ! ${pkgs.jq}/bin/jq -e --slurpfile new "$tmp" '. == $new[0]' "$dest" >/dev/null; then
           $DRY_RUN_CMD mv "$tmp" "$dest"
         fi
         rm -f "$tmp"

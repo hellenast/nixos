@@ -232,7 +232,23 @@ let
       state="${updatesState}"
       mkdir -p "$state"
 
+      # One run at a time. A deploy's end starts two together: deploy's
+      # own (the service, below) while deploy-from-bar still holds its
+      # lock, and deploy-from-bar's once it lets go. Overlapping, the
+      # first could finish last and leave "deploying" on for good, and
+      # the bar's icon pulsing, which redraws the bar every frame (about
+      # 14% of a core and the GPU kept awake on hyena-lt-intel).
+      exec 8> "$state/updates.lock"
+      flock 8
+
+      # Offline: counts against what was fetched last time.
+      if [ -d "$repo/.git" ]; then
+        GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch --quiet origin 2> /dev/null || true
+      fi
+
       # deploy-from-bar holds this lock while it runs; the bar shows it.
+      # Checked after the fetch, which can take a while, so what's
+      # written is still true.
       deploying=false
       if [ -e "$state/deploy.lock" ] && ! flock -n "$state/deploy.lock" true; then
         deploying=true
@@ -240,9 +256,6 @@ let
 
       status=$(jq -cn --argjson deploying "$deploying" '{count: 0, commits: [], deploying: $deploying, dirty: false}')
       if [ -d "$repo/.git" ]; then
-        # Offline: counts against what was fetched last time.
-        GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch --quiet origin 2> /dev/null || true
-
         # "<commit>" or, built with uncommitted changes, "<commit>-dirty".
         running=$(/run/current-system/sw/bin/nixos-version --configuration-revision 2> /dev/null || true)
         dirty=false

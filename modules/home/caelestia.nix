@@ -152,9 +152,11 @@ in
 
           # Brightness 0 in the shell (slider, scroll, brightness keys) is
           # 1% on the backlight: at a raw 0 intel_backlight turns the panel
-          # off. brightnessctl's -n is a floor for the value it writes.
+          # off. The clamp is here because brightnessctl's -n floor reads
+          # "1%" as a raw 1, and as a separate argument (-n 1%) it isn't
+          # read at all and swallows the command after it.
           substituteInPlace services/Brightness.qml \
-            --replace-fail '["brightnessctl", "s", `''${rounded}%`]' '["brightnessctl", "-n", "1%", "s", `''${rounded}%`]'
+            --replace-fail '["brightnessctl", "s", `''${rounded}%`]' '["brightnessctl", "s", `''${Math.max(1, rounded)}%`]'
 
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml

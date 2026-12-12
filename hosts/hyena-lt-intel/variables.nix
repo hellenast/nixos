@@ -32,7 +32,7 @@
   # answering with any other key is refused. fresh-install.sh sets it to the
   # key it makes during the install. null: not pinned, and deploy-laptops
   # skips the machine.
-  sshHostKey = null;
+  sshHostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJnhK6pTL42vrfLhBuqpO+qI33DA6Ntc13J3SiuT7Kb";
 
   # --- Keyboard ---
   # TTY keymap (`localectl list-keymaps`): plain virtual consoles, and the

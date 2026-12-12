@@ -1,4 +1,4 @@
-{ lowMemory, ... }:
+{ config, lib, lowMemory, ... }:
 
 # Memory pressure handling: compressed swap in RAM ahead of the disk, and
 # staying responsive if something eats all the RAM anyway. Tuned on the
@@ -93,4 +93,17 @@
   # nothing. earlyoom does that job, so with little RAM (lowMemory) oomd
   # isn't started, which also saves the few MiB it holds.
   systemd.oomd.enable = !lowMemory;
+
+  # speech-dispatcher (text to speech, for screen readers and browsers'
+  # speech API) is started through its socket the first time anything
+  # connects; Chromium-based apps such as VSCodium probe it when they
+  # start, without speaking. Upstream's unit then keeps it, and the voice
+  # modules it starts, for good (`-t 0`): about 14 MiB plus 20 MiB in swap
+  # on hyena-lt-intel, with nothing connected. With a timeout it exits a
+  # minute after its last client leaves, and the socket starts it again
+  # when one comes back.
+  systemd.user.services.speech-dispatcher.serviceConfig.ExecStart = lib.mkIf config.services.speechd.enable [
+    ""
+    "${config.services.speechd.package}/bin/speech-dispatcher -s -t 60"
+  ];
 }

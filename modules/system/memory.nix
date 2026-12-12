@@ -86,4 +86,11 @@
     freeSwapThreshold = if lowMemory then 60 else 10;
     enableNotifications = true;
   };
+
+  # systemd-oomd, which NixOS turns on by default, is a second killer of
+  # the same kind, but it acts only on the cgroups it's told to watch, and
+  # nothing here tells it to (`oomctl` lists none): it runs and does
+  # nothing. earlyoom does that job, so with little RAM (lowMemory) oomd
+  # isn't started, which also saves the few MiB it holds.
+  systemd.oomd.enable = !lowMemory;
 }

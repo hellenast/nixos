@@ -90,23 +90,43 @@ let
       [ -n "$new" ] || exit 0
       new=''${new%/bin/caelestia-shell}
 
-      running() { "$new/bin/caelestia-shell" list -j 2> /dev/null | jq -r '.[].config_path' 2> /dev/null || true; }
-      current=$(running)
-      [ -n "$current" ] || exit 0
-      case "$current" in
-        "$new"/*) exit 0 ;;
-      esac
+      # Every running bar as "pid config_path". `list` without --all only
+      # shows instances of the build it's run from, so a bar from an older
+      # build would look like no bar at all; the CLI's `caelestia shell -r`
+      # has the same blind spot, which is why the old bar is stopped here,
+      # by PID. With nothing running, quickshell prints a notice instead
+      # of JSON, and jq's failure makes that an empty list.
+      bars() {
+        "$new/bin/caelestia-shell" list --all -j 2> /dev/null \
+          | jq -r '.[] | select(.config_path | contains("/share/caelestia-shell/")) | "\(.pid) \(.config_path)"' 2> /dev/null \
+          || true
+      }
+      old() { bars | grep -v " $new/" | cut -d' ' -f1 || true; }
+      new_up() { bars | grep -q " $new/"; }
 
-      # Over SSH there's no HYPRLAND_INSTANCE_SIGNATURE: the first instance.
-      hypr=(hyprctl)
-      [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || hypr+=(-i 0)
+      [ -n "$(bars)" ] || exit 0
+      pids=$(old)
+      [ -n "$pids" ] || exit 0
+
       echo "Restarting the bar for its new version."
-      "''${hypr[@]}" eval 'hl.exec_cmd("caelestia shell -r -d")' > /dev/null
+      # shellcheck disable=SC2086
+      kill $pids 2> /dev/null || true
+      for _ in $(seq 1 25); do
+        [ -n "$(old)" ] || break
+        sleep 0.2
+      done
+      # shellcheck disable=SC2086
+      [ -z "$(old)" ] || kill -KILL $pids 2> /dev/null || true
+
+      if ! new_up; then
+        # Over SSH there's no HYPRLAND_INSTANCE_SIGNATURE: the first instance.
+        hypr=(hyprctl)
+        [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || hypr+=(-i 0)
+        "''${hypr[@]}" eval 'hl.exec_cmd("caelestia shell -d")' > /dev/null
+      fi
 
       for _ in $(seq 1 30); do
-        case "$(running)" in
-          "$new"/*) sleep 1; exit 0 ;;
-        esac
+        if new_up; then sleep 1; exit 0; fi
         sleep 0.5
       done
       echo "The bar didn't come back by itself: caelestia shell -d" >&2

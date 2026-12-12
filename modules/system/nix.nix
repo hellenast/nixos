@@ -290,6 +290,19 @@ in
   # of unpacking, and at 64 Nix pauses with "download buffer is full".
   nix.settings.download-buffer-size = 256 * 1024 * 1024;
 
+  # Builds wait for everything else: the daemon and every compiler it
+  # starts get the CPU only when nothing else wants it, and the disk after
+  # everyone else. A deploy that rebuilds quickshell or a kernel module
+  # then takes a little longer instead of making games stutter and the
+  # desktop lag while it runs.
+  nix.daemonCPUSchedPolicy = "idle";
+  nix.daemonIOSchedClass = "idle";
+
+  # Builds unpack and compile in /var/tmp, on the disk, rather than in /tmp:
+  # outside lowMemory /tmp is in RAM (base.nix), and a big build there
+  # would take gigabytes of it, or fail when the tmpfs fills up.
+  nix.settings.build-dir = "/var/tmp";
+
   # No nix-channel: everything here comes from the flake. `nixpkgs` in
   # `nix shell nixpkgs#...` and `<nixpkgs>` in NIX_PATH both point at the
   # flake's own nixpkgs (set by lib.nixosSystem), so leaving the channel

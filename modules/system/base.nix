@@ -1,4 +1,4 @@
-{ lib, pkgs, username, userDescription, hostname, timeZone, defaultLocale, consoleKeyMap, ... }:
+{ lib, pkgs, username, userDescription, hostname, timeZone, defaultLocale, consoleKeyMap, lowMemory, ... }:
 
 # The basics every install of this config needs: machine identity, locale,
 # the user account and a few CLI tools. All the values come from
@@ -30,6 +30,26 @@
   # faster and lighter, and what Fedora and Arch ship. Takes over at the
   # next boot; the running bus isn't swapped under the session.
   services.dbus.implementation = "broker";
+
+  # --- Logs ---
+  # The journal stops at 500 MiB on /var/log instead of journald's default,
+  # up to 4 GiB: weeks of logs still fit, and old ones go first.
+  services.journald.settings.Journal.SystemMaxUse = "500M";
+
+  # --- /tmp ---
+  # /tmp in RAM (a tmpfs, at most half of it) instead of on the encrypted
+  # SSD: what programs drop there is fast, never written to the disk, and
+  # gone at every boot. Not with lowMemory: on 3.5 GiB, anything kept there
+  # would take RAM it can't spare. Nix builds go to /var/tmp instead
+  # (nix.nix), so a big one can't fill it.
+  boot.tmp.useTmpfs = !lowMemory;
+
+  # --- Docs ---
+  # No NixOS options manual (`man configuration.nix`, `nixos-help`): it's
+  # generated from every option of every module on each deploy, a good part
+  # of the time before the build itself starts. search.nixos.org has the
+  # same, for the current release. Package man pages stay.
+  documentation.nixos.enable = false;
 
   # --- Time / locale ---
   time.timeZone = timeZone;

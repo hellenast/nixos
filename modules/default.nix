@@ -18,6 +18,7 @@
     ./system/base.nix
     ./system/nix.nix
     ./system/memory.nix
+    ./system/scheduler.nix
     ./system/power.nix
     ./system/disk-health.nix
     # Hourly snapshots of /home on the disk (docs/backups.md).

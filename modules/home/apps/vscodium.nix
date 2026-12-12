@@ -1,4 +1,4 @@
-{ pkgs, lib, inputs, config, environments, ... }:
+{ pkgs, lib, inputs, config, environments, lowMemory, ... }:
 
 # VSCodium with the caelestia dots' settings, the dots' theme extension
 # (caelestia-vscode-integration), which generates a "Caelestia" colour theme
@@ -17,13 +17,27 @@ let
 
     vue.volar                       # Vue
     biomejs.biome                   # Biome: JS/TS linter and formatter
-    sonarsource.sonarlint-vscode    # Sonar's rules while editing (connected mode for SonarQube/SonarCloud)
-    eamodio.gitlens                 # git blame/history inline
     ms-azuretools.vscode-containers # Dockerfiles, compose files, running containers
     ms-vscode.makefile-tools        # Makefile projects
     hediet.vscode-drawio            # draw.io diagrams inside the editor
     grapecity.gc-excelviewer        # CSV/Excel files as tables
+  ] ++ lib.optionals (!lowMemory) heavyExtensions;
+
+  # Left out with little RAM (lowMemory in the machine's variables.nix):
+  # SonarLint's language server is a Java program that held about 500 MiB
+  # all the time on hyena-lt-intel's 3.5 GiB, and GitLens is the heaviest
+  # of the rest. VSCodium's own git support (inline blame included) covers
+  # most of what GitLens does.
+  heavyExtensions = with pkgs.vscode-extensions; [
+    sonarsource.sonarlint-vscode    # Sonar's rules while editing (connected mode for SonarQube/SonarCloud)
+    eamodio.gitlens                 # git blame/history inline
   ];
+
+  # Installing only adds what's missing, so on a lowMemory machine that
+  # already had them, they're uninstalled (activation below).
+  extensionRemovals = lib.optionalString lowMemory (lib.concatMapStringsSep "\n" (ext:
+    "uninstallExtension ${lib.escapeShellArg (lib.toLower ext.vscodeExtUniqueId)}"
+  ) heavyExtensions);
 
   # What the activation step needs from each: its id (the name of its
   # folder, lowercase, before the version) and its .vsix, which is what
@@ -37,14 +51,14 @@ let
   # The dots' settings, plus what the extensions above need on this system.
   # Read as plain JSON: if the dots ever put comments in theirs, this stops
   # evaluating and they have to be stripped first.
-  settings = builtins.fromJSON (builtins.readFile "${dots}/vscode/settings.json") // {
+  settings = builtins.fromJSON (builtins.readFile "${dots}/vscode/settings.json") // lib.optionalAttrs (!lowMemory) {
     # SonarQube for IDE's language server is a Java program (21 or newer),
     # and the extension from nixpkgs is the build without a JRE inside.
     # Without this it can't start, and offers to download a JRE that
     # wouldn't run here. Only the extension uses this one: Java for
     # projects comes from mise (apps/dev.nix).
     "sonarlint.ls.javaHome" = pkgs.jre_headless.home;
-
+  } // {
     # The Biome extension adds its site to the domains JSON schemas may be
     # downloaded from (for biome.json's) when it isn't listed, by writing
     # to this file. It can't, the file being read-only in the nix store,
@@ -252,6 +266,14 @@ in
       done
       $DRY_RUN_CMD ${pkgs.vscodium}/bin/codium $VERBOSE_ARG --install-extension "$2" || true
     }
+    uninstallExtension() {
+      for dir in "$HOME/.vscode-oss/extensions/$1"-*; do
+        [ -d "$dir" ] || continue
+        $DRY_RUN_CMD ${pkgs.vscodium}/bin/codium $VERBOSE_ARG --uninstall-extension "$1" || true
+        return 0
+      done
+    }
     ${extensionInstalls}
+    ${extensionRemovals}
   '';
 }

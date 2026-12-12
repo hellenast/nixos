@@ -1,0 +1,17 @@
+# Network-specific config options
+network:
+    guilds:
+        # Every server the account is in, including ones joined later
+        # (mautrix-discord-v2-all-servers.patch).
+        bridge_all: true
+        bridging_guild_ids: []
+
+# The old bridge's database file and encryption pickle key, so that its data
+# (logins, rooms, messages, encryption keys) carries over: the bridge migrates
+# the old database on its first start.
+{{ setfield . "CommandPrefix" "!discord" -}}
+{{ setfield . "DatabaseFileName" "mautrix-discord" -}}
+{{ setfield . "BridgeTypeName" "Discord" -}}
+{{ setfield . "BridgeTypeIcon" "mxc://maunium.net/nIdEykemnwdisvHbpxflpDlC" -}}
+{{ setfield . "DefaultPickleKey" "maunium.net/go/mautrix-whatsapp" -}}
+{{ template "bridgev2.tpl.yaml" . }}

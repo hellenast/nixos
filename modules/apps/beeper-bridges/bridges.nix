@@ -37,15 +37,30 @@ let
     patches = (old.patches or [ ]) ++ [ ./pkgs/mautrix-discord-all-servers.patch ];
   });
 
-  # One bridge per account type, except Discord: its bridge (still the older,
-  # pre-bridgev2 kind) takes one login each, so the second Discord account
-  # gets a second bridge. The bridgev2 ones (WhatsApp, Signal, LinkedIn) take
-  # any number of logins. Names are what Beeper shows in its bridge list;
-  # bbctl wants them to start with "sh-".
+  # The Discord bridge's bridgev2 rewrite, unreleased (pkgs/mautrix-discord-v2.nix),
+  # on trial on the second account: the old bridge's token logins there got
+  # revoked by Discord within seconds, and its QR login always hit a captcha.
+  # bbctl still writes the old bridge's config for type "discord" (and
+  # takes the type from the bridge's registration, so another type name
+  # wouldn't reach an existing bridge), so v2 bridges run under a bbctl whose
+  # Discord template is the bridgev2 one (pkgs/bbctl-discord-v2.tpl.yaml). On
+  # its first start the bridge migrates the old bridge's database in place.
+  discordV2 = pkgs.callPackage ./pkgs/mautrix-discord-v2.nix { };
+  bbctlDiscordV2 = bbctl.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      cp ${./pkgs/bbctl-discord-v2.tpl.yaml} bridgeconfig/discord.tpl.yaml
+    '';
+  });
+
+  # One bridge per account type, except Discord: its old bridge takes one
+  # login each, so the second Discord account got a second bridge, kept so
+  # each account's data stays apart. The bridgev2 ones (WhatsApp, Signal,
+  # LinkedIn) take any number of logins. Names are what Beeper shows in its
+  # bridge list; bbctl wants them to start with "sh-".
   bridges = {
     sh-whatsapp = { type = "whatsapp"; command = lib.getExe whatsapp; };
     sh-discord = { type = "discord"; command = lib.getExe discord; };
-    sh-discord2 = { type = "discord"; command = lib.getExe discord; };
+    sh-discord2 = { type = "discord"; command = lib.getExe discordV2; bbctl = bbctlDiscordV2; };
     sh-linkedin = { type = "linkedin"; command = lib.getExe linkedin; };
     sh-signal = { type = "signal"; command = lib.getExe signal; };
   };
@@ -96,7 +111,7 @@ in
       User = "beeper-bridges";
       Group = "beeper-bridges";
       WorkingDirectory = home;
-      ExecStart = "${lib.getExe bbctl} run --type ${bridge.type} --custom-startup-command ${bridge.command} ${name}";
+      ExecStart = "${lib.getExe (bridge.bbctl or bbctl)} run --type ${bridge.type} --custom-startup-command ${bridge.command} ${name}";
       Restart = "always";
       RestartSec = 30;
 

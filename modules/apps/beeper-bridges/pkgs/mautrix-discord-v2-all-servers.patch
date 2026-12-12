@@ -1,0 +1,118 @@
+Bridge every Discord server, including ones joined later, without being asked.
+
+The bridgev2 rewrite only bridges servers listed by ID in the config
+(guilds.bridging_guild_ids) or asked for through the provisioning API, and
+only when it connects. This adds guilds.bridge_all: with it, every server the
+account is in is bridged, at startup and on joining one. A server unbridged
+through the provisioning API is remembered as unbridged (false) instead of
+forgotten, so bridge_all leaves it out.
+
+diff --git a/pkg/connector/client.go b/pkg/connector/client.go
+index 896dad1..ac67fdf 100644
+--- a/pkg/connector/client.go
++++ b/pkg/connector/client.go
+@@ -913,6 +913,16 @@ func (d *DiscordClient) bridgedGuildIDs() map[string]struct{} {
+ 			bridgingGuildIDs[guildID] = struct{}{}
+ 		}
+ 	}
++	// every guild in the state, unless unbridged by hand (stored as false)
++	if d.connector.Config.Guilds.BridgeAll && d.Session != nil && d.Session.State != nil {
++		d.Session.State.RLock()
++		for _, guild := range d.Session.State.Guilds {
++			if bridged, set := meta.BridgedGuildIDs[guild.ID]; !set || bridged {
++				bridgingGuildIDs[guild.ID] = struct{}{}
++			}
++		}
++		d.Session.State.RUnlock()
++	}
+ 	d.bridgedGuildsLock.RUnlock()
+ 
+ 	// guilds that were declared in the configuration file
+@@ -925,8 +935,11 @@ func (d *DiscordClient) bridgedGuildIDs() map[string]struct{} {
+ 
+ func (d *DiscordClient) guildIsBridged(guildID string) bool {
+ 	d.bridgedGuildsLock.RLock()
+-	bridged := d.userLoginMetadata().BridgedGuildIDs[guildID]
++	bridged, set := d.userLoginMetadata().BridgedGuildIDs[guildID]
+ 	d.bridgedGuildsLock.RUnlock()
++	if !set && d.connector.Config.Guilds.BridgeAll {
++		bridged = true
++	}
+ 	return bridged || slices.Contains(d.connector.Config.Guilds.BridgingGuildIDs, guildID)
+ }
+ 
+@@ -934,12 +947,18 @@ func (d *DiscordClient) setGuildBridged(guildID string, bridged bool) (wasBridge
+ 	d.bridgedGuildsLock.Lock()
+ 	defer d.bridgedGuildsLock.Unlock()
+ 	meta := d.userLoginMetadata()
+-	_, wasBridged = meta.BridgedGuildIDs[guildID]
++	wasBridged = meta.BridgedGuildIDs[guildID]
+ 	if bridged {
+ 		if meta.BridgedGuildIDs == nil {
+ 			meta.BridgedGuildIDs = map[string]bool{}
+ 		}
+ 		meta.BridgedGuildIDs[guildID] = true
++	} else if d.connector.Config.Guilds.BridgeAll {
++		// Remembered as false, or bridge_all would bridge it again.
++		if meta.BridgedGuildIDs == nil {
++			meta.BridgedGuildIDs = map[string]bool{}
++		}
++		meta.BridgedGuildIDs[guildID] = false
+ 	} else {
+ 		delete(meta.BridgedGuildIDs, guildID)
+ 	}
+diff --git a/pkg/connector/config.go b/pkg/connector/config.go
+index 65f19bd..830a690 100644
+--- a/pkg/connector/config.go
++++ b/pkg/connector/config.go
+@@ -35,6 +35,9 @@ const defaultChannelNameTemplate = `{{if and .IsGuildChannel (not .IsCategory)}}
+ type Config struct {
+ 	Guilds struct {
+ 		BridgingGuildIDs []string `yaml:"bridging_guild_ids"`
++		// BridgeAll bridges every guild the account is in, including ones
++		// joined later, except those unbridged through the provisioning API.
++		BridgeAll bool `yaml:"bridge_all"`
+ 	} `yaml:"guilds"`
+ 
+ 	// ChannelNameTemplate formats Matrix room names for Discord channels other
+@@ -160,6 +163,7 @@ func (c Config) PerMessageProfilesEnabled() bool {
+ 
+ func upgradeConfig(helper up.Helper) {
+ 	helper.Copy(up.List, "guilds", "bridging_guild_ids")
++	helper.Copy(up.Bool, "guilds", "bridge_all")
+ 	helper.Copy(up.Bool, "guilds", "guild_avatars_in_rooms")
+ 	helper.Copy(up.Bool, "forbid_dming_strangers")
+ 	helper.Copy(up.Bool, "allow_replies_to_message_requests")
+diff --git a/pkg/connector/example-config.yaml b/pkg/connector/example-config.yaml
+index fdc8963..1be928d 100644
+--- a/pkg/connector/example-config.yaml
++++ b/pkg/connector/example-config.yaml
+@@ -4,6 +4,9 @@ guilds:
+     # during bridge development. If no guild IDs are specified, then no guilds
+     # are bridged at all.
+     bridging_guild_ids: []
++    # Bridge every guild the account is in, including ones joined later.
++    # Guilds unbridged through the provisioning API stay unbridged.
++    bridge_all: false
+ 
+     # Should guild channel portals take on the guild icon as their avatars?
+     guild_avatars_in_rooms: false
+diff --git a/pkg/connector/handlediscord.go b/pkg/connector/handlediscord.go
+index 32767c4..388bbcd 100644
+--- a/pkg/connector/handlediscord.go
++++ b/pkg/connector/handlediscord.go
+@@ -1254,6 +1254,14 @@ func (d *DiscordClient) handleDiscordEvent(rawEvt any) {
+ 		if err := d.syncGuildRoles(ctx, evt.ID, evt.Roles); err != nil {
+ 			log.Err(err).Str("guild_id", evt.ID).Msg("Failed to sync guild roles from guild create event")
+ 		}
++		// A guild joined while connected: bridge it like the ones at startup.
++		if d.connector.Config.Guilds.BridgeAll && d.guildIsBridged(evt.ID) {
++			go func() {
++				if err := d.syncGuild(ctx, evt.ID); err != nil {
++					log.Err(err).Str("guild_id", evt.ID).Msg("Couldn't bridge joined guild")
++				}
++			}()
++		}
+ 	case *discordgo.GuildUpdate:
+ 		d.handleGuildUpdate(ctx, evt.Guild)
+ 		if err := d.syncGuildRoles(ctx, evt.ID, evt.Roles); err != nil {

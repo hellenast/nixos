@@ -256,8 +256,7 @@ let
       # own (the service, below) while deploy-from-bar still holds its
       # lock, and deploy-from-bar's once it lets go. Overlapping, the
       # first could finish last and leave "deploying" on for good, and
-      # the bar's icon pulsing, which redraws the bar every frame (about
-      # 14% of a core and the GPU kept awake on hyena-lt-intel).
+      # the bar's icon saying so.
       exec 8> "$state/updates.lock"
       flock 8
 

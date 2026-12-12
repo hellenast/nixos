@@ -4,15 +4,21 @@ import qs.components
 import qs.services
 
 // The bar's count of commits not deployed here: an icon with the number as
-// a badge on its corner, the icon alone when there are none. The hover
-// popout's Deploy button pulls and deploys them; while that runs, the icon
-// pulses.
+// a badge on its corner. Up to date, the icon is dimmed and has no badge.
+// While the popout's Deploy button pulls and deploys them, the icon is
+// `sync` instead: a different glyph, not an animation, because a looping
+// animation redraws the bar every frame (11-14% of a core on
+// hyena-lt-intel), and low-memory machines turn animations off anyway. A
+// dot on the bottom left says the running system was built with
+// uncommitted changes.
 Item {
     id: root
 
     required property color colour
     // The popout shown on hover (bar/popouts/NixosUpdatesPopout.qml).
     readonly property string name: "nixosupdates"
+
+    readonly property bool upToDate: NixosUpdates.count === 0 && !NixosUpdates.deploying
 
     // Room above the icon for the badge's overhang.
     implicitWidth: icon.implicitWidth
@@ -26,25 +32,13 @@ Item {
 
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            text: "system_update_alt"
+            text: NixosUpdates.deploying ? "sync" : "system_update_alt"
             color: root.colour
+            opacity: root.upToDate ? 0.4 : 1
 
-            SequentialAnimation on opacity {
-                running: NixosUpdates.deploying
-                alwaysRunToEnd: true
-                loops: Animation.Infinite
-
+            Behavior on opacity {
                 Anim {
-                    from: 1
-                    to: 0.3
-                    duration: Tokens.anim.durations.large
-                    easing: Tokens.anim.standardAccel
-                }
-                Anim {
-                    from: 0.3
-                    to: 1
-                    duration: Tokens.anim.durations.large
-                    easing: Tokens.anim.standardDecel
+                    type: Anim.DefaultEffects
                 }
             }
         }
@@ -81,6 +75,32 @@ Item {
                 font.family: Tokens.font.label.small.family
                 font.pixelSize: 9
                 font.weight: Font.Bold
+            }
+        }
+
+        // Running uncommitted changes: a dot on the icon's bottom left
+        // corner, away from the badge. Full colour even when the icon is
+        // dimmed, since it's a warning.
+        Rectangle {
+            id: dirtyDot
+
+            opacity: NixosUpdates.dirty ? 1 : 0
+            scale: NixosUpdates.dirty ? 1 : 0.5
+            width: 6
+            height: 6
+            radius: 3
+            x: icon.x - width / 3
+            y: icon.y + icon.height - height * 2 / 3
+            color: Colours.palette.m3error
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.DefaultEffects
+                }
+            }
+
+            Behavior on scale {
+                Anim {}
             }
         }
     }

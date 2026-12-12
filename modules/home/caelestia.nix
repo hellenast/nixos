@@ -127,8 +127,9 @@ in
       #
       # Also added: the count of ~/nixos commits not deployed on this
       # machine (system/nix.nix's nixos-updates writes it), as an icon with
-      # the number as a badge, the last of the status icons (without the
-      # badge at 0). Hovering it lists the commits, or says "Up to date!", with Check now
+      # the number as a badge, the last of the status icons (dimmed and
+      # without the badge at 0, `sync` while deploying, a dot when running
+      # uncommitted changes). Hovering it lists the commits, or says "Up to date!", with Check now
       # and Deploy buttons; Deploy (enabled when there's something to deploy)
       # pulls and deploys them (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-nixos-updates. It's
       # in the code, not the statusIcons list above, because shell.json is
@@ -266,9 +267,9 @@ in
     #   Square corners instead.
     # - appearance.anim.durations.scale = 0: the shell's animations off.
     #   Every duration is multiplied by it, so panels and popouts appear at
-    #   once, and looping ones (the deploy icon's pulse, loading spinners)
-    #   stop instead of redrawing every frame: with the pulse showing, the
-    #   shell went from 11% of a core to 0% on hyena-lt-intel. Hyprland's
+    #   once, and looping ones (loading spinners) stop instead of redrawing
+    #   every frame: with the deploy icon's old pulse showing, the shell
+    #   went from 11% of a core to 0% on hyena-lt-intel. Hyprland's
     #   own animations are already off (home/hyprland.nix).
     #
     # shell.json is only seeded once, so these keys are added to the

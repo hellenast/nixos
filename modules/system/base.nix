@@ -40,7 +40,7 @@
   # /tmp in RAM (a tmpfs, at most half of it) instead of on the encrypted
   # SSD: what programs drop there is fast, never written to the disk, and
   # gone at every boot. Not with lowMemory: on 3.5 GiB, anything kept there
-  # would take RAM it can't spare. Nix builds go to /var/tmp instead
+  # would take RAM it can't spare. Nix builds go to /nix/var/nix/builds instead
   # (nix.nix), so a big one can't fill it.
   boot.tmp.useTmpfs = !lowMemory;
 

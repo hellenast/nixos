@@ -15,16 +15,26 @@ let
   # terminal or the shell goes away). The one step that needs root, so it
   # takes one password: sudo's in a terminal, polkit's dialog from the bar
   # (pkexec), which has no terminal to ask in.
+  #
+  # `deploy` starts it before building, so the password is asked for right
+  # away rather than once the build is done, possibly minutes later. Once
+  # it runs (the password was right) it says `ready` on stdout, then waits
+  # for the built system's path on stdin. No path (the build failed, or
+  # `deploy` was stopped): it exits without touching anything.
   deploySystem = pkgs.writeShellApplication {
     name = "deploy-system";
     runtimeInputs = [ config.nix.package config.systemd.package pkgs.coreutils ];
     text = ''
       action="$1"
-      out="$2"
       case "$action" in
         switch|boot|test) ;;
         *) echo "deploy-system: unknown action '$action'" >&2; exit 2 ;;
       esac
+
+      echo ready
+      # The rest of its output goes where deploy's own does.
+      exec >&2
+      IFS= read -r out || exit 1
       case "$out" in
         /nix/store/*) ;;
         *) echo "deploy-system: $out isn't in the Nix store" >&2; exit 2 ;;
@@ -157,16 +167,40 @@ let
         nix build --dry-run --no-link "git+file://$repo#$attr"
         exit 0
       fi
+
+      # The password first, then the build: the root half (deploy-system,
+      # above) starts now and waits for what's built, so the password is
+      # typed right away and the rest runs unattended. sudo's prompt in a
+      # terminal, polkit's dialog without one (deploy-from-bar). Two named
+      # pipes connect them: its `ready` comes back on one, the built
+      # system's path goes to it on the other.
+      if [ -t 0 ]; then
+        elevate=(sudo)
+      else
+        elevate=(/run/wrappers/bin/pkexec)
+      fi
+      pipes=$(mktemp -d)
+      trap 'rm -rf "$pipes"' EXIT
+      mkfifo "$pipes/path" "$pipes/ready"
+      "''${elevate[@]}" ${deploySystem}/bin/deploy-system "$action" < "$pipes/path" > "$pipes/ready" &
+      root=$!
+      exec {to_root}> "$pipes/path"
+      exec {from_root}< "$pipes/ready"
+      if ! IFS= read -r ready <&"$from_root" || [ "$ready" != ready ]; then
+        wait "$root" 2> /dev/null || true
+        echo "deploy: no password given, so nothing was built." >&2
+        exit 1
+      fi
+      exec {from_root}<&-
+
+      # If the build fails, this exits and closes the pipe: the root half
+      # sees no path and stops too.
       out=$(nix build --no-link --print-out-paths "git+file://$repo#$attr")
 
       before=$(readlink -f /run/current-system)
-      # The password: sudo's prompt in a terminal, polkit's dialog without
-      # one (deploy-from-bar).
-      if [ -t 0 ]; then
-        sudo ${deploySystem}/bin/deploy-system "$action" "$out"
-      else
-        /run/wrappers/bin/pkexec ${deploySystem}/bin/deploy-system "$action" "$out"
-      fi
+      echo "$out" >&"$to_root"
+      exec {to_root}>&-
+      wait "$root"
 
       if [ "$out" != "$before" ]; then
         echo
@@ -298,10 +332,12 @@ in
   nix.daemonCPUSchedPolicy = "idle";
   nix.daemonIOSchedClass = "idle";
 
-  # Builds unpack and compile in /var/tmp, on the disk, rather than in /tmp:
-  # outside lowMemory /tmp is in RAM (base.nix), and a big build there
-  # would take gigabytes of it, or fail when the tmpfs fills up.
-  nix.settings.build-dir = "/var/tmp";
+  # Builds unpack and compile in /nix/var/nix/builds, on the disk, rather
+  # than in /tmp: outside lowMemory /tmp is in RAM (base.nix), and a big
+  # build there would take gigabytes of it, or fail when the tmpfs fills
+  # up. Not /var/tmp: Nix refuses a world-writable build directory. This
+  # one is root's, and Nix creates it itself.
+  nix.settings.build-dir = "/nix/var/nix/builds";
 
   # No nix-channel: everything here comes from the flake. `nixpkgs` in
   # `nix shell nixpkgs#...` and `<nixpkgs>` in NIX_PATH both point at the

@@ -159,6 +159,16 @@ in
           substituteInPlace services/Brightness.qml \
             --replace-fail '["brightnessctl", "s", `''${rounded}%`]' '["brightnessctl", "s", `''${Math.max(1, rounded)}%`]'
 
+          # quickshell never stops a Process's command when it exits, on
+          # SIGTERM or SIGKILL, so every bar that ended (a deploy's restart,
+          # a logout, `caelestia shell -k`) left its `nmcli monitor` running
+          # forever: 20 of them after an evening on hyena-lt-intel. setpriv
+          # has the kernel send it SIGTERM when its parent, the bar, dies.
+          # It execs nmcli, so the bar still reads nmcli's own output. The
+          # VPN one runs only while a VPN provider is selected.
+          substituteInPlace services/Nmcli.qml services/VPN.qml \
+            --replace-fail 'command: ["nmcli", "monitor"]' 'command: ["${pkgs.util-linux}/bin/setpriv", "--pdeathsig", "TERM", "--", "nmcli", "monitor"]'
+
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesPopout.qml} modules/bar/popouts/NixosUpdatesPopout.qml

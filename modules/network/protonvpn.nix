@@ -19,7 +19,7 @@ let
 
   # The WireGuard config from ProtonVPN's dashboard, kept encrypted in
   # secrets/secrets.yaml and decrypted by sops-nix (system/secrets.nix) to
-  # /run/secrets/protonvpn.conf — root-only, on a tmpfs.
+  # /run/protonvpn/protonvpn.conf — root-only, on a tmpfs.
   wgConfPath = config.sops.secrets."protonvpn-conf".path;
   # The tunnel's interface, inside the namespace.
   wgInterface = "protonvpn";

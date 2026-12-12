@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, username, ... }:
 
 # Nix itself: flakes, unfree packages, store cleanup and deduplication,
 # running non-Nix binaries, building for ARM, the `deploy` command, and the
@@ -184,7 +184,7 @@ let
       # Named after the machine's folder in hosts/, which is its hostname.
       attr="nixosConfigurations.$(cat /proc/sys/kernel/hostname).config.system.build.toplevel"
       if [ "$action" = dry-build ]; then
-        nix build --dry-run --no-link "git+file://$repo#$attr"
+        nix build --dry-run --no-link --option warn-dirty false "git+file://$repo#$attr"
         exit 0
       fi
 
@@ -214,8 +214,10 @@ let
       exec {from_root}<&-
 
       # If the build fails, this exits and closes the pipe: the root half
-      # sees no path and stops too.
-      out=$(nix build --no-link --print-out-paths "git+file://$repo#$attr")
+      # sees no path and stops too. Without Nix's "Git tree is dirty"
+      # warning: building uncommitted changes is what deploy is for, and
+      # the bar already shows a system built from them.
+      out=$(nix build --no-link --print-out-paths --option warn-dirty false "git+file://$repo#$attr")
 
       before=$(readlink -f /run/current-system)
       echo "$out" >&"$to_root"
@@ -376,6 +378,19 @@ in
   # flake's own nixpkgs (set by lib.nixosSystem), so leaving the channel
   # out drops a second, unpinned nixpkgs nobody updates.
   nix.channel.enable = false;
+  # What's left of channels from before that (or from the installer): with
+  # them still there, every deploy warns that they exist while channels are
+  # disabled (nixpkgs' no-nix-channel check), and Nix may still read them
+  # when NIX_PATH is unset (NixOS/nix#9574). Removed at boot and on each
+  # switch; the channel generations go with them, so the store can drop
+  # their nixpkgs.
+  systemd.tmpfiles.rules = [
+    "R /root/.nix-defexpr/channels"
+    "R /nix/var/nix/profiles/per-user/root/channels"
+    "R /nix/var/nix/profiles/per-user/root/channels-*-link"
+    "R /home/${username}/.nix-defexpr/channels"
+    "R /home/${username}/.nix-defexpr/channels_root"
+  ];
 
   # Every system and home-manager generation keeps its whole closure in the
   # store until something collects it, and frequent flake updates pile them

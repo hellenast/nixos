@@ -7,7 +7,7 @@
 - The tunnel is the namespace's only connection. If it's down, a VPN app has no network at all; it can't fall back to my real address. Nothing links the namespace to the normal network: WireGuard sends its encrypted packets from the host, where the interface is made before it's moved in.
 - Name lookups go through the tunnel too, to ProtonVPN's DNS. `protonvpn-run` hides the system's lookup service (nscd) from what it starts: that service runs outside the namespace and would ask my normal connection's DNS, showing my internet provider every site a VPN app looks up.
 - Whole devices (the TV, a phone) go through ProtonVPN another way: the Raspberry Pi's gateway, with a config of its own ([raspberry-pi.md](raspberry-pi.md#the-vpn-gateway)).
-- The WireGuard config (private key included) lives encrypted in `secrets/secrets.yaml` and is decrypted at activation into `/run/secrets/protonvpn.conf` (root-only, gone on reboot) by `modules/system/secrets.nix`. That needs the age private key installed first — see [secrets.md](secrets.md).
+- The WireGuard config (private key included) lives encrypted in `secrets/secrets.yaml` and is decrypted at activation into `/run/protonvpn/protonvpn.conf` (root-only, gone on reboot) by `modules/system/secrets.nix`. That needs the age private key installed first — see [secrets.md](secrets.md).
 
 The rest of this page is the one-time setup, and how to swap in a new config later.
 

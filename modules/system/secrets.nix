@@ -25,7 +25,10 @@
     mode = "0400";
     # wg-quick, which network/protonvpn.nix reads the config through
     # (`wg-quick strip`), only takes a path ending in ".conf" — the default
-    # /run/secrets/protonvpn-conf would fail.
-    path = "/run/secrets/protonvpn.conf";
+    # /run/secrets/protonvpn-conf would fail. Outside /run/secrets: a file
+    # in there not named after its secret is reported as "removing secret"
+    # on every deploy. sops-nix creates /run/protonvpn and links the file
+    # there to the decrypted secret.
+    path = "/run/protonvpn/protonvpn.conf";
   };
 }

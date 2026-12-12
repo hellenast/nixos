@@ -185,6 +185,18 @@ in
                       name: "nixosupdates"
                       sourceComponent: NixosUpdatesPopout {}
                   }'
+        '' + lib.optionalString lowMemory ''
+
+          # Low memory: one render thread for all of the shell's windows
+          # (about seven: the bar, the wallpaper, and invisible ones that
+          # reserve the screen's edges) instead of one each, with its own
+          # GPU context. Measured on hyena-lt-intel: 7 threads and about
+          # 10 MB less. The usual cost, less smooth animations, doesn't
+          # apply, since animations are off there (lowMemoryCaelestiaSettings
+          # below). A default, so QSG_RENDER_LOOP in the environment still
+          # wins.
+          substituteInPlace shell.qml \
+            --replace-fail '//@ pragma DefaultEnv QSG_RENDER_LOOP=threaded' '//@ pragma DefaultEnv QSG_RENDER_LOOP=basic'
         '';
       });
 

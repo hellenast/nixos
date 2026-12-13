@@ -234,12 +234,13 @@ let
         ${restartShell}/bin/restart-shell-if-changed || true
       fi
 
-      # The wallpapers follow the Proton Drive folder: new and changed ones
-      # come down, deleted ones go (wallpapers-sync, system/backup.nix; not
-      # there on a machine that leaves backups out). It never fails the
-      # deploy. Before the count below, which counts waiting wallpapers too.
-      if [ "$action" != boot ] && [ -x /run/current-system/sw/bin/wallpapers-sync ]; then
-        /run/current-system/sw/bin/wallpapers-sync || true
+      # The wallpapers and the shell's GIFs follow their Proton Drive
+      # folders: new and changed files come down, deleted ones go
+      # (drive-sync, system/backup.nix; not there on a machine that leaves
+      # backups out). It never fails the deploy. Before the count below,
+      # which counts files waiting on the Drive too.
+      if [ "$action" != boot ] && [ -x /run/current-system/sw/bin/drive-sync ]; then
+        /run/current-system/sw/bin/drive-sync || true
       fi
 
       # The bar's count follows the new system right away.
@@ -313,7 +314,7 @@ let
   # alike, since the commit the running system was built from (its
   # configurationRevision, see flake.nix). Writes the count and the newest
   # subjects to status.json, which the bar's icon shows, with the
-  # wallpaper changes waiting on Proton Drive. Run every two
+  # wallpaper and GIF changes waiting on Proton Drive. Run every two
   # hours by the user timer below, by `deploy` when it's done, and by the
   # popout's Check now.
   nixosUpdates = pkgs.writeShellApplication {
@@ -386,19 +387,19 @@ let
             '{count: $count, commits: ., deploying: $deploying, dirty: $dirty}')
       fi
 
-      # Wallpaper changes waiting on Proton Drive (wallpapers-sync --check,
-      # system/backup.nix): the bar counts them with the commits, and its
-      # Deploy button brings them down even when there's no commit. An
-      # empty plan where the command doesn't exist or the Drive can't be
-      # reached.
-      wallpapers='{"added": [], "changed": [], "removed": []}'
-      if [ -x /run/current-system/sw/bin/wallpapers-sync ]; then
-        plan=$(/run/current-system/sw/bin/wallpapers-sync --check 2> /dev/null || true)
+      # Wallpaper and GIF changes waiting on Proton Drive (drive-sync
+      # --check, system/backup.nix): the bar counts them with the commits,
+      # and its Deploy button brings them down even when there's no
+      # commit. An empty plan where the command doesn't exist or the Drive
+      # can't be reached.
+      drive='{"added": [], "changed": [], "removed": []}'
+      if [ -x /run/current-system/sw/bin/drive-sync ]; then
+        plan=$(/run/current-system/sw/bin/drive-sync --check 2> /dev/null || true)
         if echo "$plan" | jq -e 'has("added")' > /dev/null 2>&1; then
-          wallpapers=$plan
+          drive=$plan
         fi
       fi
-      status=$(echo "$status" | jq -c --argjson w "$wallpapers" '. + {wallpapers: $w}')
+      status=$(echo "$status" | jq -c --argjson d "$drive" '. + {drive: $d}')
 
       # Written in place, and only when it changed: the bar watches the file.
       if [ "$(cat "$state/status.json" 2> /dev/null)" != "$status" ]; then
@@ -408,7 +409,7 @@ let
   };
 
   # `deploy-from-bar`: what the bar popout's Deploy button runs. With only
-  # wallpaper changes waiting, just wallpapers-sync. Otherwise `nixos-pull`
+  # Drive changes (wallpapers, GIFs) waiting, just drive-sync. Otherwise `nixos-pull`
   # (git pull, rewrites on GitHub included), then
   # `deploy`, which asks for the password through polkit's dialog, since
   # there's no terminal. Says how it went in a notification; the output goes
@@ -450,14 +451,14 @@ let
       # date.
       mark true
 
-      # Only wallpapers waiting (no commit to deploy): no rebuild and no
-      # password, just the wallpapers.
+      # Only Drive files waiting (no commit to deploy): no rebuild and no
+      # password, just drive-sync.
       if [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
         && [ "$(jq -r '.dirty // false' "$state/status.json" 2> /dev/null)" = false ] \
-        && [ -x /run/current-system/sw/bin/wallpapers-sync ]; then
-        if out=$(/run/current-system/sw/bin/wallpapers-sync 2>&1); then
+        && [ -x /run/current-system/sw/bin/drive-sync ]; then
+        if out=$(/run/current-system/sw/bin/drive-sync 2>&1); then
           echo "$out"
-          notify-send -a NixOS -i preferences-desktop-wallpaper "Wallpapers updated" "$out"
+          notify-send -a NixOS -i preferences-desktop-wallpaper "Synced from Proton Drive" "$out"
           exit 0
         fi
       fi

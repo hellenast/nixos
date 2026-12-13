@@ -6,7 +6,7 @@ import Quickshell.Io
 
 // The commits in ~/nixos this machine hasn't deployed yet, as counted by the
 // nixos-updates user service (modules/system/nix.nix in ~/nixos), the
-// wallpaper changes waiting on Proton Drive (wallpapers-sync --check), and
+// wallpaper and GIF changes waiting on Proton Drive (drive-sync --check), and
 // whether deploy-from-bar is deploying them right now. check() counts
 // again now, fetching from GitHub, instead of waiting for the timer.
 Singleton {
@@ -24,13 +24,14 @@ Singleton {
     readonly property bool deploying: deployingFile || requested
     // The running system was built with uncommitted changes.
     property bool dirty: false
-    // Wallpapers new, changed and deleted on Proton Drive, not here yet.
-    property list<string> wallpapersAdded: []
-    property list<string> wallpapersChanged: []
-    property list<string> wallpapersRemoved: []
-    readonly property int wallpaperChanges: wallpapersAdded.length + wallpapersChanged.length + wallpapersRemoved.length
+    // Files new, changed and deleted on Proton Drive (the Wallpapers and
+    // GIFs folders), not here yet, as "folder/name".
+    property list<string> driveAdded: []
+    property list<string> driveChanged: []
+    property list<string> driveRemoved: []
+    readonly property int driveChanges: driveAdded.length + driveChanged.length + driveRemoved.length
     // Anything for the Deploy button to do.
-    readonly property int pending: count + wallpaperChanges
+    readonly property int pending: count + driveChanges
     readonly property bool checking: checkProc.running
 
     // git pull + deploy; the password is asked by polkit's dialog.
@@ -77,9 +78,9 @@ Singleton {
                 if (root.deployingFile)
                     root.requested = false;
                 root.dirty = data.dirty ?? false;
-                root.wallpapersAdded = data.wallpapers?.added ?? [];
-                root.wallpapersChanged = data.wallpapers?.changed ?? [];
-                root.wallpapersRemoved = data.wallpapers?.removed ?? [];
+                root.driveAdded = data.drive?.added ?? [];
+                root.driveChanged = data.drive?.changed ?? [];
+                root.driveRemoved = data.drive?.removed ?? [];
             } catch (e) {
                 // Caught mid-write: the next change reloads it.
             }
@@ -89,9 +90,9 @@ Singleton {
             root.commits = [];
             root.deployingFile = false;
             root.dirty = false;
-            root.wallpapersAdded = [];
-            root.wallpapersChanged = [];
-            root.wallpapersRemoved = [];
+            root.driveAdded = [];
+            root.driveChanged = [];
+            root.driveRemoved = [];
         }
     }
 }

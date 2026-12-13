@@ -455,124 +455,189 @@ let
     '';
   };
 
-  # `wallpapers-sync`: brings ~/Pictures/Wallpapers in line with the
-  # Wallpapers folder on Proton Drive, so every machine has the same ones
-  # without them being in the repo. `deploy` (system/nix.nix) and
-  # deploy-laptops (system/ssh.nix) run it after every deploy; it can also
-  # be run by hand.
+  # `drive-sync`: brings folders on this machine in line with folders on
+  # Proton Drive, so every machine has the same files without them being
+  # in the repo (they're in the backups instead):
+  #
+  #   Wallpapers  -> ~/Pictures/Wallpapers
+  #   GIFs        -> ~/Pictures/GIFs (session.gif and media.gif, the
+  #                  shell's power-menu and media-player GIFs:
+  #                  home/caelestia.nix)
+  #
+  # `deploy` (system/nix.nix), the bar's Deploy button and deploy-laptops
+  # (system/ssh.nix) run it after every deploy; it can also be run by hand.
   #
   # Proton's listing gives each file's SHA-1 and size, so only files that
   # are new or changed on the Drive are downloaded, and a deploy with
-  # nothing new spends one listing on it. A file deleted from the Drive is
-  # deleted here too, but only one this script brought in (it keeps their
-  # names); anything copied into the folder by hand stays.
+  # nothing new spends a few listings on it. A file deleted from the Drive
+  # is deleted here too, but only one this script brought in (it keeps
+  # their names); anything copied into those folders by hand stays. A
+  # folder missing from the Drive counts as empty; one that can't be
+  # listed (offline, not signed in) is skipped, so a network hiccup never
+  # deletes anything.
   #
   # Uses the same Proton sign-in as the backups. A machine that isn't
   # signed in, or is offline, says so and carries on: it never fails the
   # deploy.
-  wallpapersRemote = "/my-files/Wallpapers";
-  wallpapersSync = pkgs.writeShellApplication {
-    name = "wallpapers-sync";
+  driveFolders = [
+    { name = "Wallpapers"; remote = "/my-files/Wallpapers"; local = "$HOME/Pictures/Wallpapers"; }
+    { name = "GIFs"; remote = "/my-files/GIFs"; local = "$HOME/Pictures/GIFs"; }
+  ];
+  driveSync = pkgs.writeShellApplication {
+    name = "drive-sync";
     runtimeInputs = [ pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep protonDrive config.systemd.package ];
     text = ''
       # --check: only work out what a sync would do, without downloading
       # or deleting anything, and print it as JSON for the bar's update
-      # icon (nixos-updates, system/nix.nix):
+      # icon (nixos-updates, system/nix.nix), each name prefixed with its
+      # folder ("Wallpapers/W7.jpg"):
       #   {"added": [names], "changed": [names], "removed": [names]}
       # or {"unavailable": true} when the Drive can't be reached.
       check=false
       [ "''${1:-}" = --check ] && check=true
 
-      dir="$HOME/Pictures/Wallpapers"
-      state="''${XDG_STATE_HOME:-$HOME/.local/state}/wallpapers-sync"
-      # The names of the files this brought in, as of the last sync.
-      synced="$state/synced.list"
-      mkdir -p "$dir" "$state"
+      state="''${XDG_STATE_HOME:-$HOME/.local/state}/drive-sync"
+      mkdir -p "$state"
+      # From before the GIFs folder, when this was wallpapers-sync.
+      old="''${XDG_STATE_HOME:-$HOME/.local/state}/wallpapers-sync/synced.list"
+      if [ -f "$old" ] && [ ! -f "$state/synced-Wallpapers.list" ]; then
+        cp "$old" "$state/synced-Wallpapers.list"
+      fi
 
-      if ! listing=$(proton-drive filesystem list -j ${wallpapersRemote} 2> /dev/null); then
+      added=() changed=() removed=()       # "folder<TAB>name", for the plan
+      reachable=false
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+
+      # plan <name> <remote> <local>: what syncing that folder would do,
+      # appended to the arrays above. Returns 1 when it can't be listed.
+      plan() {
+        local folder=$1 remote=$2 dir=$3 parent base listing remote_files name sha size names=""
+        parent=''${remote%/*} base=''${remote##*/}
+        if ! listing=$(proton-drive filesystem list -j "$parent" 2> /dev/null); then
+          return 1
+        fi
+        reachable=true
+        remote_files=""
+        if echo "$listing" | jq -e --arg b "$base" 'any(.[]; .type == "folder" and .name.value == $b)' > /dev/null; then
+          if ! listing=$(proton-drive filesystem list -j "$remote" 2> /dev/null); then
+            return 1
+          fi
+          # "name<TAB>sha1<TAB>size", files only, names that decrypted.
+          remote_files=$(echo "$listing" | jq -r '.[] | select(.type == "file" and .name.ok)
+            | [.name.value, (.activeRevision.claimedDigests.sha1 // ""), (.activeRevision.claimedSize // -1 | tostring)] | @tsv')
+        fi
+        while IFS=$'\t' read -r name sha size; do
+          [ -n "$name" ] || continue
+          names+="$name"$'\n'
+          if [ ! -f "$dir/$name" ]; then
+            added+=("$folder"$'\t'"$name")
+          elif [ -n "$sha" ]; then
+            [ "$(sha1sum "$dir/$name" | cut -d' ' -f1)" = "$sha" ] || changed+=("$folder"$'\t'"$name")
+          elif [ "$(stat -c %s "$dir/$name")" != "$size" ]; then
+            changed+=("$folder"$'\t'"$name")
+          fi
+        done <<< "$remote_files"
+        if [ -f "$state/synced-$folder.list" ]; then
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            if ! grep -qxF -- "$name" <<< "$names" && [ -f "$dir/$name" ]; then
+              removed+=("$folder"$'\t'"$name")
+            fi
+          done < "$state/synced-$folder.list"
+        fi
+        # For a sync: the names this folder will hold afterwards.
+        printf '%s' "$names" > "$tmp/names-$folder"
+      }
+
+      declare -A remotes dirs
+      folders=()
+      ${lib.concatMapStrings (f: ''
+        folders+=(${lib.escapeShellArg f.name})
+        remotes[${lib.escapeShellArg f.name}]=${lib.escapeShellArg f.remote}
+        dirs[${lib.escapeShellArg f.name}]="${f.local}"
+      '') driveFolders}
+      skipped=()
+      for folder in "''${folders[@]}"; do
+        mkdir -p "''${dirs[$folder]}"
+        plan "$folder" "''${remotes[$folder]}" "''${dirs[$folder]}" || skipped+=("$folder")
+      done
+
+      if [ "$reachable" = false ]; then
         if [ "$check" = true ]; then
           echo '{"unavailable": true}'
         else
-          echo "Wallpapers: Proton Drive not reachable or not signed in (proton-drive auth login); skipped."
+          echo "Proton Drive: not reachable or not signed in (proton-drive auth login); nothing synced."
         fi
         exit 0
       fi
-      # "name<TAB>sha1<TAB>size", files only, names that decrypted.
-      remote=$(echo "$listing" | jq -r '.[] | select(.type == "file" and .name.ok)
-        | [.name.value, (.activeRevision.claimedDigests.sha1 // ""), (.activeRevision.claimedSize // -1 | tostring)] | @tsv')
-
-      # --- What a sync would do ---
-      # New on the Drive, changed there (a different SHA-1, or size when
-      # the Drive has no SHA-1 for it), and deleted there since the last
-      # sync.
-      added=() changed=() removed=()
-      names=""
-      while IFS=$'\t' read -r name sha size; do
-        [ -n "$name" ] || continue
-        names+="$name"$'\n'
-        local_file="$dir/$name"
-        if [ ! -f "$local_file" ]; then
-          added+=("$name")
-        elif [ -n "$sha" ]; then
-          [ "$(sha1sum "$local_file" | cut -d' ' -f1)" = "$sha" ] || changed+=("$name")
-        elif [ "$(stat -c %s "$local_file")" != "$size" ]; then
-          changed+=("$name")
-        fi
-      done <<< "$remote"
-      if [ -f "$synced" ]; then
-        while IFS= read -r name; do
-          [ -n "$name" ] || continue
-          if ! grep -qxF -- "$name" <<< "$names" && [ -f "$dir/$name" ]; then
-            removed+=("$name")
-          fi
-        done < "$synced"
-      fi
 
       if [ "$check" = true ]; then
-        list() { if [ $# -gt 0 ]; then printf '%s\n' "$@" | jq -R . | jq -cs .; else echo '[]'; fi; }
+        list() { if [ $# -gt 0 ]; then printf '%s\n' "$@" | tr '\t' / | jq -R . | jq -cs .; else echo '[]'; fi; }
         jq -cn --argjson a "$(list "''${added[@]}")" --argjson c "$(list "''${changed[@]}")" \
           --argjson r "$(list "''${removed[@]}")" '{added: $a, changed: $c, removed: $r}'
         exit 0
       fi
 
       # --- Doing it ---
-      tmp=$(mktemp -d)
-      trap 'rm -rf "$tmp"' EXIT
       failed=0
-      for name in "''${added[@]}" "''${changed[@]}"; do
+      for entry in "''${added[@]}" "''${changed[@]}"; do
+        folder=''${entry%%$'\t'*} name=''${entry#*$'\t'}
+        dir=''${dirs[$folder]}
         # Into an empty folder first and then moved, so a download cut
-        # short never leaves half a file where the shell would pick it up.
+        # short never leaves half a file where it would be picked up.
         # Names with a / in them are escaped in Proton paths.
-        if proton-drive filesystem download -f remove "${wallpapersRemote}/''${name//\//\\/}" "$tmp" > /dev/null 2>&1 \
-          && [ -f "$tmp/$name" ]; then
-          mv -f "$tmp/$name" "$dir/$name"
+        rm -rf "$tmp/dl" && mkdir "$tmp/dl"
+        if proton-drive filesystem download -f remove "''${remotes[$folder]}/''${name//\//\\/}" "$tmp/dl" > /dev/null 2>&1 \
+          && [ -f "$tmp/dl/$name" ]; then
+          mv -f "$tmp/dl/$name" "$dir/$name"
         else
-          echo "Wallpapers: couldn't download $name." >&2
+          echo "$folder: couldn't download $name." >&2
           failed=$((failed + 1))
         fi
       done
-      for name in "''${removed[@]}"; do
-        rm -f "$dir/$name"
+      for entry in "''${removed[@]}"; do
+        folder=''${entry%%$'\t'*} name=''${entry#*$'\t'}
+        rm -f "''${dirs[$folder]}/$name"
       done
-      printf '%s' "$names" > "$synced"
+      for folder in "''${folders[@]}"; do
+        [ -f "$tmp/names-$folder" ] && cp "$tmp/names-$folder" "$state/synced-$folder.list"
+      done
 
-      total=$(( ''${#added[@]} + ''${#changed[@]} + ''${#removed[@]} ))
-      if [ "$total" -eq 0 ]; then
-        echo "Wallpapers: up to date."
-      else
-        msg="Wallpapers: ''${#added[@]} new, ''${#changed[@]} changed, ''${#removed[@]} removed"
-        [ "$failed" -eq 0 ] || msg+=", $failed couldn't be downloaded"
-        echo "$msg."
-        # The bar's update icon counts wallpaper changes too: it stops
-        # counting these now. Fails quietly over SSH, with no user bus.
+      # A line per folder: "Wallpapers: up to date." / "GIFs: 1 new, ...".
+      for folder in "''${folders[@]}"; do
+        if [ ''${#skipped[@]} -gt 0 ] && printf '%s\n' "''${skipped[@]}" | grep -qxF -- "$folder"; then
+          echo "$folder: couldn't be listed; skipped."
+          continue
+        fi
+        a=0 c=0 r=0
+        for e in "''${added[@]}"; do [ "''${e%%$'\t'*}" = "$folder" ] && a=$((a + 1)); done
+        for e in "''${changed[@]}"; do [ "''${e%%$'\t'*}" = "$folder" ] && c=$((c + 1)); done
+        for e in "''${removed[@]}"; do [ "''${e%%$'\t'*}" = "$folder" ] && r=$((r + 1)); done
+        if [ $((a + c + r)) -eq 0 ]; then
+          echo "$folder: up to date."
+        else
+          echo "$folder: $a new, $c changed, $r removed."
+        fi
+      done
+      [ "$failed" -eq 0 ] || echo "$failed file(s) couldn't be downloaded."
+
+      if [ $(( ''${#added[@]} + ''${#changed[@]} + ''${#removed[@]} )) -gt 0 ]; then
+        # The bar's update icon counts these changes: it stops now. Fails
+        # quietly over SSH, with no user bus.
         systemctl --user start --no-block nixos-updates.service 2> /dev/null || true
       fi
 
-      # A fresh install's first sync: nothing chosen yet, so the default
-      # (defaultWallpaper in variables.nix), which also makes the colour
-      # scheme. Only from inside the session (a deploy run there or from
-      # the bar); over SSH the next login does it instead (home/hyprland.nix).
-      wall="$dir/${defaultWallpaper}"
+      # The shell's GIFs follow what's in their folder now (home/caelestia.nix).
+      gifs="/etc/profiles/per-user/$USER/bin/caelestia-shell-gifs"
+      [ ! -x "$gifs" ] || "$gifs" || true
+
+      # A fresh install's first sync: no wallpaper chosen yet, so the
+      # default (defaultWallpaper in variables.nix), which also makes the
+      # colour scheme. Only from inside the session (a deploy run there or
+      # from the bar); over SSH the next login does it instead
+      # (home/hyprland.nix).
+      wall="''${dirs[Wallpapers]}/${defaultWallpaper}"
       if [ ! -e "''${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt" ] \
         && [ -e "$wall" ] && [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
         caelestia wallpaper -f "$wall" || true
@@ -581,7 +646,7 @@ let
   };
 in
 {
-  environment.systemPackages = [ protonDrive backup wallpapersSync ];
+  environment.systemPackages = [ protonDrive backup driveSync ];
 
   # Runs as the user, who owns the repository and holds Proton's session,
   # with the one capability that lets it read files it doesn't own (the age

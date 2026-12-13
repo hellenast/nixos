@@ -16,6 +16,7 @@ How to use this repo on machines other than mine.
    - `system/backup.nix` — backs up to Proton Drive; its list of what to leave out is written around my home folder ([backups.md](backups.md)).
    - `network/protonvpn.nix` needs your own WireGuard config in `secrets/secrets.yaml` (see [protonvpn.md](protonvpn.md)); its `apps` list and `network/tor.nix`'s launcher are personal choices too.
    - `system/secrets.nix` is encrypted for my age key. Either re-encrypt for your own ([secrets.md](secrets.md)) or leave it out together with `network/protonvpn.nix`, which reads its secret.
-6. Deploy ([deploying.md](deploying.md)), then work through [manual-setup.md](manual-setup.md) for what a rebuild can't do on its own.
+6. Your own wallpapers and shell GIFs: they come from two folders in your Proton Drive, `Wallpapers` (any images) and `GIFs` (`session.gif` for the power menu, `media.gif` for the media player), which every deploy brings to `~/Pictures/Wallpapers` and `~/Pictures/GIFs`. None are in the repo; without them the picker starts empty and the shell shows its own GIFs ([theming.md](theming.md#wallpapers-and-the-shells-gifs-proton-drive-drive-sync)).
+7. Deploy ([deploying.md](deploying.md)), then work through [manual-setup.md](manual-setup.md) for what a rebuild can't do on its own.
 
 Where a module depends on another one, `modules/default.nix` says so next to its line.

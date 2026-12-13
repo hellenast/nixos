@@ -6,13 +6,25 @@ How the integrations plug in (`modules/home/caelestia.nix`):
 - **User templates** — files in `~/.config/caelestia/templates` with `{{ colour.hex }}`-style placeholders, rendered into `~/.local/state/caelestia/theme/` on every scheme change *and* on every home-manager activation (so a fresh deploy has colours without waiting for a wallpaper change).
 - **`caelestia.postHooks`** — commands run in the background after every scheme change.
 
-## Wallpapers (Proton Drive, `wallpapers-sync`)
+## Wallpapers and the shell's GIFs (Proton Drive, `drive-sync`)
 
-- The wallpapers live in the **Wallpapers** folder on Proton Drive (`/my-files/Wallpapers`), not in the repo. Every `deploy` (and `deploy-laptops`, for each laptop) ends with `wallpapers-sync`, which brings `~/Pictures/Wallpapers` in line with it: files new or changed on the Drive are downloaded (compared by SHA-1, so an unchanged folder costs one listing), and files deleted from the Drive are deleted here. `wallpapers-sync` also runs by hand, and `wallpapers-sync --check` shows what it would do.
-- The bar's update icon counts waiting wallpaper changes along with the commits (checked every two hours and on Check now), and its Deploy button brings them down even when there's no commit to deploy ([deploying.md](deploying.md#whats-not-deployed-yet)).
-- To add one for every machine, upload it to that folder (Proton's web or desktop app, or `proton-drive filesystem upload <file> /my-files/Wallpapers`) and deploy. Files copied into `~/Pictures/Wallpapers` by hand stay on that machine only; the sync never touches them.
-- It uses the backups' Proton sign-in (`proton-drive auth login`, [backups.md](backups.md#setting-it-up)). A machine that isn't signed in, or is offline, skips it with a note, and the deploy carries on.
-- A fresh install starts on `W2.jpg` (`defaultWallpaper` in `variables.nix`), so it has a colour scheme from the first login after the wallpapers arrive: the first deploy after signing in picks it, or else the next login. Once a wallpaper has been chosen, that's left alone.
+The wallpapers and the two GIFs the shell shows are files, not code, so they aren't in the repo. They live in two folders on Proton Drive, are kept with the backups, and come down to every machine on each deploy.
+
+> **Using this config yourself?** Nothing in the repo provides these files. Make the two folders below in your own Proton Drive and put your images in them, with the names given, and every deploy brings them to your machines. Without them everything still works: the wallpaper picker starts empty, and the shell shows its own GIFs.
+
+| Proton Drive folder | On each machine | What goes in it |
+|---|---|---|
+| `Wallpapers` (`/my-files/Wallpapers`) | `~/Pictures/Wallpapers` | Any images (or videos) for the shell's wallpaper picker, any names. Name one after `defaultWallpaper` in `variables.nix` (`W2.jpg` here) to have a fresh install start on it. |
+| `GIFs` (`/my-files/GIFs`) | `~/Pictures/GIFs` | Exactly these two names: **`session.gif`**, shown in the power menu (Shut down, Reboot, Log out...), in place of the shell's spinning girl; and **`media.gif`**, shown under the media player in place of its cat, playing faster or slower with the music's beat. A transparent background looks best. Either one can be left out. |
+
+How it works:
+
+- Every `deploy` (and `deploy-laptops`, for each laptop) ends with `drive-sync`, which brings each machine folder in line with its Drive folder: files new or changed on the Drive are downloaded (compared by SHA-1, so an unchanged folder costs one listing), and files deleted from the Drive are deleted here. `drive-sync` also runs by hand, and `drive-sync --check` shows what it would do. Files copied into those folders by hand stay on that machine only; the sync never touches them.
+- The bar's update icon counts files waiting on the Drive along with the commits (checked every two hours and on Check now), and its Deploy button brings them down even when there's no commit to deploy ([deploying.md](deploying.md#whats-not-deployed-yet)).
+- To change one for every machine, upload it to the folder (Proton's web or desktop app, or `proton-drive filesystem upload <file> /my-files/GIFs`) and deploy, or click Deploy in the bar.
+- It uses the backups' Proton sign-in (`proton-drive auth login`, [backups.md](backups.md#setting-it-up)). A machine that isn't signed in, or is offline, skips it with a note, and the deploy carries on. A folder that doesn't exist on the Drive counts as empty.
+- The GIFs: `caelestia-shell-gifs` (`home/caelestia.nix`) points the shell's settings at each GIF that's in `~/Pictures/GIFs`, with a speed that suits a slower loop than the shell's own, and back at the shell's own GIF and speed when the file is gone. A GIF chosen in the shell's settings is left alone. Deleting a GIF from the Drive brings the shell's own back on the next deploy.
+- A fresh install starts on `defaultWallpaper`, so it has a colour scheme from the first login after the wallpapers arrive: the first deploy after signing in picks it, or else the next login. Once a wallpaper has been chosen, that's left alone.
 
 ## delta (`home/terminal.nix`)
 

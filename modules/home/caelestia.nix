@@ -53,6 +53,57 @@ let
   };
   caelestiaShellSettingsFile = pkgs.writeText "caelestia-shell-seed.json" (builtins.toJSON caelestiaShellSettings);
 
+  # The shell's two GIFs: the power menu's (its spinning girl) and the
+  # media player's (its cat). Replacements live in the "GIFs" folder on
+  # Proton Drive, as session.gif and media.gif, and drive-sync
+  # (system/backup.nix) brings them to ~/Pictures/GIFs on every deploy,
+  # next to the wallpapers and the same way: they're kept with the
+  # backups, not in the repo. caelestia-shell-gifs points shell.json at
+  # each one that's there, with speeds that suit it, and back at the
+  # shell's own GIF and speed when it isn't (not synced yet, or removed
+  # from the Drive). A GIF chosen in the shell's own settings is left
+  # alone either way.
+  #
+  # Speeds: the power menu's GIF plays at general.sessionGifSpeed (the
+  # shell's 0.7 slows down its own very fast spin; 1 plays ours at its own
+  # pace); the media player's at the music's BPM divided by
+  # general.mediaGifSpeedAdjustment (the shell's 300 suits its cat's quick
+  # two-frame loop; at 120 ours plays at its own speed for a 120 BPM song,
+  # so a one-second loop made of two beats stays on the beat at any tempo).
+  shellGifsDir = "${config.home.homeDirectory}/Pictures/GIFs";
+  caelestiaShellGifs = pkgs.writeShellApplication {
+    name = "caelestia-shell-gifs";
+    runtimeInputs = [ pkgs.jq pkgs.coreutils ];
+    text = ''
+      dest="$HOME/.config/caelestia/shell.json"
+      [ -f "$dest" ] || exit 0
+      dir="${shellGifsDir}"
+      session=false media=false
+      [ -s "$dir/session.gif" ] && session=true
+      [ -s "$dir/media.gif" ] && media=true
+
+      tmp=$(mktemp "$dest.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      # ours(path; value): set when unset or already ours. drop(path;
+      # value): remove when it's ours, so the shell's default applies.
+      # Anything else was chosen in the shell's settings, and stays.
+      jq -c --arg dir "$dir" --argjson session "$session" --argjson media "$media" '
+          def ours(path; value): if getpath(path) == null or getpath(path) == value then setpath(path; value) else . end;
+          def drop(path; value): if getpath(path) == value then delpaths([path]) else . end;
+          (if $session then ours(["paths", "sessionGif"]; "\($dir)/session.gif") | ours(["general", "sessionGifSpeed"]; 1)
+           else drop(["paths", "sessionGif"]; "\($dir)/session.gif") | drop(["general", "sessionGifSpeed"]; 1) end)
+          | (if $media then ours(["paths", "mediaGif"]; "\($dir)/media.gif") | ours(["general", "mediaGifSpeedAdjustment"]; 120)
+             else drop(["paths", "mediaGif"]; "\($dir)/media.gif") | drop(["general", "mediaGifSpeedAdjustment"]; 120) end)
+          | if .paths == {} then del(.paths) else . end
+          | if .general == {} then del(.general) else . end
+        ' "$dest" > "$tmp"
+      # Written only when it changed: the shell reloads the file.
+      if ! jq -e --slurpfile new "$tmp" '. == $new[0]' "$dest" > /dev/null; then
+        mv "$tmp" "$dest"
+      fi
+    '';
+  };
+
   # A Python interpreter that can import caelestia-cli's own modules (its
   # site-packages plus dependencies, the same set its wrapper loads), so
   # renderCaelestiaTemplates can call the CLI's real rendering code.
@@ -301,6 +352,13 @@ in
       fi
     '';
 
+    # The shell's GIFs (caelestiaShellGifs above, installed below): drive-sync
+    # runs it after each sync, and every activation runs it too, so
+    # shell.json matches what's in shellGifsDir.
+    home.activation.caelestiaShellGifs = lib.hm.dag.entryAfter [ "seedCaelestiaShellConfig" ] ''
+      $DRY_RUN_CMD ${caelestiaShellGifs}/bin/caelestia-shell-gifs || true
+    '';
+
     # Low memory (lowMemory in the machine's variables.nix):
     #
     # - border.rounding = 0: there are no window gaps (home/hyprland.nix),
@@ -350,6 +408,8 @@ in
     '';
 
     home.packages = with pkgs; [
+      caelestiaShellGifs  # points shell.json at the synced GIFs, or back at the shell's (above)
+
       # Theming targets. adw-gtk3 is the GTK3 theme whose named colours
       # caelestia's generated gtk.css overrides — without it there's
       # nothing for that CSS to restyle.

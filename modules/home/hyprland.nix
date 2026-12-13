@@ -140,7 +140,7 @@ in
       -- everything. Once there is a choice, it's left alone. Nothing
       -- happens while the file isn't there yet: the wallpapers come from
       -- Proton Drive with the first deploy after signing in, and that
-      -- deploy picks it then (wallpapers-sync, system/backup.nix).
+      -- deploy picks it then (drive-sync, system/backup.nix).
       hl.exec_cmd("wall=\"$HOME/Pictures/Wallpapers/${defaultWallpaper}\"; "
         .. "[ -e \"''${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt\" ] "
         .. "|| [ ! -e \"$wall\" ] || caelestia wallpaper -f \"$wall\"")

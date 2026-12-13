@@ -10,5 +10,11 @@
     # phone app or claude.ai/code. Needs a claude.ai subscription login
     # (`claude` → `/login`), not an API key.
     claude-code
+
+    # Antigravity CLI (`agy`), Google's Gemini agent, as a second AI. It
+    # replaced Gemini CLI for free and Google AI Pro/Ultra accounts (nixpkgs
+    # marks gemini-cli for removal). It has no VSCodium extension: it runs in
+    # the editor's terminal. Login with the Google account on first start.
+    antigravity-cli
   ];
 }

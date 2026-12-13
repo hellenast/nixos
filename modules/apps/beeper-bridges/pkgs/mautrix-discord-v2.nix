@@ -8,7 +8,10 @@
 # libolm, like the other bridgev2 ones.
 #
 # Patched to bridge every server on its own (guilds.bridge_all): as shipped,
-# it bridges only servers listed by ID in its config.
+# it bridges only servers listed by ID in its config. And to fetch history
+# slowly (history_fetch_interval) and log out when Discord refuses its token:
+# Discord dropped the account's session after a login that fetched every
+# channel's history at once.
 buildGoModule (finalAttrs: {
   pname = "mautrix-discord-v2";
   version = "0-unstable-2026-12-09";
@@ -21,7 +24,10 @@ buildGoModule (finalAttrs: {
     hash = "sha256-sNX+RiO798W3k9ZQi5E473Y4cWJcMP9Xqt3xV681L+I=";
   };
 
-  patches = [ ./mautrix-discord-v2-all-servers.patch ];
+  patches = [
+    ./mautrix-discord-v2-all-servers.patch
+    ./mautrix-discord-v2-slow-history.patch
+  ];
 
   vendorHash = "sha256-4DCKZHoXncgBQOD5DHMnNcu+5V8Ez09LYMncgK1pCME=";
   subPackages = [ "cmd/mautrix-discord" ];

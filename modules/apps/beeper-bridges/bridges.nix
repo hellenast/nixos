@@ -46,9 +46,14 @@ let
   # Discord template is the bridgev2 one (pkgs/bbctl-discord-v2.tpl.yaml). On
   # its first start the bridge migrates the old bridge's database in place.
   discordV2 = pkgs.callPackage ./pkgs/mautrix-discord-v2.nix { };
+  # Older history comes in one batch of 50 messages every 2 minutes instead
+  # of bbctl's every 20 seconds, which no setting changes: this bbctl is the
+  # v2 Discord bridges' alone, so the shared template is edited.
   bbctlDiscordV2 = bbctl.overrideAttrs (old: {
     postPatch = (old.postPatch or "") + ''
       cp ${./pkgs/bbctl-discord-v2.tpl.yaml} bridgeconfig/discord.tpl.yaml
+      substituteInPlace bridgeconfig/bridgev2.tpl.yaml \
+        --replace-fail "batch_delay: 20" "batch_delay: 120"
     '';
   });
 

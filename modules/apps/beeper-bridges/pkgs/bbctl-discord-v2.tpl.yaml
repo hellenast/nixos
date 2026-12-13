@@ -5,6 +5,9 @@ network:
         # (mautrix-discord-v2-all-servers.patch).
         bridge_all: true
         bridging_guild_ids: []
+    # Seconds between two requests for channel history, made one at a time
+    # (mautrix-discord-v2-slow-history.patch).
+    history_fetch_interval: 5
 
 # The old bridge's database file and encryption pickle key, so that its data
 # (logins, rooms, messages, encryption keys) carries over: the bridge migrates

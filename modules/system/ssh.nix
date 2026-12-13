@@ -202,9 +202,9 @@ let
           # If someone's logged in: its bar restarts if it has a new version
           # (system/nix.nix).
           ssh "''${to[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed' 2> /dev/null || true
-          # Its wallpapers and the shell's GIFs follow their Proton Drive
-          # folders (drive-sync, system/backup.nix), on laptops that have
-          # the command and are signed in.
+          # Its wallpapers follow their Proton Drive folder (drive-sync,
+          # system/backup.nix), on laptops that have the command and are
+          # signed in.
           ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/drive-sync ]; then /run/current-system/sw/bin/drive-sync; fi' || true
           # Its bar's count follows, Drive files included, before this
           # machine counts as done: starting the service waits for it.

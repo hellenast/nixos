@@ -3,7 +3,7 @@ import Caelestia.Config
 import qs.components
 import qs.services
 
-// The bar's count of commits not deployed here, plus wallpaper and GIF changes
+// The bar's count of commits not deployed here, plus wallpaper changes
 // waiting on Proton Drive: an icon with the number as a badge on its
 // corner. Up to date, the icon is dimmed and has no badge.
 // While the popout's Deploy button pulls and deploys them, the icon is

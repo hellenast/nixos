@@ -6,7 +6,7 @@ import qs.components.controls
 import qs.services
 
 // Shown on hover over the bar's count: the newest commits not deployed here,
-// the wallpaper and GIF changes waiting on Proton Drive, or that there are none, and
+// the wallpaper changes waiting on Proton Drive, or that there are none, and
 // buttons to check now and to pull and deploy them (enabled only when
 // there's something to deploy; with only Drive changes, Deploy just brings
 // those down).

@@ -460,9 +460,6 @@ let
   # in the repo (they're in the backups instead):
   #
   #   Wallpapers  -> ~/Pictures/Wallpapers
-  #   GIFs        -> ~/Pictures/GIFs (session.gif and media.gif, the
-  #                  shell's power-menu and media-player GIFs:
-  #                  home/caelestia.nix)
   #
   # `deploy` (system/nix.nix), the bar's Deploy button and deploy-laptops
   # (system/ssh.nix) run it after every deploy; it can also be run by hand.
@@ -481,7 +478,6 @@ let
   # deploy.
   driveFolders = [
     { name = "Wallpapers"; remote = "/my-files/Wallpapers"; local = "$HOME/Pictures/Wallpapers"; }
-    { name = "GIFs"; remote = "/my-files/GIFs"; local = "$HOME/Pictures/GIFs"; }
   ];
   driveSync = pkgs.writeShellApplication {
     name = "drive-sync";
@@ -604,7 +600,7 @@ let
         [ -f "$tmp/names-$folder" ] && cp "$tmp/names-$folder" "$state/synced-$folder.list"
       done
 
-      # A line per folder: "Wallpapers: up to date." / "GIFs: 1 new, ...".
+      # A line per folder: "Wallpapers: up to date." / "Wallpapers: 1 new, ...".
       for folder in "''${folders[@]}"; do
         if [ ''${#skipped[@]} -gt 0 ] && printf '%s\n' "''${skipped[@]}" | grep -qxF -- "$folder"; then
           echo "$folder: couldn't be listed; skipped."
@@ -627,10 +623,6 @@ let
         # quietly over SSH, with no user bus.
         systemctl --user start --no-block nixos-updates.service 2> /dev/null || true
       fi
-
-      # The shell's GIFs follow what's in their folder now (home/caelestia.nix).
-      gifs="/etc/profiles/per-user/$USER/bin/caelestia-shell-gifs"
-      [ ! -x "$gifs" ] || "$gifs" || true
 
       # A fresh install's first sync: no wallpaper chosen yet, so the
       # default (defaultWallpaper in variables.nix), which also makes the

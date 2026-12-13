@@ -6,7 +6,7 @@ import Quickshell.Io
 
 // The commits in ~/nixos this machine hasn't deployed yet, as counted by the
 // nixos-updates user service (modules/system/nix.nix in ~/nixos), the
-// wallpaper and GIF changes waiting on Proton Drive (drive-sync --check), and
+// wallpaper changes waiting on Proton Drive (drive-sync --check), and
 // whether deploy-from-bar is deploying them right now. check() counts
 // again now, fetching from GitHub, instead of waiting for the timer.
 Singleton {
@@ -24,8 +24,8 @@ Singleton {
     readonly property bool deploying: deployingFile || requested
     // The running system was built with uncommitted changes.
     property bool dirty: false
-    // Files new, changed and deleted on Proton Drive (the Wallpapers and
-    // GIFs folders), not here yet, as "folder/name".
+    // Files new, changed and deleted on Proton Drive (Wallpapers), not here
+    // yet, as "folder/name".
     property list<string> driveAdded: []
     property list<string> driveChanged: []
     property list<string> driveRemoved: []

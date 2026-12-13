@@ -441,16 +441,17 @@ let
           echo "$status" > "$state/status.json"
         fi
       }
-      # At the end: the lock released and "Deploying..." gone from the bar
-      # at once, then the full recount (about 8 seconds), which no longer
-      # sees the lock either. When it went well, this runs before the
+      # At the end: the lock released, then the full recount (about 8
+      # seconds), which no longer sees the lock and writes the new list
+      # and "not deploying" together. Until then the bar keeps saying
+      # "Deploying...", with its buttons off, so they never come back
+      # over the old list. When it went well, this runs before the
       # notification, so the icon is already clean when it says so; when
       # it didn't, on the way out.
       finish() {
         trap - EXIT
         exec 9>&-
-        mark false
-        nixos-updates || true
+        nixos-updates || mark false
       }
       trap finish EXIT
 

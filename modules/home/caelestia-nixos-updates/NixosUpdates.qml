@@ -14,7 +14,14 @@ Singleton {
 
     property int count: 0
     property list<string> commits: []
-    property bool deploying: false
+    // deploy-from-bar is running, as the status file says.
+    property bool deployingFile: false
+    // Deploy was just clicked and the status file doesn't say so yet. The
+    // button reacts at once instead of waiting for the script to start and
+    // write it; cleared when the file confirms, or after requestTimeout if
+    // it never does (the script failed to start).
+    property bool requested: false
+    readonly property bool deploying: deployingFile || requested
     // The running system was built with uncommitted changes.
     property bool dirty: false
     // Wallpapers new, changed and deleted on Proton Drive, not here yet.
@@ -28,8 +35,18 @@ Singleton {
 
     // git pull + deploy; the password is asked by polkit's dialog.
     function deploy(): void {
-        if (!deploying)
-            Quickshell.execDetached(["deploy-from-bar"]);
+        if (deploying)
+            return;
+        requested = true;
+        requestTimeout.restart();
+        Quickshell.execDetached(["deploy-from-bar"]);
+    }
+
+    Timer {
+        id: requestTimeout
+
+        interval: 15000
+        onTriggered: root.requested = false
     }
 
     function check(): void {
@@ -56,7 +73,9 @@ Singleton {
                 const data = JSON.parse(text());
                 root.count = data.count ?? 0;
                 root.commits = data.commits ?? [];
-                root.deploying = data.deploying ?? false;
+                root.deployingFile = data.deploying ?? false;
+                if (root.deployingFile)
+                    root.requested = false;
                 root.dirty = data.dirty ?? false;
                 root.wallpapersAdded = data.wallpapers?.added ?? [];
                 root.wallpapersChanged = data.wallpapers?.changed ?? [];
@@ -68,7 +87,7 @@ Singleton {
         onLoadFailed: {
             root.count = 0;
             root.commits = [];
-            root.deploying = false;
+            root.deployingFile = false;
             root.dirty = false;
             root.wallpapersAdded = [];
             root.wallpapersChanged = [];

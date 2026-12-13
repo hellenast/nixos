@@ -429,9 +429,26 @@ let
         echo "Already deploying."
         exit 0
       fi
-      # Released first, so the last count no longer says it's deploying.
-      trap 'exec 9>&-; nixos-updates || true' EXIT
-      nixos-updates || true
+      # The deploying field, set in the status file in place (quick, unlike
+      # the full recount).
+      mark() {
+        if [ -f "$state/status.json" ] && status=$(jq -c --argjson d "$1" '.deploying = $d' "$state/status.json" 2> /dev/null); then
+          echo "$status" > "$state/status.json"
+        fi
+      }
+      # At the end: the lock released and "Deploying..." gone from the bar
+      # at once, then the full recount (about 8 seconds), which no longer
+      # sees the lock either.
+      trap 'exec 9>&-; mark false; nixos-updates || true' EXIT
+
+      # The bar says "Deploying..." right away: just that one field in the
+      # status file, not a full recount, which fetches from GitHub and
+      # lists the Proton Drive wallpapers (about 8 seconds). Written in
+      # place, as nixos-updates does, since the bar watches the file. What
+      # follows acts on the count the popout showed when Deploy was
+      # clicked; the recount at the end (the trap above) brings it up to
+      # date.
+      mark true
 
       # Only wallpapers waiting (no commit to deploy): no rebuild and no
       # password, just the wallpapers.

@@ -1,13 +1,26 @@
-# Checks, on every push, that the flake still evaluates for every machine,
-# not only the one the change was deployed on. `deploy` builds the machine it
-# runs on; a change that breaks one of the others (an option only the laptops
-# use, one of the server's modules) would otherwise show up the day that
-# machine is next rebuilt or installed.
+# Checks every machine, on every push to main and every pull request: that
+# its configuration still evaluates, that its whole system still builds,
+# and that the desktop still boots to its desktop in a VM. `deploy` only
+# builds the machine it runs on; a change that breaks one of the others (an
+# option only the laptops use, one of the server's modules) would otherwise
+# show up the day that machine is next rebuilt or installed.
 #
-# Nothing is built. Working out the full list of what each system is made of
-# already catches a typo, a missing file or option, a package that no longer
-# exists and a failed assertion, in a few minutes instead of hours.
-# docs/deploying.md has the same check as a command to run here.
+# The same workflow tests the weekly flake input bumps (update-flake.yml
+# calls it, with the bumped flake.lock, before opening the pull request).
+# docs/deploying.md has each of these checks as a command to run here.
+#
+# Three jobs:
+#   1. Evaluate: a few minutes. Working out the full list of what each
+#      system is made of catches a typo, a missing file or option, a
+#      package that no longer exists, a failed assertion.
+#   2. Build: one job per machine, each on a fresh runner, so one machine's
+#      failure never hides another's. This is what catches a package that
+#      no longer compiles after a nixpkgs bump, or one of this repo's
+#      patches no longer applying (the substituteInPlace --replace-fail
+#      calls in modules/home/caelestia.nix and others fail the build on
+#      purpose when upstream changes the line they patch).
+#   3. Boot test: the desktop's configuration booted in a VM, to the
+#      caelestia shell on screen (tests/desktop-boot.nix).
 name: Check
 
 on:
@@ -15,6 +28,18 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Called by update-flake.yml on a bumped flake.lock. Pushes and pull
+  # requests made by a workflow (with its GITHUB_TOKEN) don't start other
+  # workflows, so the bump's pull request wouldn't get this run by itself;
+  # update-flake.yml runs it this way instead, in its own run.
+  workflow_call:
+    inputs:
+      flake-lock-artifact:
+        description: >-
+          Name of an artifact, uploaded earlier in the calling run, whose
+          flake.lock replaces the repo's before anything is evaluated.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -22,16 +47,45 @@ permissions:
 jobs:
   evaluate:
     name: Evaluate every machine
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    outputs:
+      machines: ${{ steps.machines.outputs.machines }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Use the bumped flake.lock
+        if: inputs.flake-lock-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.flake-lock-artifact }}
 
       - uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      # The outputs besides the machines: the installer ISO and the packages.
+      # The machines and where each one builds, for the build jobs below:
+      # the ARM ones (the Raspberry Pi, the Oracle Cloud server, both
+      # aarch64-linux) on GitHub's ARM runners, natively, instead of under
+      # emulation, which would make a several-hour build of what's an hour.
+      # Only each machine's platform is read here, so this works even when
+      # the step after it finds a machine broken; the build jobs still run
+      # for every machine.
+      - name: List the machines
+        id: machines
+        run: |
+          # shellcheck disable=SC2016 # ${name} is Nix's, inside single quotes on purpose.
+          machines=$(nix eval --json .#nixosConfigurations --apply '
+            configs: map (name: {
+              machine = name;
+              system = configs.${name}.config.nixpkgs.hostPlatform.system;
+            }) (builtins.attrNames configs)
+          ' | jq -c 'map(. + { runner: (if .system == "aarch64-linux" then "ubuntu-24.04-arm" else "ubuntu-24.04" end) })')
+          echo "$machines" | jq .
+          echo "machines=$machines" >> "$GITHUB_OUTPUT"
+
+      # The outputs besides the machines: the installer ISO, the packages,
+      # the boot test.
       - name: Flake outputs
         run: nix flake check --no-build
 
@@ -55,3 +109,127 @@ jobs:
             echo "::error::No longer evaluating:$failed"
             exit 1
           fi
+
+  build:
+    name: Build ${{ matrix.machine }}
+    needs: evaluate
+    # Even when the evaluation above failed: it stops at the first broken
+    # machine's error, and the others are still worth building.
+    if: ${{ !cancelled() && needs.evaluate.outputs.machines != '' }}
+    strategy:
+      # One machine failing doesn't cancel the others.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.evaluate.outputs.machines) }}
+    runs-on: ${{ matrix.runner }}
+    # GitHub's limit is six hours. Almost everything comes from
+    # cache.nixos.org; what doesn't (unfree packages, this repo's own
+    # packages and patched ones, the NVIDIA kernel module) builds here.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the bumped flake.lock
+        if: inputs.flake-lock-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.flake-lock-artifact }}
+
+      # GitHub promises a runner about 14 GB of free disk (in practice
+      # there's more), but a whole desktop system (Steam, Blender, Unity
+      # Hub, the Whisper models, ...) plus everything it's built from needs
+      # several times that. This removes the preinstalled toolchains and
+      # tools Nix never uses (.NET, Android, Haskell, Docker images,
+      # browsers, ...) and pools the space into a compressed btrfs /nix:
+      # about 115-120 GiB on the x86 runners and 120 GiB on the ARM ones
+      # (the action's own measurements, November 2026). It has to come
+      # before Nix is installed. The cleanup finishes in the background
+      # while Nix is installed and the first downloads start.
+      - uses: wimpysworld/nothing-but-nix@v12
+        with:
+          hatchet-protocol: cleave
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          # build-dir: builds unpack on the big /nix instead of the small
+          # root filesystem's /tmp.
+          # log-lines: a failed build prints this much of its log, enough to
+          # see which patch or compile step broke.
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            build-dir = /nix/build
+            log-lines = 200
+
+      # No cache of what was built here between runs. The candidates (the
+      # GitHub Actions cache, through nix-community/cache-nix-action) hold
+      # 10 GB per repository, less than one desktop system, and drop what
+      # hasn't been used for a week, which is how often the inputs move
+      # anyway. What builds here rather than downloading is a small part of
+      # each system, so a run takes about as long without one.
+      - name: Build the system
+        run: |
+          path=$(nix build --no-link --print-out-paths \
+            ".#nixosConfigurations.${{ matrix.machine }}.config.system.build.toplevel")
+          size=$(nix path-info --closure-size --human-readable "$path" | awk '{print $2}')
+          echo "${{ matrix.machine }}: built, $size installed" >> "$GITHUB_STEP_SUMMARY"
+          df -h /nix
+
+  boot-test:
+    name: Boot the desktop in a VM
+    needs: evaluate
+    if: ${{ !cancelled() && needs.evaluate.outputs.machines != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the bumped flake.lock
+        if: inputs.flake-lock-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.flake-lock-artifact }}
+
+      # The test boots the desktop's whole system, so it needs the same
+      # room as building it (see the build job).
+      - uses: wimpysworld/nothing-but-nix@v12
+        with:
+          hatchet-protocol: cleave
+
+      # GitHub's x86 runners can run VMs with KVM, but /dev/kvm is only
+      # open to root until a udev rule opens it up. Without KVM, QEMU would
+      # emulate the CPU, too slow for Hyprland to start within the test's
+      # time limits.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          # kvm and nixos-test: the features a NixOS test asks of the
+          # machine building it.
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            build-dir = /nix/build
+            log-lines = 200
+            system-features = nixos-test benchmark big-parallel kvm
+
+      # Built in two steps, the test's driver (with the VM's whole system)
+      # first and then the test run outside of Nix, rather than with one
+      # `nix build .#checks.x86_64-linux.desktop-boot`: Nix keeps nothing of
+      # a failed build, and the screenshots matter most when it fails.
+      - name: Build the VM
+        run: nix build --print-out-paths -o driver .#checks.x86_64-linux.desktop-boot.driver
+
+      - name: Run the test
+        run: ./driver/bin/nixos-test-driver --output_directory test-output
+
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-boot-screenshots
+          path: test-output/
+          if-no-files-found: ignore

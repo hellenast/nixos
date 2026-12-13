@@ -1,9 +1,46 @@
-{ pkgs, username, cursorTheme, cursorSize, ... }:
+{ pkgs, lib, username, cursorTheme, cursorSize, ... }:
 
 # The user's home-manager config, entry point. Imported from flake.nix.
 # Everything that's user-level only lives under here; features that also
 # need system-level config keep both halves together in one NixOS module
 # instead (desktop/thunar.nix, gaming/steam.nix, apps/amazfit.nix).
+let
+  # The cursor theme with a hyprcursor version next to its XCursor one.
+  #
+  # XCursor themes are bitmaps at a few fixed sizes, and Hyprland scales the
+  # nearest one to whatever size a monitor needs, which comes out soft:
+  # most of all at fractional scales, and on the desktop's rotated second
+  # monitor. A hyprcursor theme is drawn from SVGs, so Hyprland renders each
+  # cursor at exactly the size it needs. nixpkgs has no hyprcursor build of
+  # Bibata, so it comes from a release of LOSEARDES77/Bibata-Cursor-hyprcursor,
+  # which has one for each of Bibata's six variants.
+  #
+  # Both go in one theme folder: Hyprland finds manifest.hl and hyprcursors/
+  # there and uses them, and everything else (GTK, X11 and Electron apps)
+  # finds the XCursor files in cursors/ as before. With a cursorTheme from
+  # bibata-cursors that isn't one of the six, the theme is plain XCursor.
+  hyprcursorHashes = {
+    Bibata-Modern-Amber = "sha256-8Y3Og2db2S1OUqLjVQ9XlO2xWjf2UWSRuDOjw80HFMk=";
+    Bibata-Modern-Classic = "sha256-62TM34Dva021paPpBLLrfAOXXCZZM0d7IFKzGetwT24=";
+    Bibata-Modern-Ice = "sha256-1fgSRHnNOrZ6toVHqiMTpnzY2laoZgSV9fVHu6PS0QI=";
+    Bibata-Original-Amber = "sha256-vIZDbU93oVsveSmPA30sEtdpRZcxYfu4RKQoNoWFQsY=";
+    Bibata-Original-Classic = "sha256-MYArIbcc7ZFqY+FrOFemJL2NMtQqEUGHeZ5XX2bCohM=";
+    Bibata-Original-Ice = "sha256-cb2hNbLIP1Gc59GoV0yFYvmqTZytVR2CNTmDDp8kB8Q=";
+  };
+  cursorPackage =
+    if hyprcursorHashes ? ${cursorTheme} then
+      pkgs.runCommand "${lib.toLower cursorTheme}-with-hyprcursor" { } ''
+        theme=$out/share/icons/${cursorTheme}
+        mkdir -p "$theme"
+        cp -r --no-preserve=mode ${pkgs.bibata-cursors}/share/icons/${cursorTheme}/. "$theme"/
+        tar -xzf ${pkgs.fetchurl {
+          url = "https://github.com/LOSEARDES77/Bibata-Cursor-hyprcursor/releases/download/v1.1/hypr_${cursorTheme}.tar.gz";
+          hash = hyprcursorHashes.${cursorTheme};
+        }} -C "$theme" ./manifest.hl ./hyprcursors
+      ''
+    else
+      pkgs.bibata-cursors;
+in
 {
   imports = [
     ./caelestia.nix
@@ -54,10 +91,11 @@
   # Cursor theme, from variables.nix. Bibata, because the dots' default
   # ("sweet-cursors") isn't packaged in nixpkgs. This covers GTK/X11 and icon
   # lookup; Hyprland/hyprcursor get it from hypr-user.lua
-  # (home/hyprland.nix).
+  # (home/hyprland.nix). The package has the hyprcursor version too (see
+  # cursorPackage above).
   home.pointerCursor = {
     enable = true;
-    package = pkgs.bibata-cursors;
+    package = cursorPackage;
     name = cursorTheme;
     size = cursorSize;
     gtk.enable = true;
@@ -65,7 +103,7 @@
   };
 
   home.packages = with pkgs; [
-    bibata-cursors     # cursor theme (home.pointerCursor above)
+    cursorPackage      # cursor theme (home.pointerCursor above)
     bitwarden-desktop  # password manager
     rustdesk-flutter   # remote desktop (into this machine or out of it)
     deskflow           # shares this keyboard and mouse with another computer

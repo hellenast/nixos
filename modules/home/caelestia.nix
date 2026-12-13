@@ -135,6 +135,12 @@ in
       # in the code, not the statusIcons list above, because shell.json is
       # only seeded once: a new entry there wouldn't reach the machines
       # that already have one.
+      #
+      # And, just above it, the same way: the health icon for the backups,
+      # snapshots and drives (system/disk-health.nix's system-health writes
+      # what it shows). Dimmed when all is well, the error colour when
+      # something needs doing; hovering lists each check, with Check now
+      # and Back up now buttons. The QML is in ./caelestia-system-health.
       package = inputs.caelestia-shell.packages.${pkgs.stdenv.hostPlatform.system}.with-cli.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           substituteInPlace daemons/IdleMonitors.qml \
@@ -172,15 +178,24 @@ in
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesPopout.qml} modules/bar/popouts/NixosUpdatesPopout.qml
+          cp ${./caelestia-system-health/SystemHealth.qml} services/SystemHealth.qml
+          cp ${./caelestia-system-health/SystemHealthStatus.qml} modules/bar/components/status/SystemHealthStatus.qml
+          cp ${./caelestia-system-health/SystemHealthPopout.qml} modules/bar/popouts/SystemHealthPopout.qml
           substituteInPlace modules/bar/components/StatusIcons.qml \
             --replace-fail '        }
               }
 
               component EntryWrapper: Item {' '        }
 
-                  NixosUpdatesStatus {
+                  SystemHealthStatus {
                       Layout.alignment: Qt.AlignHCenter
                       Layout.topMargin: root.lastPresent >= 0 ? root.spacing : 0
+                      colour: root.colour
+                  }
+
+                  NixosUpdatesStatus {
+                      Layout.alignment: Qt.AlignHCenter
+                      Layout.topMargin: root.lastPresent >= 0 || SystemHealth.available ? root.spacing : 0
                       colour: root.colour
                   }
               }
@@ -194,6 +209,11 @@ in
                   Popout {
                       name: "nixosupdates"
                       sourceComponent: NixosUpdatesPopout {}
+                  }
+
+                  Popout {
+                      name: "systemhealth"
+                      sourceComponent: SystemHealthPopout {}
                   }'
         '' + lib.optionalString lowMemory ''
 

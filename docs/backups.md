@@ -39,6 +39,21 @@ journalctl -u backup             # the nightly runs
 
 `backup restic <anything>` runs restic on the repository, so everything in [restic's manual](https://restic.readthedocs.io) applies. A run that fails shows a desktop notification.
 
+### The bar's health icon
+
+The shield in the bar, just above the deploy icon, sums up whether this machine is safe to lose: the last backup, the hourly snapshots, each drive's own health report and btrfs's error counters. On a laptop it also shows the battery's health: how much a full charge holds now, as a percentage of what it held new. It's dimmed when all of it is fine, in full colour when something is worth a look, and red when something needs doing. A cloud means a backup is running. Hovering it lists each check and what it found, with two buttons: **Check now** and **Back up now** (no password; both only do what their timers already do).
+
+It turns red when:
+
+- the last backup finished more than 36 hours ago, the last run failed, or the monthly check found damage
+- the last snapshot of `/home` is more than two hours old (once the machine has been up that long)
+- a drive says it's failing, or an NVMe drive raises a critical warning
+- btrfs has counted read, write or checksum errors, or the last scrub found some
+
+It's in full colour, but not red, for a backup that couldn't read some files, a drive past 90% of its rated wear, a battery down to less than 60% of its original capacity, or a machine that has never finished a backup. A machine that isn't signed in to Proton Drive shows backups as "not set up", which doesn't colour the icon.
+
+The checks run every half hour, two minutes after boot, and when a backup starts and ends (`system-health` in `modules/system/disk-health.nix`, which writes `/run/system-health/status.json`). `sudo system-health` runs them by hand.
+
 ## Checking it
 
 Once a month the nightly run also checks the repository, since nothing else ever reads it back. restic verifies that every file of every snapshot is still accounted for, and reads a tenth of the stored data (a different, random tenth each time) to compare it with its checksums. That's what notices a bad block on the disk or a file cut short before a restore runs into it.

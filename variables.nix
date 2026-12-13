@@ -23,6 +23,12 @@
   # pkgs.bibata-cursors provides — or swap the package too for another theme.
   cursorTheme = "Bibata-Modern-Ice";
   cursorSize = 24;
+  # The wallpaper a fresh install starts with, so it has a colour scheme
+  # from the first login: a file in the Proton Drive wallpapers folder,
+  # which every deploy brings into ~/Pictures/Wallpapers (wallpapers-sync,
+  # modules/system/backup.nix). Once a wallpaper has been chosen in the
+  # shell, this changes nothing.
+  defaultWallpaper = "W2.jpg";
 
   # --- SSH ---
   # Public keys that may log in to this machine over SSH, as the user and as

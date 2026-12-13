@@ -199,6 +199,9 @@ let
           # If someone's logged in: its bar restarts if it has a new version
           # (system/nix.nix), and its count follows right away.
           ssh "''${to[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed; systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
+          # Its wallpapers follow the Proton Drive folder (system/backup.nix),
+          # on laptops that have the command and are signed in.
+          ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/wallpapers-sync ]; then /run/current-system/sw/bin/wallpapers-sync; fi' || true
         else
           echo "Switching $machine failed."
           failed+=("$machine")

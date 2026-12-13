@@ -3,8 +3,9 @@ import Caelestia.Config
 import qs.components
 import qs.services
 
-// The bar's count of commits not deployed here: an icon with the number as
-// a badge on its corner. Up to date, the icon is dimmed and has no badge.
+// The bar's count of commits not deployed here, plus wallpaper changes
+// waiting on Proton Drive: an icon with the number as a badge on its
+// corner. Up to date, the icon is dimmed and has no badge.
 // While the popout's Deploy button pulls and deploys them, the icon is
 // `sync` instead: a different glyph, not an animation, because a looping
 // animation redraws the bar every frame (11-14% of a core on
@@ -18,7 +19,7 @@ Item {
     // The popout shown on hover (bar/popouts/NixosUpdatesPopout.qml).
     readonly property string name: "nixosupdates"
 
-    readonly property bool upToDate: NixosUpdates.count === 0 && !NixosUpdates.deploying
+    readonly property bool upToDate: NixosUpdates.pending === 0 && !NixosUpdates.deploying
 
     // Room above the icon for the badge's overhang.
     implicitWidth: icon.implicitWidth
@@ -47,8 +48,8 @@ Item {
         Rectangle {
             id: badge
 
-            opacity: NixosUpdates.count > 0 ? 1 : 0
-            scale: NixosUpdates.count > 0 ? 1 : 0.5
+            opacity: NixosUpdates.pending > 0 ? 1 : 0
+            scale: NixosUpdates.pending > 0 ? 1 : 0.5
             x: icon.x + icon.width - width * 2 / 3
             y: icon.y - height / 3
             width: Math.max(height, label.implicitWidth + 6)
@@ -70,7 +71,7 @@ Item {
                 id: label
 
                 anchors.centerIn: parent
-                text: NixosUpdates.count > 99 ? "99+" : `${NixosUpdates.count}`
+                text: NixosUpdates.pending > 99 ? "99+" : `${NixosUpdates.pending}`
                 color: Colours.palette.m3onPrimary
                 font.family: Tokens.font.label.small.family
                 font.pixelSize: 9

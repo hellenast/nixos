@@ -21,8 +21,8 @@ let
     ModuleName=two-step
 
     [two-step]
-    Font=Noto Sans 12
-    TitleFont=Noto Sans Light 30
+    Font=JetBrainsMono Nerd Font 12
+    TitleFont=JetBrainsMono Nerd Font 30
     ImageDir=$themeDir
     DialogHorizontalAlignment=.5
     DialogVerticalAlignment=.5
@@ -84,9 +84,16 @@ in
   # only wires that up for the stock catppuccin theme names, not a custom
   # one. For the splash to render at native resolution from the first frame,
   # the GPU driver is also loaded in the initrd (gpu.nix).
+  #
+  # The font is the terminal's (kitty, home/terminal.nix), so the unlock
+  # screen's text matches what's on the desktop once it's up. The initrd
+  # holds this one font file and nothing else, so it's what every line of
+  # text uses, the theme's TitleFont included; a family the theme names
+  # but the initrd doesn't have falls back to it anyway.
   boot.plymouth = {
     enable = true;
     theme = "caelestia-hard";
     themePackages = [ caelestiaPlymouthTheme ];
+    font = "${pkgs.nerd-fonts.jetbrains-mono}/share/fonts/truetype/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
   };
 }

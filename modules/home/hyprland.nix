@@ -1,4 +1,4 @@
-{ lib, pkgs, inputs, isLaptop, lowMemory, keyboardLayout, keyboardVariant, keyboardModel, monitors, cursorTheme, cursorSize, ... }:
+{ lib, pkgs, inputs, isLaptop, lowMemory, keyboardLayout, keyboardVariant, keyboardModel, monitors, cursorTheme, cursorSize, defaultWallpaper, ... }:
 
 # Hyprland's user config: the caelestia dots' config as the base, my
 # overrides on top (hypr-user.lua), and the screenshot scripts bound there.
@@ -98,9 +98,14 @@ in
     -- so home-manager's session variables may not be loaded yet.
     --
     -- Cursor theme for Wayland/hyprcursor clients (home.pointerCursor
-    -- covers GTK/X11).
+    -- covers GTK/X11). The theme has a hyprcursor version, drawn from SVGs
+    -- at whatever size each monitor needs (cursorPackage in
+    -- home/default.nix); Hyprland and apps using hyprcursor read the
+    -- HYPRCURSOR_ pair, the rest the XCURSOR_ one.
     hl.env("XCURSOR_THEME", "${cursorTheme}")
     hl.env("XCURSOR_SIZE", "${toString cursorSize}")
+    hl.env("HYPRCURSOR_THEME", "${cursorTheme}")
+    hl.env("HYPRCURSOR_SIZE", "${toString cursorSize}")
 
     -- Wallpaper folder (see home/caelestia.nix).
     hl.env("CAELESTIA_WALLPAPERS_DIR", os.getenv("HOME") .. "/Pictures/Wallpapers")
@@ -128,6 +133,17 @@ in
       hl.exec_cmd("sleep 1 && hyprctl setcursor ${cursorTheme} ${toString cursorSize} "
         .. "&& gsettings set org.gnome.desktop.interface cursor-theme ${cursorTheme} "
         .. "&& gsettings set org.gnome.desktop.interface cursor-size ${toString cursorSize}")
+
+      -- A fresh install has no wallpaper chosen, and so no colour scheme:
+      -- the first start picks defaultWallpaper (variables.nix), and
+      -- `caelestia wallpaper` makes the scheme from it and themes
+      -- everything. Once there is a choice, it's left alone. Nothing
+      -- happens while the file isn't there yet: the wallpapers come from
+      -- Proton Drive with the first deploy after signing in, and that
+      -- deploy picks it then (wallpapers-sync, system/backup.nix).
+      hl.exec_cmd("wall=\"$HOME/Pictures/Wallpapers/${defaultWallpaper}\"; "
+        .. "[ -e \"''${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt\" ] "
+        .. "|| [ ! -e \"$wall\" ] || caelestia wallpaper -f \"$wall\"")
     end)
 
     -- Screenshots. The dots bind Print (and Super+Shift+S,
@@ -146,6 +162,11 @@ in
     hl.unbind("SUPER + SHIFT + ALT + S")
     hl.bind("Print", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/screenshot-region.sh"))
     hl.bind("SHIFT + Print", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/screenshot-full.sh"))
+
+    -- Text from the screen: freeze it, select a region, and the text in it
+    -- (read by OCR, so from images, videos and anything else that can't be
+    -- selected) goes to the clipboard. Super+Shift+T, free in the dots.
+    hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/screenshot-ocr.sh"))
 
     -- Terminal: kitty instead of the dots' foot. The dots' Super+T bind
     -- captured vars.terminal when it was created, so changing the variable
@@ -228,6 +249,38 @@ in
       grimblast save screen "$file" >/dev/null
       wl-copy < "$file"
       notify-send -i "$file" "Screenshot saved" "$file"
+    '';
+  };
+
+  # Bound to Super+Shift+T above. tesseract reads Portuguese and English
+  # (-l por+eng; `tesseract --list-langs` lists the rest it has).
+  # Portuguese first: the other way round, English wins every word they
+  # share letters for and the accents are dropped (ç as g, ã as a), while
+  # English text comes out the same either way. Screen
+  # text is small for OCR, which is tuned for scans at about 300 dpi, so
+  # the region is enlarged to three times its size first: that's the
+  # difference between most words coming out right and most coming out
+  # garbled. The region isn't kept anywhere.
+  home.file.".local/bin/screenshot-ocr.sh" = {
+    executable = true;
+    text = ''
+      #!/usr/bin/env bash
+      set -euo pipefail
+      # Escape while selecting exits non-zero, which ends the script here.
+      img=$(mktemp --suffix=.png)
+      trap 'rm -f "$img"' EXIT
+      grimblast --freeze save area "$img" >/dev/null
+
+      text=$(${pkgs.imagemagick}/bin/magick "$img" -resize 300% png:- \
+        | ${pkgs.tesseract}/bin/tesseract stdin stdout -l por+eng 2>/dev/null \
+        | sed -e 's/[[:space:]]*$//')
+
+      if [ -z "''${text//[[:space:]]/}" ]; then
+        notify-send -a OCR "No text found" "Nothing in that region could be read as text."
+        exit 0
+      fi
+      printf '%s' "$text" | wl-copy
+      notify-send -a OCR "Text copied" "$(printf '%s' "$text" | head -c 200)"
     '';
   };
 

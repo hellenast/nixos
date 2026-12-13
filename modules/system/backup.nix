@@ -1,4 +1,4 @@
-{ pkgs, lib, username, hostname, ... }:
+{ config, pkgs, lib, username, hostname, defaultWallpaper, ... }:
 
 # Daily backups to Proton Drive (docs/backups.md).
 #
@@ -402,18 +402,34 @@ let
         echo "$current" > "$uploaded"
       }
 
+      # How the last run ended, for the bar's health icon (disk-health.nix):
+      # its exit code, and a file touched by every run that made a
+      # snapshot (incomplete ones too), whose time is the last backup's.
+      # Only once the run got past the sign-in check, so a machine that
+      # never signed in doesn't look backed up.
+      started=0
+      record() {
+        if [ "$started" -eq 1 ] && [ -d "$state" ]; then
+          echo "$1" > "$state/last-result-${repoName}"
+          if [ "$1" -eq 0 ] || [ "$1" -eq 3 ]; then
+            touch "$state/last-success-${repoName}"
+          fi
+        fi
+      }
+
       run() {
         incomplete=0
         # A desktop notification when it fails; the service has no session
         # of its own, so the user's bus is named here.
         export DBUS_SESSION_BUS_ADDRESS="''${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
-        trap 'rc=$?; if [ "$rc" -eq 3 ]; then notify-send "Backup incomplete" "Some files could not be read. journalctl -u backup lists them." 2> /dev/null || true; elif [ "$rc" -eq 4 ]; then notify-send -u critical "Backup repository damaged" "The monthly check found errors. journalctl -u backup shows them; docs/backups.md says what to do." 2> /dev/null || true; elif [ "$rc" -ne 0 ]; then notify-send -u critical "Backup failed" "journalctl -u backup shows why." 2> /dev/null || true; fi' EXIT
+        trap 'rc=$?; record "$rc"; if [ "$rc" -eq 3 ]; then notify-send "Backup incomplete" "Some files could not be read. journalctl -u backup lists them." 2> /dev/null || true; elif [ "$rc" -eq 4 ]; then notify-send -u critical "Backup repository damaged" "The monthly check found errors. journalctl -u backup shows them; docs/backups.md says what to do." 2> /dev/null || true; elif [ "$rc" -ne 0 ]; then notify-send -u critical "Backup failed" "journalctl -u backup shows why." 2> /dev/null || true; fi' EXIT
         # A machine that was never signed in to Proton Drive has nowhere to
         # send a backup: nothing to do, and nothing to report every night.
         if [ ! -f "$PASSWORD_STORE_DIR/ch.proton.drive/drive-sdk-cli/auth-session.gpg" ]; then
           echo "Not signed in to Proton Drive yet (proton-drive auth login): nothing done."
           exit 0
         fi
+        started=1
         prepare
         snapshot
         cleanUp
@@ -438,9 +454,134 @@ let
       esac
     '';
   };
+
+  # `wallpapers-sync`: brings ~/Pictures/Wallpapers in line with the
+  # Wallpapers folder on Proton Drive, so every machine has the same ones
+  # without them being in the repo. `deploy` (system/nix.nix) and
+  # deploy-laptops (system/ssh.nix) run it after every deploy; it can also
+  # be run by hand.
+  #
+  # Proton's listing gives each file's SHA-1 and size, so only files that
+  # are new or changed on the Drive are downloaded, and a deploy with
+  # nothing new spends one listing on it. A file deleted from the Drive is
+  # deleted here too, but only one this script brought in (it keeps their
+  # names); anything copied into the folder by hand stays.
+  #
+  # Uses the same Proton sign-in as the backups. A machine that isn't
+  # signed in, or is offline, says so and carries on: it never fails the
+  # deploy.
+  wallpapersRemote = "/my-files/Wallpapers";
+  wallpapersSync = pkgs.writeShellApplication {
+    name = "wallpapers-sync";
+    runtimeInputs = [ pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep protonDrive config.systemd.package ];
+    text = ''
+      # --check: only work out what a sync would do, without downloading
+      # or deleting anything, and print it as JSON for the bar's update
+      # icon (nixos-updates, system/nix.nix):
+      #   {"added": [names], "changed": [names], "removed": [names]}
+      # or {"unavailable": true} when the Drive can't be reached.
+      check=false
+      [ "''${1:-}" = --check ] && check=true
+
+      dir="$HOME/Pictures/Wallpapers"
+      state="''${XDG_STATE_HOME:-$HOME/.local/state}/wallpapers-sync"
+      # The names of the files this brought in, as of the last sync.
+      synced="$state/synced.list"
+      mkdir -p "$dir" "$state"
+
+      if ! listing=$(proton-drive filesystem list -j ${wallpapersRemote} 2> /dev/null); then
+        if [ "$check" = true ]; then
+          echo '{"unavailable": true}'
+        else
+          echo "Wallpapers: Proton Drive not reachable or not signed in (proton-drive auth login); skipped."
+        fi
+        exit 0
+      fi
+      # "name<TAB>sha1<TAB>size", files only, names that decrypted.
+      remote=$(echo "$listing" | jq -r '.[] | select(.type == "file" and .name.ok)
+        | [.name.value, (.activeRevision.claimedDigests.sha1 // ""), (.activeRevision.claimedSize // -1 | tostring)] | @tsv')
+
+      # --- What a sync would do ---
+      # New on the Drive, changed there (a different SHA-1, or size when
+      # the Drive has no SHA-1 for it), and deleted there since the last
+      # sync.
+      added=() changed=() removed=()
+      names=""
+      while IFS=$'\t' read -r name sha size; do
+        [ -n "$name" ] || continue
+        names+="$name"$'\n'
+        local_file="$dir/$name"
+        if [ ! -f "$local_file" ]; then
+          added+=("$name")
+        elif [ -n "$sha" ]; then
+          [ "$(sha1sum "$local_file" | cut -d' ' -f1)" = "$sha" ] || changed+=("$name")
+        elif [ "$(stat -c %s "$local_file")" != "$size" ]; then
+          changed+=("$name")
+        fi
+      done <<< "$remote"
+      if [ -f "$synced" ]; then
+        while IFS= read -r name; do
+          [ -n "$name" ] || continue
+          if ! grep -qxF -- "$name" <<< "$names" && [ -f "$dir/$name" ]; then
+            removed+=("$name")
+          fi
+        done < "$synced"
+      fi
+
+      if [ "$check" = true ]; then
+        list() { if [ $# -gt 0 ]; then printf '%s\n' "$@" | jq -R . | jq -cs .; else echo '[]'; fi; }
+        jq -cn --argjson a "$(list "''${added[@]}")" --argjson c "$(list "''${changed[@]}")" \
+          --argjson r "$(list "''${removed[@]}")" '{added: $a, changed: $c, removed: $r}'
+        exit 0
+      fi
+
+      # --- Doing it ---
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      failed=0
+      for name in "''${added[@]}" "''${changed[@]}"; do
+        # Into an empty folder first and then moved, so a download cut
+        # short never leaves half a file where the shell would pick it up.
+        # Names with a / in them are escaped in Proton paths.
+        if proton-drive filesystem download -f remove "${wallpapersRemote}/''${name//\//\\/}" "$tmp" > /dev/null 2>&1 \
+          && [ -f "$tmp/$name" ]; then
+          mv -f "$tmp/$name" "$dir/$name"
+        else
+          echo "Wallpapers: couldn't download $name." >&2
+          failed=$((failed + 1))
+        fi
+      done
+      for name in "''${removed[@]}"; do
+        rm -f "$dir/$name"
+      done
+      printf '%s' "$names" > "$synced"
+
+      total=$(( ''${#added[@]} + ''${#changed[@]} + ''${#removed[@]} ))
+      if [ "$total" -eq 0 ]; then
+        echo "Wallpapers: up to date."
+      else
+        msg="Wallpapers: ''${#added[@]} new, ''${#changed[@]} changed, ''${#removed[@]} removed"
+        [ "$failed" -eq 0 ] || msg+=", $failed couldn't be downloaded"
+        echo "$msg."
+        # The bar's update icon counts wallpaper changes too: it stops
+        # counting these now. Fails quietly over SSH, with no user bus.
+        systemctl --user start --no-block nixos-updates.service 2> /dev/null || true
+      fi
+
+      # A fresh install's first sync: nothing chosen yet, so the default
+      # (defaultWallpaper in variables.nix), which also makes the colour
+      # scheme. Only from inside the session (a deploy run there or from
+      # the bar); over SSH the next login does it instead (home/hyprland.nix).
+      wall="$dir/${defaultWallpaper}"
+      if [ ! -e "''${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt" ] \
+        && [ -e "$wall" ] && [ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        caelestia wallpaper -f "$wall" || true
+      fi
+    '';
+  };
 in
 {
-  environment.systemPackages = [ protonDrive backup ];
+  environment.systemPackages = [ protonDrive backup wallpapersSync ];
 
   # Runs as the user, who owns the repository and holds Proton's session,
   # with the one capability that lets it read files it doesn't own (the age
@@ -454,11 +595,20 @@ in
       User = username;
       AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
       ExecStart = "${backup}/bin/backup run";
+      # The bar's health icon (system/disk-health.nix) checks again when a
+      # backup starts, to say it's running. "+" runs it as root, as the
+      # check needs; "-" lets the backup go ahead on a machine that leaves
+      # disk-health.nix out.
+      ExecStartPre = [ "-+${config.systemd.package}/bin/systemctl start --no-block system-health.service" ];
       # Out of the way of whatever else the machine is doing.
       Nice = 10;
       IOSchedulingClass = "idle";
     };
   };
+
+  # And again once it's done, to say how it went.
+  systemd.services.backup.onSuccess = [ "system-health.service" ];
+  systemd.services.backup.onFailure = [ "system-health.service" ];
 
   # Every night; a night the machine was off is caught up at the next boot.
   systemd.timers.backup = {

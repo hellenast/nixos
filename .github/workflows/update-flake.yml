@@ -1,0 +1,238 @@
+# Bumps the flake inputs once a week and opens a pull request with the new
+# flake.lock, already tested: every machine's whole system built, and the
+# desktop booted in a VM (check.yml). Merging it is what updates the
+# machines, on their next `deploy`; nothing deploys by itself.
+#
+# The pull request's description lists which inputs moved, from which
+# commit and date to which, and how each check went. A red one means the
+# bump breaks something: docs/deploying.md says what to do then.
+#
+# Why the tests run here and not on the pull request: a pull request (or a
+# push) made with the workflow's own GITHUB_TOKEN doesn't start any other
+# workflow, so check.yml would never run on it by itself. The usual ways
+# around that, a personal access token or a GitHub App, mean a long-lived
+# credential stored in the repo's secrets. Instead this run calls check.yml
+# itself (as a reusable workflow) on the bumped tree, waits for it, and only
+# then opens or updates the pull request, with the results in its
+# description and as a status check ("Flake update: build + boot test") on
+# its commit. That commit is exactly the tree that was tested: the main
+# commit this run started from, plus the new flake.lock.
+name: Update flake inputs
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC (03:00 in São Paulo): ready to look at by the
+    # morning. GitHub turns scheduled workflows off after 60 days without a
+    # commit to the repo; "Enable workflow" on its Actions page turns this
+    # one back on.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+# One bump at a time: a second run while one is testing waits for it.
+concurrency:
+  group: update-flake
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BRANCH: flake-update
+
+jobs:
+  update:
+    name: nix flake update
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # Inputs pinned to a commit in flake.nix itself (Millennium) stay
+      # where they are: `nix flake update` only moves what flake.lock alone
+      # pins.
+      - name: Update flake.lock
+        id: update
+        run: |
+          cp flake.lock "$RUNNER_TEMP/flake.lock.old"
+          nix flake update
+          if cmp -s flake.lock "$RUNNER_TEMP/flake.lock.old"; then
+            echo "Nothing to update."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # What moved, as a table for the pull request: every locked input
+      # whose commit changed, with its old and new commit and date, and a
+      # link to the changes between them for GitHub repositories. Inputs
+      # that only another input uses (a flake's own nixpkgs, say) have
+      # names like nixpkgs_2, as in flake.lock.
+      - name: Summarize the changes
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          python3 - "$RUNNER_TEMP/flake.lock.old" flake.lock > flake-update.md <<'EOF'
+          import json, sys
+          from datetime import datetime, timezone
+
+          old, new = (json.load(open(path))["nodes"] for path in sys.argv[1:3])
+
+          def date(locked):
+              stamp = locked.get("lastModified")
+              return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%d") if stamp else "?"
+
+          def rev(locked):
+              return (locked.get("rev") or locked.get("narHash", "?"))[:10]
+
+          rows = []
+          for name, node in sorted(new.items()):
+              locked = node.get("locked")
+              if not locked:
+                  continue
+              before = old.get(name, {}).get("locked")
+              if before == locked:
+                  continue
+              if before is None:
+                  rows.append(f"| `{name}` | (new) | `{rev(locked)}` {date(locked)} | |")
+                  continue
+              link = ""
+              if locked.get("type") == "github" and before.get("rev") and locked.get("rev"):
+                  link = (f"[changes](https://github.com/{locked['owner']}/{locked['repo']}"
+                          f"/compare/{before['rev']}...{locked['rev']})")
+              rows.append(f"| `{name}` | `{rev(before)}` {date(before)} | `{rev(locked)}` {date(locked)} | {link} |")
+          for name in sorted(set(old) - set(new)):
+              if old[name].get("locked"):
+                  rows.append(f"| `{name}` | `{rev(old[name]['locked'])}` {date(old[name]['locked'])} | (removed) | |")
+
+          print("| Input | Before | After | |")
+          print("|---|---|---|---|")
+          print("\n".join(rows))
+          EOF
+          cat flake-update.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the new flake.lock for the checks
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: flake-update
+          path: |
+            flake.lock
+            flake-update.md
+
+  # check.yml, on the bumped flake.lock: evaluation, every machine's build,
+  # the desktop's boot test. Its jobs show up in this run as "check / ...".
+  check:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/check.yml
+    with:
+      flake-lock-artifact: flake-update
+
+  pull-request:
+    name: Open or update the pull request
+    needs: [update, check]
+    # Also when checks failed: the pull request is where that's reported.
+    if: ${{ !cancelled() && needs.update.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      # Pushing the branch.
+      contents: write
+      # Opening or editing the pull request.
+      pull-requests: write
+      # The status check on its commit.
+      statuses: write
+      # Reading how each check job went, for the description.
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: flake-update
+
+      - name: Write the description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            if [ "$RESULT" = success ]; then
+              echo "Weekly flake input bump. **Every check passed**: each machine's system builds, and the desktop boots to the caelestia shell in a VM."
+            else
+              echo "Weekly flake input bump. **Some checks failed**: don't merge this as it is. docs/deploying.md (\"When a bump fails\") says what to do."
+            fi
+            echo
+            echo "## Checks"
+            echo
+            echo "On the main commit this branch starts from, with the new \`flake.lock\` ([the run]($RUN_URL)):"
+            echo
+            # Every job check.yml ran in this run, with how it ended. The
+            # boot test's screenshots are an artifact of the run.
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+              --jq '.jobs[] | select(.name | startswith("check / ")) | "- \(if .conclusion == "success" then "✅" elif .conclusion == "skipped" then "⏭️" else "❌" end) [\(.name | ltrimstr("check / "))](\(.html_url)): \(.conclusion // "unfinished")"'
+            echo
+            echo "## Inputs"
+            echo
+            cat flake-update.md
+            echo
+            echo "---"
+            echo "Opened by \`.github/workflows/update-flake.yml\`. Next week's run replaces this branch with a fresh bump from main: fixes belong on main."
+          } > "$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # The branch is this run's main commit plus the new flake.lock,
+      # force-pushed over last week's. Pushed with the GITHUB_TOKEN, so it
+      # starts no other workflow; the checks already ran above.
+      - name: Push the branch
+        id: push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add flake.lock
+          git commit -m "chore: bump flake inputs" -m "$(cat flake-update.md)"
+          git push --force origin "$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Needs "Allow GitHub Actions to create and approve pull requests" in
+      # the repo's Settings > Actions > General (docs/deploying.md).
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result }}
+        run: |
+          if [ "$RESULT" = success ]; then
+            title="Bump flake inputs"
+          else
+            title="Bump flake inputs (checks failed)"
+          fi
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+      # A check on the pull request, green or red, like the ones check.yml
+      # leaves on other pull requests, linking to this run.
+      - name: Mark the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result }}
+          SHA: ${{ steps.push.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$RESULT" = success ]; then
+            state=success; description="Every machine builds; the desktop boots"
+          else
+            state=failure; description="Checks failed: see the run"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$state" -f context="Flake update: build + boot test" \
+            -f description="$description" -f target_url="$RUN_URL"

@@ -13,6 +13,7 @@ deploy dry-build    # only show what would be built
 
 Run it as your own user. The build runs as you, with no password; only the switch needs root. `deploy` asks for the password itself, right away, before building: `sudo`'s prompt in a terminal, polkit's dialog without one (the bar's icon, below). Then the build runs unattended and the switch follows it; cancelling the prompt builds nothing. Both run the same root half, `deploy-system`, which makes the built system the boot default and switches to it, as `nixos-rebuild` does.
 
+- **The wallpapers follow Proton Drive**: after switching, `deploy` runs `wallpapers-sync`, which downloads wallpapers new or changed in the Drive's Wallpapers folder and removes the ones deleted there ([theming.md](theming.md#wallpapers-proton-drive-wallpapers-sync)). Skipped, with a note, on a machine not signed in to Proton.
 - **Only what git has is built**: committed files, plus uncommitted changes to files git already tracks. A new file is left out until it's `git add`ed; `deploy` lists the ones it leaves out. Building from git is what makes the same commit give the same system on every machine (`deploy-laptops` relies on it).
 - The commit goes into the system: `nixos-version --configuration-revision` shows it, with `-dirty` after it when the build included uncommitted changes. The bar's count starts from it.
 - It builds the `nixosConfigurations` entry named after the machine's hostname: its folder in `hosts/` ([machines.md](machines.md)).
@@ -49,6 +50,8 @@ Every machine counts the commits in its `~/nixos` that it hasn't deployed: the o
 
 **Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog as soon as the pull is done, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 
+**Wallpapers count too**: the same check asks Proton Drive what `wallpapers-sync` would do ([theming.md](theming.md#wallpapers-proton-drive-wallpapers-sync)), without downloading anything. Wallpapers added, changed or deleted in the Drive's Wallpapers folder add to the badge, and the popout says how many. With only those waiting (no commit to deploy), Deploy just brings them down: no rebuild, no password.
+
 - `nixos-updates` (`modules/system/nix.nix`) counts them: every two hours from a user timer (it fetches from GitHub first), and right after each `deploy`. **Check now**, or `systemctl --user start nixos-updates`, counts now.
 - It counts from the commit the running system was built from (`nixos-version --configuration-revision`), so booting an older generation or deploying another way counts right too. A system from before the revision was recorded counts from what the old `deploy` wrote down, else from the checkout.
 - Uncommitted changes aren't counted, only commits. When the running system was built with some, the popout says "Running uncommitted changes".
@@ -68,15 +71,64 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 
 ## Checking the other machines
 
-`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server, the Raspberry Pi) is checked on GitHub at every push (`.github/workflows/check.yml`, the "Check" run on the commit): it evaluates every machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists. A red cross on a commit names the machine and the error.
+`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server, the Raspberry Pi) is checked on GitHub at every push to main and on every pull request (`.github/workflows/check.yml`, the "Check" run on the commit). A red cross on a commit names the machine and the step that failed. It runs three kinds of job:
 
-The same check for one machine, here, before pushing (about ten seconds):
+- **Evaluate every machine** (a few minutes): works out each machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists, a failed assertion.
+- **Build \<machine\>** (one per machine, side by side, so one failure doesn't hide another's): builds the whole system, as `deploy` would. This catches a package that no longer compiles and the repo's patches that no longer apply after an update (the `--replace-fail` patches fail the build on purpose when upstream changes the line they patch). The x86 machines build on GitHub's normal runners, the Raspberry Pi and the cloud server (both ARM) on its ARM runners. Each job first clears the runner's preinstalled toolchains to make room ([nothing-but-nix](https://github.com/wimpysworld/nothing-but-nix): about 115-120 GiB for the store, against the 14 GB GitHub promises), and its summary says how big the system came out (the desktop's is about 35 GiB). Almost everything downloads from cache.nixos.org; unfree packages and this repo's own build there.
+- **Boot the desktop in a VM**: the boot test below.
+
+The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
 
 ```
 nix eval --raw ~/nixos#nixosConfigurations.hyena-lt-ryzen-nvidia.config.system.build.toplevel.drvPath
 ```
 
-It prints a `/nix/store/...drv` path when all is well, and the error otherwise. Files not yet added to git aren't seen: `git add` them first.
+It prints a `/nix/store/...drv` path when all is well, and the error otherwise. The build, without switching to it (another machine's too, as long as it's the same kind of CPU; the ARM ones need the emulation from `modules/system/nix.nix` and take hours that way):
+
+```
+nix build --no-link ~/nixos#nixosConfigurations.hyena.config.system.build.toplevel
+```
+
+Files not yet added to git aren't seen by either: `git add` them first.
+
+### The boot test
+
+`tests/desktop-boot.nix` boots the desktop's configuration (`hyena`) in a VM and checks that it gets all the way to the desktop: the system reaches its graphical target, greetd logs in and starts Hyprland, the caelestia shell starts and is still running a minute later, and no systemd unit failed, the system's or the user's. It takes a screenshot of the desktop at the end. A bump can build fine and still leave a black screen (a service that no longer starts, Hyprland refusing the config, the shell crashing at startup); this is what catches that.
+
+The VM boots the same modules `deploy` builds the desktop from, with only what a VM can't have swapped out: the real disk (disko's LUKS and btrfs layout), the boot splash, and the age key. The secrets can't be decrypted without the desktop's own key, so they're replaced by made-up ones under the same names (`tests/secrets/secrets.yaml`, encrypted for a test-only key that's public on purpose, `tests/secrets/test-age-key.txt`), and the services that read them start as usual. A new sops secret in a module needs a stub there too; the test says so if one is missing. The VM has no internet, and the units that can't work in it are listed in the test's `allowed_failures`, each with the reason: smartd (a virtual disk has no SMART data), NixVirt (the Windows VM's definition wants the macro pad's USB receiver plugged in) and the two Flatpak installs (no Flathub without internet). Anything else that fails fails the test.
+
+To run it here (it needs KVM, which every machine here has; the first run builds the desktop's whole system, later ones only what changed; the test itself takes about two and a half minutes):
+
+```
+nix build ~/nixos#checks.x86_64-linux.desktop-boot -L
+```
+
+`-L` shows the VM's console and the test's steps as they go. When it passes, `result/` has the screenshot (`desktop.png`). When it fails, the log ends with what was wrong: the failed units, with their journal, or the step that timed out. To get the screenshots of a failed run too, build the test's driver and run it directly, as GitHub does:
+
+```
+nix build ~/nixos#checks.x86_64-linux.desktop-boot.driver -o /tmp/boot-test
+/tmp/boot-test/bin/nixos-test-driver --output_directory /tmp/boot-test-output
+```
+
+On GitHub, the screenshots are an artifact of the run ("desktop-boot-screenshots", at the bottom of the run's page), whether it passed or not.
+
+## Flake input bumps
+
+Every Monday (`.github/workflows/update-flake.yml`, also by hand from the Actions page: "Update flake inputs" > "Run workflow"), GitHub runs `nix flake update` and, if anything moved, runs all of the checks above on the new `flake.lock`: every machine's build and the boot test. Then it opens a pull request named "Bump flake inputs", or updates last week's if it's still open. Its description lists every input that moved, from which commit and date to which (with a link to the changes on GitHub), and how each check went, with a link to the run. Its commit has a check, "Flake update: build + boot test", green or red.
+
+The checks run before the pull request exists, in the same run, rather than on the pull request: a pull request opened by a workflow doesn't start other workflows, so "Check" wouldn't run on it by itself. This way needs no personal access token in the repo.
+
+**A green pull request** is safe to merge: every machine's system builds, and the desktop boots to the shell. Merge it, then `deploy` (or click the bar's icon) on each machine. Merging also runs "Check" again on main.
+
+**A red one** (its title ends in "(checks failed)") means the bump breaks something: don't merge it as it is. The description says which check failed; its log has the error, and for the boot test the screenshots show where it stopped. Usually it's one of:
+
+- A package that doesn't build on the new nixpkgs (an upstream problem; often fixed within days), or a patch here whose line upstream changed (`--replace-fail`, "pattern doesn't match"): the patch needs redoing against the new source.
+- An option that was renamed or removed: the evaluation's error names it.
+- In the boot test: a unit that fails, or the shell not starting. The log lists the failed units with their journal.
+
+Fix it on main (an update to one input on its own is `nix flake update <input>` here, then `deploy` to try it). Next Monday's run starts from main again and replaces the pull request's branch, so fixes made on the branch itself would be lost. Or just wait: when it's upstream's problem, a later bump usually goes green by itself. "Run workflow" on the Actions page runs a new bump right away.
+
+Two settings on GitHub make this work (Settings > Actions > General): **"Allow GitHub Actions to create and approve pull requests"** must be on, or the run fails at opening the pull request. And GitHub turns off scheduled workflows after 60 days without a commit to the repo; the "Update flake inputs" page then has an "Enable workflow" button.
 
 ## Staying updated
 
@@ -84,7 +136,7 @@ It prints a `/nix/store/...drv` path when all is well, and the error otherwise. 
 - System-wide apps (Sober, Amazfish): daily, plus a catch-up on every boot (`modules/desktop/flatpak.nix`). Sober refuses to launch on a stale build, hence the frequency.
 - Spotify (user-scope): weekly (`modules/home/apps/spotify.nix`). An update undoes spicetify's patch until the next `spicetify apply`, which runs on every scheme change — if Spotify looks unthemed right after an update, change the wallpaper once or run `spicetify apply`.
 
-**Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on its own — a bad bump is worth reviewing, and deploying needs `sudo` anyway. `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
+**Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on the machines by itself — a bad bump is worth reviewing, and deploying needs `sudo` anyway. Every Monday GitHub opens a pull request with the bump, already built and boot-tested ([Flake input bumps](#flake-input-bumps)); merging it and running `deploy` is the update. To bump by hand instead, `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
 
 **Manually pinned sources** move only when their rev/hash is edited by hand, after reading the new version — `nix flake update` leaves them alone, because the rev is in the `.nix` file itself rather than only in `flake.lock`:
 

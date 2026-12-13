@@ -128,7 +128,11 @@
     # .#` (no name after `#`) picks the right one by itself.
     hostnames = builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./hosts));
 
-    mkHost = hostname: let
+    # What a machine in hosts/ is made of: the arguments every module gets
+    # (specialArgs) and the list of modules. Kept apart from mkHost below so
+    # the desktop's boot test (tests/desktop-boot.nix) boots exactly these
+    # modules in a VM, with only its own overrides on top.
+    hostParts = hostname: let
       # variables.nix (shared: user, locale, cursor) overlaid with the
       # machine's own hosts/<name>/variables.nix (hardware, keyboard,
       # monitors, modules left out). Passed to every module as plain
@@ -140,8 +144,7 @@
       # it leaves out, the home/ ones from home-manager's module list.
       disabled = home: map (module: ./modules + "/${module}")
         (builtins.filter (module: lib.hasPrefix "home/" module == home) vars.disabledModules);
-    in lib.nixosSystem {
-      inherit system;
+    in {
       specialArgs = args;
       modules = [
         # All system modules (see modules/default.nix), minus the ones this
@@ -173,6 +176,8 @@
         { home-manager.users.${vars.username}.disabledModules = disabled true; }
       ];
     };
+
+    mkHost = hostname: lib.nixosSystem ({ inherit system; } // hostParts hostname);
   in {
     nixosConfigurations = lib.genAttrs hostnames mkHost // {
       # The Oracle Cloud server for the self-hosted Beeper bridges and voice
@@ -227,6 +232,19 @@
       # The server's voice transcriber, to try it from the desktop
       # (docs/beeper-bridges.md).
       beeper-transcriber = nixpkgs.legacyPackages.${system}.callPackage ./modules/apps/beeper-bridges/pkgs/beeper-transcriber/package.nix { };
+    };
+
+    # Tests, run on GitHub for every push, pull request and flake input
+    # bump (.github/workflows/check.yml), or here with
+    # `nix build .#checks.x86_64-linux.<name> -L` (docs/deploying.md).
+    checks.${system} = {
+      # The desktop, booted in a VM, all the way to the caelestia shell on
+      # screen, with no failed units (tests/desktop-boot.nix).
+      desktop-boot = import ./tests/desktop-boot.nix {
+        inherit lib;
+        pkgs = nixpkgs.legacyPackages.${system};
+        host = hostParts "hyena";
+      };
     };
   };
 }

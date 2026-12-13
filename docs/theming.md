@@ -6,6 +6,18 @@ How the integrations plug in (`modules/home/caelestia.nix`):
 - **User templates** — files in `~/.config/caelestia/templates` with `{{ colour.hex }}`-style placeholders, rendered into `~/.local/state/caelestia/theme/` on every scheme change *and* on every home-manager activation (so a fresh deploy has colours without waiting for a wallpaper change).
 - **`caelestia.postHooks`** — commands run in the background after every scheme change.
 
+## Wallpapers (Proton Drive, `wallpapers-sync`)
+
+- The wallpapers live in the **Wallpapers** folder on Proton Drive (`/my-files/Wallpapers`), not in the repo. Every `deploy` (and `deploy-laptops`, for each laptop) ends with `wallpapers-sync`, which brings `~/Pictures/Wallpapers` in line with it: files new or changed on the Drive are downloaded (compared by SHA-1, so an unchanged folder costs one listing), and files deleted from the Drive are deleted here. `wallpapers-sync` also runs by hand, and `wallpapers-sync --check` shows what it would do.
+- The bar's update icon counts waiting wallpaper changes along with the commits (checked every two hours and on Check now), and its Deploy button brings them down even when there's no commit to deploy ([deploying.md](deploying.md#whats-not-deployed-yet)).
+- To add one for every machine, upload it to that folder (Proton's web or desktop app, or `proton-drive filesystem upload <file> /my-files/Wallpapers`) and deploy. Files copied into `~/Pictures/Wallpapers` by hand stay on that machine only; the sync never touches them.
+- It uses the backups' Proton sign-in (`proton-drive auth login`, [backups.md](backups.md#setting-it-up)). A machine that isn't signed in, or is offline, skips it with a note, and the deploy carries on.
+- A fresh install starts on `W2.jpg` (`defaultWallpaper` in `variables.nix`), so it has a colour scheme from the first login after the wallpapers arrive: the first deploy after signing in picks it, or else the next login. Once a wallpaper has been chosen, that's left alone.
+
+## delta (`home/terminal.nix`)
+
+- Diffs (`git diff`, `git show`, `git log -p`, and lazygit's) take their colours from the scheme: removed and added lines are the scheme's error and success colours faded into its background, and the code's own highlighting uses the terminal's colours, which caelestia already sets. The colours are written to `~/.local/state/caelestia/delta.gitconfig` on every scheme change and every deploy, and git includes that file.
+
 ## Spotify (`home/apps/spotify.nix`)
 
 - Installed as a user-scope Flatpak so spicetify can patch it. Log into Spotify normally on first launch — that also creates `~/.var/app/com.spotify.Client/config/spotify/prefs`, which the next step needs.

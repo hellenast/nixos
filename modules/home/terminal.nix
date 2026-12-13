@@ -1,10 +1,83 @@
-{ pkgs, inputs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 
 # The terminal: kitty, fish (with the caelestia dots' config) and the tools
-# that config uses (starship, eza, zoxide, lazygit), fastfetch with a custom
-# logo, btop, and direnv for per-project tools.
+# that config uses (starship, eza, zoxide, lazygit), delta for diffs,
+# fastfetch with a custom logo, btop, and direnv for per-project tools.
 let
   dots = inputs.caelestia-dots-src;
+
+  # delta's colours, from the caelestia scheme: a git config file with just
+  # a [delta] section, which git includes (programs.git.includes below).
+  # Written again on every scheme change (caelestia.postHooks) and on every
+  # activation, so it exists from the first deploy.
+  #
+  # A script rather than a caelestia template: the backgrounds of removed
+  # and added lines are the scheme's error and success colours faded into
+  # its surface, and templates can only paste a colour in, not mix two.
+  # Faded a quarter of the way for a whole changed line and almost half
+  # for the words that changed in it, so the code on top stays readable
+  # in both dark and light schemes.
+  deltaColoursFile = "${config.xdg.stateHome}/caelestia/delta.gitconfig";
+  deltaColours = pkgs.writers.writePython3 "caelestia-delta-colours" { } ''
+    import json
+    import os
+    import sys
+
+    state = os.environ.get("XDG_STATE_HOME")
+    state = state or os.path.expanduser("~/.local/state")
+    try:
+        with open(os.path.join(state, "caelestia", "scheme.json")) as f:
+            scheme = json.load(f)
+    except (OSError, ValueError):
+        sys.exit(0)  # no scheme yet: delta keeps its own colours
+    c = scheme["colours"]
+
+
+    def mix(colour, base, amount):
+        a = [int(c[colour][i:i + 2], 16) for i in (0, 2, 4)]
+        b = [int(c[base][i:i + 2], 16) for i in (0, 2, 4)]
+        return "#" + "".join(
+            f"{round(x * amount + y * (1 - amount)):02x}" for x, y in zip(a, b)
+        )
+
+
+    def hex(colour):
+        return "#" + c[colour][:6]
+
+
+    lines = {
+        "dark": "true" if scheme.get("mode") != "light" else "false",
+        "minus-style": f'syntax "{mix("error", "surface", 0.25)}"',
+        "minus-emph-style": f'syntax "{mix("error", "surface", 0.45)}"',
+        "plus-style": f'syntax "{mix("success", "surface", 0.25)}"',
+        "plus-emph-style": f'syntax "{mix("success", "surface", 0.45)}"',
+        "line-numbers-minus-style": f'"{hex("error")}"',
+        "line-numbers-plus-style": f'"{hex("success")}"',
+        "line-numbers-zero-style": f'"{hex("outline")}"',
+        "line-numbers-left-style": f'"{hex("outlineVariant")}"',
+        "line-numbers-right-style": f'"{hex("outlineVariant")}"',
+        "file-style": f'bold "{hex("primary")}"',
+        "file-decoration-style": f'"{hex("primary")}" ul',
+        "hunk-header-style": f'file line-number "{hex("onSurfaceVariant")}"',
+        "hunk-header-decoration-style": f'"{hex("outlineVariant")}" box',
+        "hunk-header-file-style": f'"{hex("tertiary")}"',
+        "hunk-header-line-number-style": f'"{hex("secondary")}"',
+        "commit-decoration-style": f'"{hex("tertiary")}" box',
+    }
+    out = "[delta]\n" + "".join(f"\t{k} = {v}\n" for k, v in lines.items())
+
+    path = sys.argv[1]
+    try:
+        with open(path) as f:
+            if f.read() == out:
+                sys.exit(0)
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        f.write(out)
+    os.replace(path + ".tmp", path)
+  '';
 
   # Custom fastfetch logo — a horned, winged figure — instead of the NixOS
   # one.
@@ -54,6 +127,10 @@ in
     settings = {
       background_opacity = "0.99";
 
+      # Room between the text and the window's edges, so it doesn't run
+      # into the rounded corners and borders. In points, on every side.
+      window_padding_width = 8;
+
       # Hyprland tiles kitty, so a remembered size means nothing. Newer
       # kitty (0.51; 0.48 didn't) also remembers through this option whether
       # the last window was maximized (~/.cache/kitty/main.json) and asks
@@ -70,8 +147,8 @@ in
     fastfetch  # system-info banner, run by the dots' fish greeting
     btop       # resource monitor, behind the sysmon scratchpad (home/caelestia.nix)
 
-    # The dots' fish config uses these three when they're installed, and
-    # says nothing when they aren't.
+    # The dots' fish config uses these (and lazygit, below) when they're
+    # installed, and says nothing when they aren't.
     #
     # `ls` becomes eza: icons, folders first, one entry per line (and so do
     # the l, ll, la and lla abbreviations, which are `ls` with flags).
@@ -81,10 +158,39 @@ in
     # (`cd nixos`, `cd rag db`) it jumps to the most used folder whose path
     # matches them. `cdi` picks from the matches.
     zoxide
-    # A terminal UI for git: stage lines, commit, branch, rebase. The dots'
-    # `lg` abbreviation.
-    lazygit
   ];
+
+  # A terminal UI for git: stage lines, commit, branch, rebase. The dots'
+  # `lg` abbreviation. Its diffs go through delta, like git's (below);
+  # --paging=never because lazygit scrolls them itself.
+  programs.lazygit = {
+    enable = true;
+    settings.git.pagers = [ { pager = "delta --paging=never"; } ];
+  };
+
+  # delta: git's diffs (git diff, git show, git log -p) with syntax
+  # highlighting, line numbers and the words that changed marked within each
+  # line, in the caelestia scheme's colours (deltaColours above). The code's
+  # own colours come from the terminal's 16 colours ("ansi"), which caelestia
+  # already sets from the scheme. Within the diff, n and N jump between
+  # files.
+  programs.git = {
+    enable = true;
+    includes = [ { path = deltaColoursFile; } ];
+  };
+  programs.delta = {
+    enable = true;
+    enableGitIntegration = true;
+    options = {
+      navigate = true;
+      line-numbers = true;
+      syntax-theme = "ansi";
+    };
+  };
+  caelestia.postHooks = [ "${deltaColours} ${lib.escapeShellArg deltaColoursFile}" ];
+  home.activation.deltaColours = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    $DRY_RUN_CMD ${deltaColours} ${lib.escapeShellArg deltaColoursFile} || true
+  '';
 
   # The dots' fish config.
   xdg.configFile."fish" = {

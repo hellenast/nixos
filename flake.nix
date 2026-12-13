@@ -9,10 +9,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Declarative Flatpak management, used twice: system-wide
-    # (modules/desktop/flatpak.nix) for most apps, and user-scope for
-    # Spotify (modules/home/apps/spotify.nix), which has to be writable for
-    # spicetify to patch it.
+    # Declarative Flatpak management, system-wide
+    # (modules/desktop/flatpak.nix).
     nix-flatpak.url = "github:gmodena/nix-flatpak";
 
     # The desktop shell (bar, launcher, lock screen, dynamic theming...) and
@@ -41,7 +39,7 @@
     };
 
     # Not a flake, just the caelestia dotfiles repo (Hyprland config, fish,
-    # spicetify theme, Thunar/VSCodium/Zen config, ...). The modules use
+    # Thunar/VSCodium/Zen config, ...). The modules use
     # pieces of it directly, some patched.
     caelestia-dots-src = {
       url = "github:caelestia-dots/caelestia";

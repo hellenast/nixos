@@ -40,8 +40,7 @@
     ./desktop/thunar.nix
     ./desktop/disks.nix
     ./desktop/system-monitor.nix
-    # Needed by apps/amazfit.nix, gaming/roblox.nix and home/apps/spotify.nix
-    # (Flatpak installs; nix-flatpak's user-scope one still needs this).
+    # Needed by apps/amazfit.nix and gaming/roblox.nix (Flatpak installs).
     ./desktop/flatpak.nix
     # Its binds go into home/hyprland.nix's Hyprland config. The soundboard
     # profile plays through virtualisation/windows-vm.nix's VM, but the rest

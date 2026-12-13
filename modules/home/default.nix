@@ -53,7 +53,6 @@ in
     ./apps/helium.nix
     ./apps/vscodium.nix
     ./apps/vesktop.nix
-    ./apps/spotify.nix
     ./apps/spotube.nix
     ./apps/zapzap.nix
     ./apps/beeper.nix
@@ -135,7 +134,7 @@ in
   # keeps every other sequence for the locale (á, ã, ü, ...) and overrides
   # just this one. Read by libxkbcommon on both X11 and Wayland.
   #
-  # Known gap: Electron apps (VSCodium, Vesktop, Spotify) ignore
+  # Known gap: Electron apps (VSCodium, Vesktop) ignore
   # ~/.XCompose — they use a compose table built in from the standard locale
   # data — so they still give ć. Fixing that would need an input method
   # daemon (ibus/fcitx), which isn't worth it for one key.
@@ -149,7 +148,7 @@ in
   # Updates flake.lock (nixpkgs, home-manager, caelestia, browsers, ...) and
   # shows what changed. Deliberately doesn't deploy: a bad bump is worth
   # reviewing first, and deploying needs sudo anyway. Flatpaks update on
-  # their own (desktop/flatpak.nix, home/apps/spotify.nix).
+  # their own (desktop/flatpak.nix).
   home.file.".local/bin/update-flake.sh" = {
     executable = true;
     text = ''

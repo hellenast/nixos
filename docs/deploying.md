@@ -144,7 +144,6 @@ Two settings on GitHub make this work (Settings > Actions > General): **"Allow G
 
 **Flatpaks update themselves** via nix-flatpak's timers — no action needed:
 - System-wide apps (Sober, Amazfish): daily, plus a catch-up on every boot (`modules/desktop/flatpak.nix`). Sober refuses to launch on a stale build, hence the frequency.
-- Spotify (user-scope): weekly (`modules/home/apps/spotify.nix`). An update undoes spicetify's patch until the next `spicetify apply`, which runs on every scheme change — if Spotify looks unthemed right after an update, change the wallpaper once or run `spicetify apply`.
 
 **Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on the machines by itself — a bad bump is worth reviewing, and deploying needs `sudo` anyway. Every Monday GitHub opens a pull request with the bump, already built and boot-tested ([Flake input bumps](#flake-input-bumps)); merging it and running `deploy` is the update. To bump by hand instead, `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
 

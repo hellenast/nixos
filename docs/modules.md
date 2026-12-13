@@ -87,7 +87,6 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`apps/helium.nix`** — Helium browser, themed with a Chrome theme generated from the scheme.
 - **`apps/vscodium.nix`** — VSCodium with the dots' settings and theme extension, its theme synced before each launch and on scheme changes, the extensions a new install starts with (Nix IDE, Claude Code, Vue, Biome, SonarLint, GitLens, Containers, Makefile Tools, Draw.io, Excel Viewer), VSCodium as what text, source and config files open in, and a second instance per environment, which that environment's folders open in ([environments.md](environments.md)).
 - **`apps/vesktop.nix`** — Vesktop (Discord), caelestia theme, kept out of the scratchpad toggle and un-maximized on every activation.
-- **`apps/spotify.nix`** — Spotify as a user-scope Flatpak, spicetify with the caelestia theme, re-applied on scheme changes, and the music scratchpad toggle.
 - **`apps/spotube.nix`** — Spotube 6 (open-source music client, packaged here until nixpkgs has it), run from a copy of its binary with the scheme's colours patched in, light/dark following the scheme live.
 - **`apps/zapzap.nix`** — ZapZap (WhatsApp): WhatsApp Web CSS and a patched Qt palette, both from the scheme.
 - **`apps/beeper.nix`** — Beeper (one inbox for WhatsApp, Telegram, Signal, Discord, ...), themed through its own custom CSS file, rendered from the scheme.

@@ -3,12 +3,15 @@
 # Spotube (open-source music client: metadata, audio, lyrics and scrobbling
 # all through plugins), following the caelestia scheme.
 #
-# Spotube 6 has no custom colours: its "Millennium" UI offers three palettes
-# (Blue, Orange, Lime), each with fixed surfaces, and it's a prebuilt
-# GraalVM native image with nothing to inject a theme into. So the scheme's
-# colours are patched into a copy of the binary instead (like spicetify does
-# for Spotify), and that copy is what runs. Light/dark follows live; the
-# colours themselves show on the next launch.
+# "Millennium", Spotube 6's built-in theme, has no custom colours: it offers
+# three palettes (Blue, Orange, Lime), each with fixed surfaces, and Spotube
+# is a prebuilt GraalVM native image with nothing to inject colours into. So
+# the scheme's colours are patched into a copy of the binary instead, and
+# that copy is what runs. Light/dark follows live; the colours themselves
+# show on the next launch.
+#
+# Spotube 6.1 added installable JSON themes, which this doesn't use: it
+# needs Millennium to stay the selected theme.
 let
   # nixpkgs still has Spotube 5, whose package is built around 5's Flutter
   # .deb. 6 is a Compose Multiplatform rewrite: a native image that unpacks
@@ -16,7 +19,7 @@ let
   # ~/.cache/nucleus at runtime and dlopens the rest, so everything those
   # need goes on LD_LIBRARY_PATH rather than just into RPATHs. libvlc plays
   # the audio; it's only bundled in the AppImage.
-  spotubeVersion = "6.0.0";
+  spotubeVersion = "6.2.0";
 
   spotubeLibs = with pkgs; [
     alsa-lib
@@ -60,7 +63,7 @@ let
 
         src = pkgs.fetchurl {
           url = "https://github.com/team-spotube/spotube/releases/download/v${spotubeVersion}/spotube-linux-${spotubeVersion}-x86_64.tar.xz";
-          hash = "sha256-Rg70TPUN5jjo7Nr1p/rRvH+Bzy3Sdth5Tuo0FyZZXn0=";
+          hash = "sha256-FN5agRORNwJ4xFmKCV/vCUy1S+0oseNKJfyD0cgbeZo=";
         };
 
         nativeBuildInputs = with pkgs; [
@@ -90,7 +93,7 @@ let
 
         meta = {
           description = "Open source music client with plugin-based metadata and audio sources";
-          homepage = "https://spotube.cc";
+          homepage = "https://spotube.org";
           license = lib.licenses.agpl3Plus;
           mainProgram = "spotube";
           platforms = [ "x86_64-linux" ];
@@ -121,7 +124,8 @@ let
     ]
 
     W = 0xFFFFFFFF
-    # The six role sets as millennium 0.1.1 (Spotube 6.0.0's) defines them.
+    # The six role sets as millennium defines them (unchanged from Spotube
+    # 6.0.0 to 6.2.0).
     STOCK = {
         ("Blue", "light"): [0xFFE4EDF3, 0xFFF4F8FB, W, 0xFFDCE6ED, 0xFF172C42, 0xFF4A6075, 0xFF98ADBF, W, 0xFF005CB9, 0xFF1675B8, 0xFF003B91, W, 0xFF257B51, 0xFFBC334A, 0x99101E30],
         ("Blue", "dark"): [0xFF09090B, 0xFF18181B, 0xFF27272A, 0xFF111113, 0xFFFAFAFA, 0xFFA1A1AA, 0xFF3F3F46, 0xFF71717A, 0xFF79CFFF, 0xFF1976B9, 0xFF002D74, W, 0xFF7AE2AE, 0xFFFF98A9, 0xBB030912],

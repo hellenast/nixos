@@ -3,8 +3,7 @@
 # System-wide Flatpak, managed declaratively through nix-flatpak. The apps
 # themselves are declared by the modules that use them
 # (services.flatpak.packages): Sober in gaming/roblox.nix, Amazfish in
-# apps/amazfit.nix. Spotify is a separate, user-scope install
-# (home/apps/spotify.nix).
+# apps/amazfit.nix.
 {
   imports = [ inputs.nix-flatpak.nixosModules.nix-flatpak ];
 

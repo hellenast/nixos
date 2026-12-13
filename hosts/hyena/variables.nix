@@ -53,6 +53,6 @@
 
   # --- Modules ---
   # Files in modules/ this machine leaves out, e.g. "gaming/vr.nix" or
-  # "home/apps/spotify.nix". fresh-install.sh's module picker writes this.
+  # "home/apps/spotube.nix". fresh-install.sh's module picker writes this.
   disabledModules = [ ];
 }

@@ -285,8 +285,7 @@ in
       # see seedCaelestiaShellConfig below.
 
       # cli.json. The app modules add to this too: theme.enableDiscord and
-      # toggles.communication (apps/vesktop.nix), theme.enableSpicetify and
-      # toggles.music (apps/spotify.nix), theme.enableChromium
+      # toggles.communication (apps/vesktop.nix), theme.enableChromium
       # (apps/helium.nix).
       cli.settings = {
         theme = {
@@ -297,6 +296,7 @@ in
           enableGtk = true;
           enableQt = true;
           enableZed = false;  # Zed isn't installed
+          enableSpicetify = false;  # nor is Spotify
           iconTheme = "Papirus-Dark";
           iconThemeLight = "Papirus-Light";
           iconThemeDark = "Papirus-Dark";
@@ -311,6 +311,11 @@ in
         toggles.sysmon.btop = {
           command = [ "kitty" "--class" "btop" "-T" "btop" "fish" "-C" "exec btop" ];
         };
+
+        # The dots' music toggle (Super+M) starts Spotify through spicetify
+        # by default, and neither is installed. Disabled, it only shows and
+        # hides the music scratchpad.
+        toggles.music.spotify.enable = false;
       };
     };
 

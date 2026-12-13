@@ -120,8 +120,6 @@ pkgs.testers.runNixOSTest {
             "(virtualisation/windows-vm.nix), and libvirt refuses a device that isn't plugged in.",
         "flatpak-managed-install.service":
             "Installs the system Flatpaks from Flathub (desktop/flatpak.nix), and the VM has no internet.",
-        "user:flatpak-managed-install.service":
-            "The same for the user's Flatpaks (Spotify, home/apps/spotify.nix).",
     }
 
     def failed_units(user_units: bool) -> set[str]:

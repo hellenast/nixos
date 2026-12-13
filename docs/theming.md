@@ -30,24 +30,13 @@ How it works:
 
 - Diffs (`git diff`, `git show`, `git log -p`, and lazygit's) take their colours from the scheme: removed and added lines are the scheme's error and success colours faded into its background, and the code's own highlighting uses the terminal's colours, which caelestia already sets. The colours are written to `~/.local/state/caelestia/delta.gitconfig` on every scheme change and every deploy, and git includes that file.
 
-## Spotify (`home/apps/spotify.nix`)
-
-- Installed as a user-scope Flatpak so spicetify can patch it. Log into Spotify normally on first launch — that also creates `~/.var/app/com.spotify.Client/config/spotify/prefs`, which the next step needs.
-- One-time spicetify setup after that first login (spicetify's own state, not something home-manager writes):
-  ```
-  spicetify config current_theme caelestia color_scheme caelestia prefs_path ~/.var/app/com.spotify.Client/config/spotify/prefs
-  spicetify backup apply
-  ```
-  Skipping this leaves `current_theme`/`color_scheme` blank, and every later `spicetify apply` silently applies no theme at all.
-- No live sync: `spicetify watch` crashes outside the Flatpak sandbox. Spotify is re-patched on every scheme change instead; restart it to see the new colours.
-- A Spotify update undoes the patch until the next scheme change (or `spicetify apply` by hand).
-
 ## Spotube (`home/apps/spotube.nix`)
 
-- Spotube 6 has no custom colours (three fixed palettes), so the scheme's colours are patched into a copy of its binary in `~/.cache/caelestia/spotube`, and the `spotube` command runs that. On btrfs the copy is a reflink and takes next to no space. Delete the directory to drop it; the next launch makes it again.
+- Millennium, Spotube 6's built-in theme, has no custom colours (three fixed palettes), so the scheme's colours are patched into a copy of its binary in `~/.cache/caelestia/spotube`, and the `spotube` command runs that. On btrfs the copy is a reflink and takes next to no space. Delete the directory to drop it; the next launch makes it again.
 - Not live: the copy is redone at launch when the scheme has changed, so a new scheme shows the next time Spotube starts. Light/dark does follow live (the theme mode is kept on "System"), but a switch while Spotube runs shows Spotube's stock palette for the new mode until it restarts.
 - In light mode a few things stay plain white (raised buttons and cards): Spotube shares that white with the rest of the app, so it can't be patched on its own.
 - The palette and theme mode are set in Spotube's settings at launch, so changing them there only lasts until the next launch. The very first start is on the default palette, where text on the accent stays white.
+- Spotube 6.1 added installable themes (Settings > Appearance). The scheme's colours only show on Millennium, the built-in one: with another theme selected, Spotube looks the way that theme says.
 - A Spotube update that moves the colours makes the rebuild fail at `spotube-palettes.json`, rather than silently leaving Spotube unthemed. Its colour table comes from millennium's `theme/Theme.kt` and needs updating with it.
 - Packaged in the module itself until nixpkgs moves past 5.x; a rebuild warns once it has.
 - Spotube 6 doesn't carry anything over from 5: it starts over in `~/.local/share/Spotube` (plugins are a new kind too, so the Spotify one needs installing and logging into again). 5's data is left behind in `~/.local/share/oss.krtirtho.spotube`.

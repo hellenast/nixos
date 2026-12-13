@@ -100,7 +100,6 @@ declare -gA MODULE_NEEDS=(
     [network/home-network.nix]="system/secrets.nix" # the home Wi-Fi names are a sops secret
     [apps/amazfit.nix]="desktop/flatpak.nix"      # a Flatpak app
     [gaming/roblox.nix]="desktop/flatpak.nix"     # a Flatpak app
-    [home/apps/spotify.nix]="desktop/flatpak.nix" # user-scope Flatpak still needs the system service
     [gaming/vr.nix]="gaming/steam.nix"            # ALVR streams SteamVR
     [gaming/trainers.nix]="gaming/steam.nix"      # trainers run inside Steam's Proton games
     [virtualisation/windows-vm.nix]="virtualisation/audio-routing.nix"

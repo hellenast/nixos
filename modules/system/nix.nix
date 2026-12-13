@@ -247,6 +247,67 @@ let
     '';
   };
 
+  # `nixos-pull`: `git pull` for ~/nixos that also copes with the history
+  # on GitHub being rewritten (a commit message reworded, commits
+  # squashed), which a plain `git pull --ff-only` refuses for good on
+  # every machine that had the old commits. The bar's Deploy button
+  # (deploy-from-bar, below) and deploy-laptops (system/ssh.nix) pull with
+  # it; it can be run by hand too.
+  #
+  # - Behind GitHub only: a fast-forward, as before.
+  # - Ahead only: nothing to pull (local commits not pushed yet).
+  # - Both sides moved (a rewrite, or commits made on two machines): the
+  #   local commits are rebased onto GitHub's. git leaves out the ones
+  #   whose changes are already there, which is every commit a rewrite
+  #   only reworded, so after a rewrite the old copies just go away;
+  #   commits that exist only here are kept, on top. Uncommitted changes
+  #   are stashed and put back. If anything conflicts, the rebase is
+  #   undone and the checkout is left exactly as it was, with a message
+  #   saying so: nothing is ever thrown away.
+  nixosPull = pkgs.writeShellApplication {
+    name = "nixos-pull";
+    runtimeInputs = [ pkgs.git pkgs.coreutils ];
+    text = ''
+      repo="''${1:-$HOME/nixos}"
+      cd "$repo"
+      if ! upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null); then
+        echo "nixos-pull: $repo's branch has no upstream to pull from." >&2
+        exit 1
+      fi
+      GIT_TERMINAL_PROMPT=0 git fetch --quiet "''${upstream%%/*}"
+
+      if git merge-base --is-ancestor HEAD "$upstream"; then
+        if [ "$(git rev-parse HEAD)" = "$(git rev-parse "$upstream")" ]; then
+          echo "Already up to date."
+        else
+          git merge --ff-only --quiet "$upstream"
+          echo "Updated to $(git rev-parse --short HEAD)."
+        fi
+        exit 0
+      fi
+      if git merge-base --is-ancestor "$upstream" HEAD; then
+        echo "Nothing to pull: $(git rev-list --count "$upstream..HEAD") local commit(s) not pushed yet."
+        exit 0
+      fi
+
+      echo "$upstream and the local branch have both moved (a rewrite on GitHub, or new commits on both sides)."
+      echo "Moving the local commits onto $upstream; those already there are left out."
+      if git -c advice.skippedCherryPicks=false -c advice.mergeConflict=false rebase --autostash --quiet "$upstream"; then
+        kept=$(git rev-list --count "$upstream..HEAD")
+        if [ "$kept" -eq 0 ]; then
+          echo "Done: now at $(git rev-parse --short HEAD), with no local commits left over."
+        else
+          echo "Done: $kept local commit(s) kept on top of $upstream (not pushed yet)."
+        fi
+      else
+        git rebase --abort 2> /dev/null || true
+        echo "nixos-pull: local commits conflict with $upstream; nothing was changed." >&2
+        echo "Sort it out by hand: cd $repo && git rebase $upstream" >&2
+        exit 1
+      fi
+    '';
+  };
+
   # `nixos-updates`: counts the commits in ~/nixos that this machine isn't
   # running yet: the ones on GitHub (fetched first) and the local ones
   # alike, since the commit the running system was built from (its
@@ -301,6 +362,20 @@ let
           fi
         fi
 
+        # After a rewrite on GitHub (system/nix.nix's nixos-pull), the
+        # running commit is no longer in the history, and every commit
+        # since the rewrite's start would count as not deployed, even the
+        # ones only reworded. A rewrite that only rewords keeps each
+        # commit's files (its tree), so the commit in the current history
+        # with the running one's tree stands in for it.
+        if ! git -C "$repo" merge-base --is-ancestor "$running" HEAD 2> /dev/null; then
+          tree=$(git -C "$repo" rev-parse "$running^{tree}")
+          same=$(git -C "$repo" log --all --format='%H %T' | while read -r commit t; do
+            if [ "$t" = "$tree" ] && git -C "$repo" merge-base --is-ancestor "$commit" HEAD; then echo "$commit"; break; fi
+          done)
+          [ -z "$same" ] || running=$same
+        fi
+
         refs=(HEAD)
         if upstream=$(git -C "$repo" rev-parse --verify --quiet '@{upstream}'); then
           refs+=("$upstream")
@@ -333,7 +408,8 @@ let
   };
 
   # `deploy-from-bar`: what the bar popout's Deploy button runs. With only
-  # wallpaper changes waiting, just wallpapers-sync. Otherwise `git pull`, then
+  # wallpaper changes waiting, just wallpapers-sync. Otherwise `nixos-pull`
+  # (git pull, rewrites on GitHub included), then
   # `deploy`, which asks for the password through polkit's dialog, since
   # there's no terminal. Says how it went in a notification; the output goes
   # to the journal (journalctl --user -t deploy-from-bar). Started by the
@@ -341,7 +417,7 @@ let
   # session and polkit knows which agent should ask.
   deployFromBar = pkgs.writeShellApplication {
     name = "deploy-from-bar";
-    runtimeInputs = [ deploy nixosUpdates pkgs.git pkgs.jq pkgs.libnotify pkgs.util-linux pkgs.coreutils config.systemd.package ];
+    runtimeInputs = [ deploy nixosUpdates nixosPull pkgs.git pkgs.jq pkgs.libnotify pkgs.util-linux pkgs.coreutils config.systemd.package ];
     text = ''
       repo="$HOME/nixos"
       state="${updatesState}"
@@ -369,7 +445,7 @@ let
         fi
       fi
 
-      if ! out=$(git -C "$repo" pull --ff-only 2>&1); then
+      if ! out=$(nixos-pull "$repo" 2>&1); then
         echo "$out"
         notify-send -a NixOS -u critical "Deploy: git pull failed" "$out"
         exit 1
@@ -461,7 +537,7 @@ in
   # prebuilt from the cache; only what's specific to the Pi runs emulated.
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-  environment.systemPackages = [ deploy nixosUpdates deployFromBar deployPolkitAction restartShell ];
+  environment.systemPackages = [ deploy nixosUpdates nixosPull deployFromBar deployPolkitAction restartShell ];
 
   systemd.user.services.nixos-updates = {
     description = "Count the ~/nixos commits not deployed on this machine";

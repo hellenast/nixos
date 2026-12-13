@@ -36,19 +36,29 @@ deploy-laptops                      # every machine in hosts/ but the desktop
 deploy-laptops hyena-lt-intel       # only the ones named
 ```
 
-For each one it runs `git pull` in the laptop's `~/nixos`, builds the pulled commit's system on the desktop, copies it over, and switches the laptop to it as root, through the SSH key the desktop already logs in with ([machines.md](machines.md)). hyena-lt-intel, with its 3.5 GiB, never builds a big system itself. Push first: the laptops pull from GitHub.
+For each one it runs `nixos-pull` (below) in the laptop's `~/nixos`, builds the pulled commit's system on the desktop, copies it over, and switches the laptop to it as root, through the SSH key the desktop already logs in with ([machines.md](machines.md)). hyena-lt-intel, with its 3.5 GiB, never builds a big system itself. Push first: the laptops pull from GitHub.
 
 - The laptops have no fixed address. Each one announces its name over mDNS, so it's asked for as `<name>.local` first; one that doesn't answer that way is looked for by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped: away from the home Wi-Fi, its SSH port is closed (`modules/network/home-network.nix`).
 - It only accepts a laptop that answers with the host key pinned in its `hosts/<name>/variables.nix` (`sshHostKey`), whatever its address or the name it claims. A laptop without one is skipped with the command that prints its key; a reinstalled laptop gets a new key, which `fresh-install.sh` pins by itself (commit, push, deploy the desktop).
-- A `git pull` that can't fast-forward (local changes or commits on the laptop) skips that laptop.
+- A pull that fails (local commits on the laptop that conflict with GitHub's) skips that laptop.
 - A laptop already running that commit's system is skipped. Both sides build from git, so the laptop's own `deploy` of a commit and `deploy-laptops`' give the same system.
 - If the build on the desktop fails, the laptop is skipped; its own `deploy` can still build it.
+
+### When GitHub's history is rewritten
+
+Rewording or squashing commits that were already pushed (and force-pushing them) leaves every machine's `~/nixos` with the old commits, and a plain `git pull --ff-only` then refuses for good. The Deploy button and `deploy-laptops` pull with `nixos-pull` instead (`modules/system/nix.nix`), which also works by hand (`nixos-pull`):
+
+- Behind GitHub: a fast-forward, as usual.
+- Both sides moved: the local commits are rebased onto GitHub's. Commits whose changes are already there are dropped, which after a rewrite is every old copy, and commits that exist only on that machine are kept on top. Uncommitted changes are stashed and put back.
+- A conflict: the rebase is undone, nothing changes, and it says so; `cd ~/nixos && git rebase origin/main` sorts it out by hand.
+
+The bar's count copes too: the running system's commit is gone from the history after a rewrite, so the commit with the same files stands in for it, and commits that were only reworded don't show as not deployed.
 
 ### What's not deployed yet
 
 Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit the running system was built from. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!", with a **Check now** button that checks GitHub right away instead of waiting for the timer.
 
-**Clicking it deploys them**: `deploy-from-bar` runs `git pull --ff-only`, then `deploy`, which asks for the password in polkit's dialog as soon as the pull is done, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
+**Clicking it deploys them**: `deploy-from-bar` runs `nixos-pull` (below), then `deploy`, which asks for the password in polkit's dialog as soon as the pull is done, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification says how it went. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 
 **Wallpapers count too**: the same check asks Proton Drive what `wallpapers-sync` would do ([theming.md](theming.md#wallpapers-proton-drive-wallpapers-sync)), without downloading anything. Wallpapers added, changed or deleted in the Drive's Wallpapers folder add to the badge, and the popout says how many. With only those waiting (no commit to deploy), Deploy just brings them down: no rebuild, no password.
 

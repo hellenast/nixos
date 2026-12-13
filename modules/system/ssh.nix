@@ -156,8 +156,11 @@ let
         to=("''${ssh_opts[@]}" -o "HostKeyAlias=$machine")
         export NIX_SSHOPTS="''${to[*]}"
 
-        if ! ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos pull --ff-only'; then
-          echo "git pull failed there (local changes or commits?); skipped."
+        # nixos-pull (system/nix.nix) copes with GitHub's history being
+        # rewritten; a laptop still on a system from before it existed
+        # pulls the old way.
+        if ! ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/nixos-pull ]; then /run/current-system/sw/bin/nixos-pull; else git -C ~/nixos pull --ff-only; fi'; then
+          echo "Pulling failed there (local commits that conflict with GitHub's?); skipped."
           failed+=("$machine")
           continue
         fi

@@ -13,6 +13,7 @@
     # --- System: disk, boot, hardware, core services ---
     ./system/disko.nix
     ./system/boot.nix
+    ./system/branding.nix
     ./system/gpu.nix
     ./system/hardware.nix
     ./system/base.nix

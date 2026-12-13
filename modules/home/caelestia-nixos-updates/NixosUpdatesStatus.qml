@@ -21,9 +21,13 @@ Item {
 
     readonly property bool upToDate: NixosUpdates.pending === 0 && !NixosUpdates.deploying
 
-    // Room above the icon for the badge's overhang.
+    // Room above the icon for the badge's overhang. With an icon above
+    // this one (the health icon, home/caelestia.nix), the gap to it is
+    // shortened by as much, so the spacing matches the other icons'.
+    readonly property real badgeOverhang: badge.height / 3
+
     implicitWidth: icon.implicitWidth
-    implicitHeight: icon.implicitHeight + badge.height / 3
+    implicitHeight: icon.implicitHeight + badgeOverhang
 
     Item {
         anchors.fill: parent

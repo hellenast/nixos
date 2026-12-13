@@ -195,7 +195,7 @@ in
 
                   NixosUpdatesStatus {
                       Layout.alignment: Qt.AlignHCenter
-                      Layout.topMargin: root.lastPresent >= 0 || SystemHealth.available ? root.spacing : 0
+                      Layout.topMargin: root.lastPresent >= 0 || SystemHealth.available ? root.spacing - badgeOverhang : 0
                       colour: root.colour
                   }
               }

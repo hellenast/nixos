@@ -17,7 +17,8 @@ Run it as your own user. The build runs as you, with no password; only the switc
 - **Only what git has is built**: committed files, plus uncommitted changes to files git already tracks. A new file is left out until it's `git add`ed; `deploy` lists the ones it leaves out. Building from git is what makes the same commit give the same system on every machine (`deploy-laptops` relies on it).
 - The commit goes into the system: `nixos-version --configuration-revision` shows it, with `-dirty` after it when the build included uncommitted changes. The bar's count starts from it.
 - It builds the `nixosConfigurations` entry named after the machine's hostname: its folder in `hosts/` ([machines.md](machines.md)).
-- `/etc/nixos` isn't used anymore. Earlier deploys built from a copy there, and the installer still puts one there. It's harmless, and `sudo rm -rf /etc/nixos` clears it.
+- `/etc/nixos` isn't used anymore. Earlier deploys built from a copy there, and installs from before the installer stopped writing one have it. It's harmless, and `sudo rm -rf /etc/nixos` clears it.
+- A `~/nixos` with no `.git` (installed from the downloaded zip) is built as the folder it is, every file in it. It has no commits, so the bar has nothing to count.
 
 By hand, which is also how the first deploy goes on a machine that doesn't have the command yet:
 
@@ -42,6 +43,7 @@ For each one it runs `nixos-pull` (below) in the laptop's `~/nixos`, builds the 
 - It only accepts a laptop that answers with the host key pinned in its `hosts/<name>/variables.nix` (`sshHostKey`), whatever its address or the name it claims. A laptop without one is skipped with the command that prints its key; a reinstalled laptop gets a new key, which `fresh-install.sh` pins by itself (commit, push, deploy the desktop).
 - A pull that fails (local commits on the laptop that conflict with GitHub's) skips that laptop.
 - A laptop already running that commit's system is skipped. Both sides build from git, so the laptop's own `deploy` of a commit and `deploy-laptops`' give the same system.
+- A laptop whose `~/nixos` has uncommitted changes to tracked files is skipped, and says so: the desktop builds the commit alone, and switching to that would take those changes out of the running system. Commit or discard them there, or run its own `deploy`.
 - If the build on the desktop fails, the laptop is skipped; its own `deploy` can still build it.
 
 ### When GitHub's history is rewritten

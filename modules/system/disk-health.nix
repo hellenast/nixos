@@ -72,7 +72,9 @@ let
           # Backups from before backup.nix recorded this: the newest
           # snapshot in the repository.
           if [ "$last" -eq 0 ]; then
-            last=$(find "$state/restic-${hostname}/snapshots" -type f -printf '%T@\n' 2> /dev/null \
+            # No repository yet (signed in, the first backup still to
+            # come): find fails, which mustn't end the script.
+            last=$({ find "$state/restic-${hostname}/snapshots" -type f -printf '%T@\n' 2> /dev/null || true; } \
               | sort -n | tail -1 | cut -d. -f1)
             last=''${last:-0}
           fi

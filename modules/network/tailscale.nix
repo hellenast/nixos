@@ -9,11 +9,29 @@
 let
   # The ports open to the tailnet: the Ragnarok ones below, and nothing
   # else.
-  tailnet = config.networking.firewall.interfaces.tailscale0;
+  firewall = config.networking.firewall;
+  tailnet = firewall.interfaces.tailscale0;
   chain = "nixos-fw-tailscale";
+  # The rules below end in built-in targets (ACCEPT, LOG, DROP, REJECT),
+  # never in the NixOS firewall's own chains (nixos-fw-accept,
+  # nixos-fw-log-refuse). The firewall deletes and recreates those each
+  # time it loads, which fails while another chain points at them; only
+  # the stop commands below empty this one first. A generation without
+  # them (a rollback to before this module, or one that leaves it out)
+  # would fail to load and end with the firewall off.
   accept = proto: ports: lib.concatMapStrings (port: ''
-    "$iptables" -w -A ${chain} -p ${proto} --dport ${toString port} -j nixos-fw-accept
+    "$iptables" -w -A ${chain} -p ${proto} --dport ${toString port} -j ACCEPT
   '') ports;
+  # What nixos-fw-log-refuse does: a log line for new TCP connections,
+  # then dropped, or rejected where the firewall is set to.
+  refuse = lib.optionalString firewall.logRefusedConnections ''
+    "$iptables" -w -A ${chain} -p tcp --syn -j LOG --log-level info --log-prefix "refused connection: "
+  '' + (if firewall.rejectPackets then ''
+    "$iptables" -w -A ${chain} -p tcp ! --syn -j REJECT --reject-with tcp-reset
+    "$iptables" -w -A ${chain} -j REJECT
+  '' else ''
+    "$iptables" -w -A ${chain} -j DROP
+  '');
 in
 {
   services.tailscale = {
@@ -44,7 +62,7 @@ in
       "$iptables" -w -N ${chain} 2> /dev/null || "$iptables" -w -F ${chain}
       "$iptables" -w -A ${chain} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
       ${accept "tcp" tailnet.allowedTCPPorts}${accept "udp" tailnet.allowedUDPPorts}
-      "$iptables" -w -A ${chain} -j nixos-fw-log-refuse
+      ${refuse}
       "$iptables" -w -I nixos-fw 1 -i tailscale0 -j ${chain}
     done
   '';

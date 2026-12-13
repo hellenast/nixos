@@ -40,6 +40,8 @@ let
   # memory (hyena-lt-intel) never builds a big system itself. It's the
   # same system the laptop's own `deploy` would build from that commit
   # (both build it from git), so a laptop already running it is skipped.
+  # Its own `deploy` also builds uncommitted changes, which a build here
+  # can't see: a laptop that has any is skipped too, and says so.
   deployLaptops = pkgs.writeShellApplication {
     name = "deploy-laptops";
     runtimeInputs = [ config.nix.package pkgs.git pkgs.openssh pkgs.iproute2 pkgs.coreutils pkgs.gnused pkgs.getent ];
@@ -75,7 +77,11 @@ let
       # Only those keys, checked against the machine's name rather than
       # its address (HostKeyAlias, set per machine below): one that answers
       # with any other key is refused, whatever it calls itself.
+      # ServerAlive: a laptop that stops answering mid-command (asleep, out
+      # of range) is given up on after 2 minutes instead of holding up the
+      # ones after it.
       ssh_opts=(-o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=yes
+        -o ServerAliveInterval=15 -o ServerAliveCountMax=8
         -o UserKnownHostsFile=${knownHostsFile} -o GlobalKnownHostsFile=/dev/null)
       tmp=$(mktemp -d)
       trap 'rm -rf "$tmp"' EXIT
@@ -166,6 +172,17 @@ let
         fi
         rev=$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos rev-parse HEAD')
 
+        # What's built here is that commit and nothing else. Its own
+        # `deploy` also builds uncommitted changes to tracked files, and
+        # switching it to the bare commit would quietly take those out of
+        # the running system.
+        if [ -n "$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos status --porcelain --untracked-files=no')" ]; then
+          echo "Its ~/nixos has uncommitted changes, which a build here would leave out; skipped."
+          echo "Commit or discard them there, or run its own deploy."
+          failed+=("$machine")
+          continue
+        fi
+
         if ! git -C "$repo" cat-file -e "$rev^{commit}" 2> /dev/null; then
           echo "Commit ''${rev:0:7} isn't in this repo (not pushed?); skipped. Its own deploy can do it."
           failed+=("$machine")
@@ -190,14 +207,15 @@ let
         # --no-check-sigs: what's built here has no signature (only
         # cache.nixos.org's downloads do), and the machine would refuse
         # it. It accepts the flag from root, which it trusts.
-        # Then what `deploy` does there (its deploy-system): the boot
+        # Then what `deploy` does there, with the same deploy-system
+        # (system/nix.nix), the one in the system just copied: the boot
         # entry, and switch-to-configuration as a unit, so it finishes even
-        # if the switch restarts the network under this connection.
+        # if the switch restarts the network under this connection. It
+        # says `ready` (not shown), then takes the system's path on stdin.
         # $out is meant to expand here, before the command goes over.
         # shellcheck disable=SC2029
         if nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out" \
-          && ssh "''${to[@]}" "root@$addr" \
-            "nix-env -p /nix/var/nix/profiles/system --set $out && systemd-run -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER --collect --no-ask-password --pipe --quiet --service-type=exec --unit=nixos-rebuild-switch-to-configuration $out/bin/switch-to-configuration switch"; then
+          && echo "$out" | ssh "''${to[@]}" "root@$addr" "$out/sw/bin/deploy-system switch" > /dev/null; then
           echo "Switched $machine."
           # If someone's logged in: its bar restarts if it has a new version
           # (system/nix.nix).
@@ -205,10 +223,11 @@ let
           # Its wallpapers follow their Proton Drive folder (drive-sync,
           # system/backup.nix), on laptops that have the command and are
           # signed in.
-          ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/drive-sync ]; then /run/current-system/sw/bin/drive-sync; fi' || true
+          ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/drive-sync ]; then timeout 15m /run/current-system/sw/bin/drive-sync; fi' || true
           # Its bar's count follows, Drive files included, before this
-          # machine counts as done: starting the service waits for it.
-          ssh "''${to[@]}" "$user@$addr" 'systemctl --user start nixos-updates.service' 2> /dev/null || true
+          # machine counts as done: starting the service waits for it, for
+          # 3 minutes at most, as the Drive sync above gets 15.
+          ssh "''${to[@]}" "$user@$addr" 'timeout 3m systemctl --user start nixos-updates.service' 2> /dev/null || true
         else
           echo "Switching $machine failed."
           failed+=("$machine")

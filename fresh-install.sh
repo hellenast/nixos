@@ -49,8 +49,7 @@
 #      --build-elsewhere), nixos-install builds nothing: the script waits
 #      there for another machine to build the system and copy it in
 #      (installer/build-for.sh), then only puts it in place.
-#  12. Copies the config to /etc/nixos (the deploy copy, docs/deploying.md),
-#      the collected tokens to ~/.config/sops/incoming, where `secrets init`
+#  12. Copies the collected tokens to ~/.config/sops/incoming, where `secrets init`
 #      takes them in after the first login (modules/home/secrets.nix),
 #      and the whole repo, .git included if the stick had it, to ~/nixos,
 #      where `git status`/`git diff` show what this script changed. Carries
@@ -2122,13 +2121,6 @@ set_passwords() {
 place_config() {
     step "Putting the config in place"
     local home=$TARGET/home/$USERNAME owner
-    mkdir -p "$TARGET/etc/nixos"
-    cp -r "$CONFIG_DIR"/*.nix "$CONFIG_DIR"/modules "$CONFIG_DIR"/hosts "$TARGET/etc/nixos/"
-    if [[ -d $CONFIG_DIR/secrets ]]; then cp -r "$CONFIG_DIR"/secrets "$TARGET/etc/nixos/"; fi
-    # Its own lock file (docs/deploying.md): the one this install was built with.
-    if [[ -f $CONFIG_DIR/flake.lock ]]; then cp "$CONFIG_DIR"/flake.lock "$TARGET/etc/nixos/"; fi
-    ok "/etc/nixos: the deploy copy, as installed."
-
     owner=$(awk -F: -v user="$USERNAME" '$1 == user { print $3 ":" $4 }' "$TARGET/etc/passwd")
     if [[ -z $owner ]]; then
         warn "No user $USERNAME in the new system, so no ~/nixos."
@@ -2138,6 +2130,21 @@ place_config() {
     mkdir -p "$home/nixos"
     cp -a "$SRC_COPY"/. "$home/nixos"/
     cp -a "$CONFIG_DIR"/. "$home/nixos"/
+    # `deploy` builds what git has (docs/deploying.md), and a file git has
+    # never heard of is left out: a new machine's hosts/<name>/ folder,
+    # which this script has just written, would make the first deploy fail
+    # for not finding the machine. Marked as "to be added" (-N), nothing
+    # more: they still show as changes in `git status` and `git diff`.
+    # Before the chown, which hands git's own files over too.
+    if [[ -d $home/nixos/.git ]] && command -v git >/dev/null; then
+        local entry
+        local -a tracked=('*.nix')
+        for entry in flake.lock modules hosts secrets; do
+            if [[ -e $home/nixos/$entry ]]; then tracked+=("$entry"); fi
+        done
+        git -c safe.directory='*' -C "$home/nixos" add -N -- "${tracked[@]}" 2>/dev/null \
+            || warn "Couldn't tell git about the new files in ~/nixos; \`git add\` them there before the first \`deploy\`."
+    fi
     chown -R "$owner" "$home/nixos"
     if [[ -d $SRC_COPY/.git ]]; then
         ok "/home/$USERNAME/nixos: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."

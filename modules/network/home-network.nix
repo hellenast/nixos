@@ -33,8 +33,13 @@ let
   chain = "nixos-fw-home";
   secret = config.sops.secrets.home-wifi.path;
 
+  # Straight to ACCEPT, not the firewall's own nixos-fw-accept chain: it
+  # deletes and recreates that one each time it loads, which fails while
+  # this chain points at it, unless the stop commands below emptied it
+  # first. A generation without them (a rollback to before this module)
+  # would fail to load and end with the firewall off.
   homeRules = lib.concatMapStrings (rule: ''
-    "$iptables" -w -A ${chain} -i "$device" ${rule} -j nixos-fw-accept
+    "$iptables" -w -A ${chain} -i "$device" ${rule} -j ACCEPT
   '') (
     map (port: "-p tcp --dport ${toString port}") config.services.openssh.ports
     ++ [

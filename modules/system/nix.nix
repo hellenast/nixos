@@ -175,16 +175,24 @@ let
         exit 1
       fi
 
-      untracked=$(git -C "$repo" ls-files --others --exclude-standard -- flake.nix flake.lock '*.nix' modules hosts secrets)
-      if [ -n "$untracked" ]; then
-        echo "deploy: not in git, so left out of the build (git add them to include them):" >&2
-        while IFS= read -r file; do echo "  $file" >&2; done <<< "$untracked"
+      # A git checkout is built as git has it. A ~/nixos without .git
+      # (installed from the downloaded zip, fresh-install.sh) is built as
+      # the folder it is, every file in it.
+      if git -C "$repo" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+        flake="git+file://$repo"
+        untracked=$(git -C "$repo" ls-files --others --exclude-standard -- flake.nix flake.lock '*.nix' modules hosts secrets)
+        if [ -n "$untracked" ]; then
+          echo "deploy: not in git, so left out of the build (git add them to include them):" >&2
+          while IFS= read -r file; do echo "  $file" >&2; done <<< "$untracked"
+        fi
+      else
+        flake="path:$repo"
       fi
 
       # Named after the machine's folder in hosts/, which is its hostname.
       attr="nixosConfigurations.$(cat /proc/sys/kernel/hostname).config.system.build.toplevel"
       if [ "$action" = dry-build ]; then
-        nix build --dry-run --no-link --option warn-dirty false "git+file://$repo#$attr"
+        nix build --dry-run --no-link --option warn-dirty false "$flake#$attr"
         exit 0
       fi
 
@@ -217,7 +225,7 @@ let
       # sees no path and stops too. Without Nix's "Git tree is dirty"
       # warning: building uncommitted changes is what deploy is for, and
       # the bar already shows a system built from them.
-      out=$(nix build --no-link --print-out-paths --option warn-dirty false "git+file://$repo#$attr")
+      out=$(nix build --no-link --print-out-paths --option warn-dirty false "$flake#$attr")
 
       before=$(readlink -f /run/current-system)
       echo "$out" >&"$to_root"
@@ -240,15 +248,20 @@ let
       # the deploy. Before the count below, which counts files waiting on
       # the Drive too.
       if [ "$action" != boot ] && [ -x /run/current-system/sw/bin/drive-sync ]; then
-        /run/current-system/sw/bin/drive-sync || true
+        timeout 15m /run/current-system/sw/bin/drive-sync || true
       fi
 
       # deploy is done once the bar's count follows the new system, not
       # before: starting the service waits for the count to finish (about
       # 8 seconds), so the badge is already gone when the prompt comes
       # back. deploy-from-bar counts itself, after releasing its lock.
+      #
+      # The switch is done by now, so nothing after it may hold deploy
+      # forever on a connection to GitHub or Proton that stalls: the Drive
+      # sync above gets 15 minutes, the count 3 (it takes care of its own
+      # steps too, and the service has the same limit).
       if [ -z "''${DEPLOY_FROM_BAR:-}" ]; then
-        systemctl --user start nixos-updates.service 2> /dev/null || true
+        timeout 3m systemctl --user start nixos-updates.service 2> /dev/null || true
       fi
     '';
   };
@@ -334,12 +347,14 @@ let
       # Check now, started while deploy-from-bar still held its lock.
       # Overlapping, that one could finish last and leave "deploying" on
       # for good, and the bar's icon saying so.
+      # It waits 2 minutes for a run ahead of it, then gives up: one
+      # stuck there mustn't keep a deploy from ever finishing.
       exec 8> "$state/updates.lock"
-      flock 8
+      flock -w 120 8
 
       # Offline: counts against what was fetched last time.
       if [ -d "$repo/.git" ]; then
-        GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch --quiet origin 2> /dev/null || true
+        GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$repo" fetch --quiet origin 2> /dev/null || true
       fi
 
       # deploy-from-bar holds this lock while it runs; the bar shows it.
@@ -375,9 +390,11 @@ let
         # with the running one's tree stands in for it.
         if ! git -C "$repo" merge-base --is-ancestor "$running" HEAD 2> /dev/null; then
           tree=$(git -C "$repo" rev-parse "$running^{tree}")
+          # `|| true`: stopping at the match can cut git log off while
+          # it's still writing (a long history), which isn't a failure.
           same=$(git -C "$repo" log --all --format='%H %T' | while read -r commit t; do
             if [ "$t" = "$tree" ] && git -C "$repo" merge-base --is-ancestor "$commit" HEAD; then echo "$commit"; break; fi
-          done)
+          done || true)
           [ -z "$same" ] || running=$same
         fi
 
@@ -398,7 +415,7 @@ let
       # reached.
       drive='{"added": [], "changed": [], "removed": []}'
       if [ -x /run/current-system/sw/bin/drive-sync ]; then
-        plan=$(/run/current-system/sw/bin/drive-sync --check 2> /dev/null || true)
+        plan=$(timeout 60 /run/current-system/sw/bin/drive-sync --check 2> /dev/null || true)
         if echo "$plan" | jq -e 'has("added")' > /dev/null 2>&1; then
           drive=$plan
         fi
@@ -452,7 +469,7 @@ let
       finish() {
         trap - EXIT
         exec 9>&-
-        nixos-updates || mark false
+        timeout 3m nixos-updates || mark false
       }
       trap finish EXIT
 
@@ -470,7 +487,7 @@ let
       if [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
         && [ "$(jq -r '.dirty // false' "$state/status.json" 2> /dev/null)" = false ] \
         && [ -x /run/current-system/sw/bin/drive-sync ]; then
-        if out=$(/run/current-system/sw/bin/drive-sync 2>&1); then
+        if out=$(timeout 15m /run/current-system/sw/bin/drive-sync 2>&1); then
           echo "$out"
           finish
           notify-send -a SuccubiShell -i succubus "Synced from Proton Drive" "$out"
@@ -478,12 +495,15 @@ let
         fi
       fi
 
-      if ! out=$(nixos-pull "$repo" 2>&1); then
+      # Nothing to pull into a ~/nixos without .git (deploy, above).
+      if [ -d "$repo/.git" ]; then
+        if ! out=$(nixos-pull "$repo" 2>&1); then
+          echo "$out"
+          notify-send -a SuccubiShell -i succubus -u critical "Deploy: git pull failed" "$out"
+          exit 1
+        fi
         echo "$out"
-        notify-send -a SuccubiShell -i succubus -u critical "Deploy: git pull failed" "$out"
-        exit 1
       fi
-      echo "$out"
 
       if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
         finish
@@ -571,13 +591,18 @@ in
   # prebuilt from the cache; only what's specific to the Pi runs emulated.
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
-  environment.systemPackages = [ deploy nixosUpdates nixosPull deployFromBar deployPolkitAction restartShell ];
+  # deploy-system too: deploy-laptops (system/ssh.nix) runs the one in the
+  # system it has just copied over.
+  environment.systemPackages = [ deploy deploySystem nixosUpdates nixosPull deployFromBar deployPolkitAction restartShell ];
 
   systemd.user.services.nixos-updates = {
     description = "Count the ~/nixos commits not deployed on this machine";
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${nixosUpdates}/bin/nixos-updates";
+      # A oneshot has no start limit by default, and deploy waits for
+      # this one.
+      TimeoutStartSec = "3min";
     };
   };
   systemd.user.timers.nixos-updates = {

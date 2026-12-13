@@ -296,7 +296,10 @@ in
         exit 0
       fi
       printf '%s' "$text" | wl-copy
-      notify-send -a OCR "Text copied" "$(printf '%s' "$text" | head -c 200)"
+      # The first 200 characters, not bytes: a cut inside an accented
+      # letter isn't valid text, and the notification is refused. The
+      # text is copied by now either way.
+      notify-send -a OCR "Text copied" "''${text:0:200}" || true
     '';
   };
 

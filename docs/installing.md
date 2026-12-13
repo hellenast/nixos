@@ -104,9 +104,8 @@ It asks everything up front and writes nothing to any disk until you type YES:
 
 Then a summary, and it asks you to type YES. From there, the only thing left to type is the LUKS passphrase: disko partitions, encrypts and mounts the disk, asking for it twice — pick one you're happy typing on every boot. Then it installs the age key, runs `nixos-install` — several GiB of downloads plus a few packages built from source (the caelestia shell, quickshell, Millennium), so on a laptop allow an hour or more; Nix's status line keeps moving, Alt+F2 opens another console to look around, and on machines with under 16 GB of RAM it builds fewer things at once — sets the passwords, and:
 
-- puts the deploy copy the system was built from in `/etc/nixos` ([deploying.md](deploying.md)), `flake.lock` included;
 - puts the tokens from the stick, if it had any, in `~/.config/sops/incoming`, readable by you only: `secrets init` after the first login encrypts them and removes the plain copies (every terminal says so until then);
-- puts the whole repo in `~/nixos`, where `git status` and `git diff` show exactly what it changed (the machine's variables and hardware config, or a whole new machine) — commit or revert as you like;
+- puts the whole repo in `~/nixos`, where `git status` and `git diff` show exactly what it changed (the machine's variables and hardware config, or a whole new machine) — commit or revert as you like. New files are marked for git as to be added, so the first `deploy` builds them too ([deploying.md](deploying.md));
 - carries over network connections made in the ISO, and makes the new install the next boot, so a stick left in doesn't boot the ISO again.
 
 It offers to reboot at the end.

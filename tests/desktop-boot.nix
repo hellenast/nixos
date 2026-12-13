@@ -54,6 +54,13 @@ pkgs.testers.runNixOSTest {
     # what's up on the internet that day.
     virtualisation.restrictNetwork = true;
 
+    # /home is snapshotted hourly on the real machine (system/snapshots.nix),
+    # where it's a btrfs subvolume. The VM's isn't, so a snapshot or the
+    # cleanup would fail, and only in a run that crosses the hour or lasts
+    # past ten minutes: a test that fails now and then for nothing.
+    systemd.timers.snapper-timeline.enable = false;
+    systemd.timers.snapper-cleanup.enable = false;
+
     # --- Disk ---
     # disko describes the real disk: LUKS on the NVMe, btrfs subvolumes, a
     # swapfile (system/disko.nix). None of it exists in the VM, which

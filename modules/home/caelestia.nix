@@ -216,6 +216,14 @@ in
           substituteInPlace services/Brightness.qml \
             --replace-fail '["brightnessctl", "s", `''${rounded}%`]' '["brightnessctl", "s", `''${Math.max(1, rounded)}%`]'
 
+          # The logo at the top of the bar (system/branding.nix), bigger:
+          # 32px of the bar's 40 instead of 19. Upstream sizes a distro
+          # logo for a compact glyph like the snowflake, and ours is mostly
+          # wingspan, so at 19px the heart was a few pixels. The caelestia
+          # logo's own size (1.6) is left alone.
+          substituteInPlace modules/bar/components/OsIcon.qml \
+            --replace-fail 'Tokens.font.body.large.pointSize * 1.2)' 'Tokens.font.body.large.pointSize * 2)'
+
           # quickshell never stops a Process's command when it exits, on
           # SIGTERM or SIGKILL, so every bar that ended (a deploy's restart,
           # a logout, `caelestia shell -k`) left its `nmcli monitor` running

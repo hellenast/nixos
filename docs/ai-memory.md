@@ -1,6 +1,6 @@
-# Shared Claude memory (ai-memory)
+# Shared AI memory (ai-memory)
 
-`modules/apps/ai-memory.nix` gives Claude Code one long-term memory for all the machines, instead of a separate one on each. It's [ai-memory](https://github.com/akitaonrails/ai-memory): a server that keeps the memory as a Markdown wiki (versioned with git) plus a SQLite search index, and, on every machine, Claude Code hooks and MCP tools that talk to it.
+`modules/apps/ai-memory.nix` gives Claude Code and Antigravity CLI (`agy`) one long-term memory for all the machines, instead of a separate one on each. It's [ai-memory](https://github.com/akitaonrails/ai-memory): a server that keeps the memory as a Markdown wiki (versioned with git) plus a SQLite search index, and, on every machine, Claude Code hooks and MCP tools that talk to it.
 
 - **The server runs on the desktop** (`aiMemoryServer` in `variables.nix`), as the `ai-memory` system service, with its data in `/var/lib/ai-memory`. It's reachable from the home network only (`192.168.1.0/24`); the module opens its port, 49374, for nothing else.
 - **The laptops find it as `hyena.local`**, over mDNS (Avahi): the desktop's address comes from DHCP, and nothing on the network knows the machines' names. The desktop itself talks to it over `127.0.0.1`.
@@ -15,6 +15,12 @@ Every home-manager activation runs ai-memory's own installers, which leave files
 - **An MCP server** in `~/.claude.json` (`ai-memory`): a local bridge to the server, with tools such as `memory_query`, `memory_write_page` and `memory_recent`.
 - **Agent Skills** in `~/.claude/skills/ai-memory-*`, and a short block in `~/.claude/CLAUDE.md` (between `<!-- ai-memory:start -->` and `<!-- ai-memory:end -->`) pointing at them: when to look things up, and where to save what should be remembered.
 - **Claude Code's built-in memory turned off** (`"autoMemoryEnabled": false` in `~/.claude/settings.json`). It kept notes per machine; with both on, half of what's learned would stay on one machine again. Its old folders (`~/.claude/projects/*/memory`) are still there, untouched; their notes were imported into ai-memory on 2026-12-10.
+
+Antigravity CLI gets the same, in `~/.gemini`, so both AIs share one memory and each can pick up where the other left off:
+
+- **Hooks** in `~/.gemini/config/hooks.json`, and an ai-memory status line in `~/.gemini/antigravity-cli/settings.json`. Antigravity has no session-end event: each finished turn updates the session's write-up, and a new session in the same project gets its handoff once the conversation has been quiet for 10 minutes. `ai-memory finalize-session --agent antigravity-cli` hands it over at once.
+- **The MCP server** in `~/.gemini/config/mcp_config.json`. Unlike Claude's, it can't tell the server which session is asking, so the instructions tell Antigravity to name the project on every call.
+- **The skills** in `~/.gemini/config/skills` and `~/.gemini/antigravity-cli/skills`, and the same block in `~/.gemini/GEMINI.md`, Antigravity's global rules file.
 
 Only the personal Claude config (`~/.claude`) is wired up. An environment's Claude ([environments.md](environments.md)) has its own config folder and isn't, so work sessions never reach this memory.
 

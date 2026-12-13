@@ -15,6 +15,7 @@
     # replaced Gemini CLI for free and Google AI Pro/Ultra accounts (nixpkgs
     # marks gemini-cli for removal). It has no VSCodium extension: it runs in
     # the editor's terminal. Login with the Google account on first start.
+    # It shares Claude's memory (apps/ai-memory.nix, docs/ai-memory.md).
     antigravity-cli
   ];
 }

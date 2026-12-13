@@ -1,11 +1,11 @@
 { config, lib, pkgs, inputs, hostname, username, aiMemoryServer, ... }:
 
 # ai-memory (github.com/akitaonrails/ai-memory): long-term memory for
-# Claude Code that every machine shares, instead of each one keeping its
+# Claude Code and Antigravity CLI that every machine shares, instead of each one keeping its
 # own. One machine, aiMemoryServer in variables.nix (the desktop), runs the
 # server, which keeps the memory as a git-versioned Markdown wiki plus a
 # SQLite index in /var/lib/ai-memory. Every machine, that one included, is
-# a client: Claude Code's hooks send it what each session does, and its MCP
+# a client: each AI's hooks send it what each session does, and its MCP
 # tools search and write the memory. See docs/ai-memory.md.
 #
 # The server is reachable from the home network only: away from home, a
@@ -110,19 +110,37 @@ in
     # machine) is turned off in the same file: what it held is in
     # ai-memory now (docs/ai-memory.md), and with both on, half of what's
     # learned would again stay on one machine.
+    #
+    # Antigravity CLI (apps/ai.nix) gets the same four, in ~/.gemini, so
+    # both AIs share one memory and can pick up each other's handoffs:
+    #  - hooks in ~/.gemini/config/hooks.json, and an ai-memory status line
+    #    in ~/.gemini/antigravity-cli/settings.json;
+    #  - the MCP server in ~/.gemini/config/mcp_config.json. Unlike Claude's,
+    #    it can't say which session is asking, so the instructions tell
+    #    Antigravity to name the project on every call;
+    #  - the skills in ~/.gemini/config/skills and
+    #    ~/.gemini/antigravity-cli/skills, and the block in
+    #    ~/.gemini/GEMINI.md, its global rules file.
+    # Antigravity has no session-end event: a conversation's handoff is
+    # ready once it has been quiet for 10 minutes.
     home.activation.aiMemory = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       aim=${lib.getExe package}
       export RUST_LOG=warn
-      aimWarn() { echo "ai-memory: $1 failed; Claude Code may be missing its memory until the next activation." >&2; }
-      run $aim install-hooks --agent claude-code --apply > /dev/null || aimWarn "install-hooks"
-      run $aim install-mcp --client claude-code --session-aware --apply > /dev/null || aimWarn "install-mcp"
-      run $aim install-skills --scope global --agent claude-code > /dev/null || aimWarn "install-skills"
-      run $aim install-instructions --compact --no-skills --target "$HOME/.claude/CLAUDE.md" > /dev/null || aimWarn "install-instructions"
+      aimWarn() { echo "ai-memory: $1 failed; $2 may be missing its memory until the next activation." >&2; }
+      run $aim install-hooks --agent claude-code --apply > /dev/null || aimWarn "install-hooks" "Claude Code"
+      run $aim install-mcp --client claude-code --session-aware --apply > /dev/null || aimWarn "install-mcp" "Claude Code"
+      run $aim install-skills --scope global --agent claude-code > /dev/null || aimWarn "install-skills" "Claude Code"
+      run $aim install-instructions --compact --no-skills --target "$HOME/.claude/CLAUDE.md" > /dev/null || aimWarn "install-instructions" "Claude Code"
+
+      run $aim install-hooks --agent antigravity-cli --apply > /dev/null || aimWarn "install-hooks" "Antigravity"
+      run $aim install-mcp --client antigravity-cli --apply > /dev/null || aimWarn "install-mcp" "Antigravity"
+      run $aim install-skills --scope global --agent antigravity > /dev/null || aimWarn "install-skills" "Antigravity"
+      run $aim install-instructions --compact --no-skills --target "$HOME/.gemini/GEMINI.md" > /dev/null || aimWarn "install-instructions" "Antigravity"
 
       settings="$HOME/.claude/settings.json"
       if [ -f "$settings" ] && [ "$(${lib.getExe pkgs.jq} '.autoMemoryEnabled' "$settings")" != false ]; then
         tmp=$(mktemp "$settings.XXXXXX")
-        ${lib.getExe pkgs.jq} '.autoMemoryEnabled = false' "$settings" > "$tmp" && chmod 600 "$tmp" && run mv "$tmp" "$settings" || { rm -f "$tmp"; aimWarn "turning off the built-in memory"; }
+        ${lib.getExe pkgs.jq} '.autoMemoryEnabled = false' "$settings" > "$tmp" && chmod 600 "$tmp" && run mv "$tmp" "$settings" || { rm -f "$tmp"; aimWarn "turning off the built-in memory" "Claude Code"; }
       fi
     '';
   };

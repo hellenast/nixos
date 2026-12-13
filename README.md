@@ -2,7 +2,9 @@
 
 <img width="2560" height="1440" alt="Screenshot_2026-08-17_14-31-32" src="https://github.com/user-attachments/assets/b71220f4-7a07-47f7-8b13-44e40ff8364f" />
 
-My personal NixOS + Hyprland + [caelestia-shell](https://github.com/caelestia-dots/shell) flake config for three machines — a desktop and two laptops — built to be forkable: what they share (username, locale, cursor theme) lives in `variables.nix`, and what makes each one different (laptop or not, GPUs, keyboard, monitors, modules left out) in its own `hosts/<name>/variables.nix`. It's declarative except for a handful of things that genuinely can't be (accounts, pairing, stateful data), all listed in the docs.
+**SuccubiShell** = NixOS + Hyprland + [caelestia-shell](https://github.com/caelestia-dots/shell) + mods.
+
+This is my personal flake config for it, for three machines — a desktop and two laptops — built to be forkable: what they share (username, locale, cursor theme) lives in `variables.nix`, and what makes each one different (laptop or not, GPUs, keyboard, monitors, modules left out) in its own `hosts/<name>/variables.nix`. It's declarative except for a handful of things that genuinely can't be (accounts, pairing, stateful data), all listed in the docs.
 
 ## Layout
 

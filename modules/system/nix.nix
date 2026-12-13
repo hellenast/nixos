@@ -416,7 +416,8 @@ let
   # Drive changes (wallpapers) waiting, just drive-sync. Otherwise `nixos-pull`
   # (git pull, rewrites on GitHub included), then
   # `deploy`, which asks for the password through polkit's dialog, since
-  # there's no terminal. Says how it went in a notification; the output goes
+  # there's no terminal. Says how it went in a notification, sent as
+  # SuccubiShell with the system's logo (system/branding.nix); the output goes
   # to the journal (journalctl --user -t deploy-from-bar). Started by the
   # shell itself rather than as a systemd unit, so it's inside the graphical
   # session and polkit knows which agent should ask.
@@ -472,23 +473,23 @@ let
         if out=$(/run/current-system/sw/bin/drive-sync 2>&1); then
           echo "$out"
           finish
-          notify-send -a NixOS -i preferences-desktop-wallpaper "Synced from Proton Drive" "$out"
+          notify-send -a SuccubiShell -i succubus "Synced from Proton Drive" "$out"
           exit 0
         fi
       fi
 
       if ! out=$(nixos-pull "$repo" 2>&1); then
         echo "$out"
-        notify-send -a NixOS -u critical "Deploy: git pull failed" "$out"
+        notify-send -a SuccubiShell -i succubus -u critical "Deploy: git pull failed" "$out"
         exit 1
       fi
       echo "$out"
 
       if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
         finish
-        notify-send -a NixOS -i system-software-update "Deployed" "This machine runs the latest ~/nixos."
+        notify-send -a SuccubiShell -i succubus "Deployed" "This machine runs the latest ~/nixos."
       else
-        notify-send -a NixOS -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
+        notify-send -a SuccubiShell -i succubus -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
         exit 1
       fi
     '';

@@ -240,11 +240,11 @@ let
   );
 
   # The layout as a backup of the configurator app: `macropad flash` writes
-  # it to the pad, and the app lists it under "Perfiles" as "NixOS layout".
+  # it to the pad, and the app lists it under "Perfiles" as "SuccubiShell layout".
   # `labels` is for `macropad watch`, to name the control that sent
   # something.
   layout = pkgs.writeText "macropad-layout.json" (builtins.toJSON {
-    name = "NixOS layout";
+    name = "SuccubiShell layout";
     saved = "desktop/macropad.nix";
     layers = lib.genAttrs [ "1" "2" "3" ] (layer: lib.listToAttrs (map
       (binding: lib.nameValuePair (toString binding.control.slot) (padCombination binding))

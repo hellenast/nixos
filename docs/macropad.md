@@ -79,7 +79,7 @@ Edit `profiles` at the top of `modules/desktop/macropad.nix` and deploy. Each pr
 
 **Macro Pad** in the launcher (`macropad-configurator`) is an open-source configurator for this model, replacing the vendor's Windows program. Its interface is in Spanish: *Teclas* keys, *Capa* profile, *Aplicar* write to the pad, *Vaciar* clear, *Perfiles* backups, *Dispositivo* device.
 
-- **Perfiles** lists backups. "NixOS layout" is this config's layout; *Escribir* writes it to the pad, the same as `macropad flash`.
+- **Perfiles** lists backups. "SuccubiShell layout" is this config's layout; *Escribir* writes it to the pad, the same as `macropad flash`.
 - Changing a key's combination in the app breaks its bind, since Hyprland still waits for the old one. Change what a control *does* in the module instead.
 - **LEDs** doesn't apply to this pad: the tab sets a colour per key, which this firmware doesn't have, so it's switched off here and reports an error. Lighting is set as described below.
 

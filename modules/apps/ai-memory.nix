@@ -138,9 +138,12 @@ in
       run $aim install-instructions --compact --no-skills --target "$HOME/.gemini/GEMINI.md" > /dev/null || aimWarn "install-instructions" "Antigravity"
 
       settings="$HOME/.claude/settings.json"
-      if [ -f "$settings" ] && [ "$(${lib.getExe pkgs.jq} '.autoMemoryEnabled' "$settings")" != false ]; then
+      # install-hooks also writes a hook for "Interrupt", an event Claude
+      # Code doesn't have: it is ignored, with a warning at every start.
+      # Drop the del() once ai-memory stops writing it.
+      if [ -f "$settings" ] && [ "$(${lib.getExe pkgs.jq} '.autoMemoryEnabled != false or ((.hooks // {}) | has("Interrupt"))' "$settings")" != false ]; then
         tmp=$(mktemp "$settings.XXXXXX")
-        ${lib.getExe pkgs.jq} '.autoMemoryEnabled = false' "$settings" > "$tmp" && chmod 600 "$tmp" && run mv "$tmp" "$settings" || { rm -f "$tmp"; aimWarn "turning off the built-in memory" "Claude Code"; }
+        ${lib.getExe pkgs.jq} '.autoMemoryEnabled = false | del(.hooks.Interrupt)' "$settings" > "$tmp" && chmod 600 "$tmp" && run mv "$tmp" "$settings" || { rm -f "$tmp"; aimWarn "fixing settings.json" "Claude Code"; }
       fi
     '';
   };

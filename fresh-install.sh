@@ -32,8 +32,9 @@
 #   7. Detects the hardware with nixos-generate-config and writes the
 #      machine's hardware-configuration.nix: straight away for a new machine
 #      or a placeholder, after showing the diff otherwise.
-#   8. Asks which modules to install, keeping the dependencies between them
-#      consistent, and writes the machine's disabledModules.
+#   8. Asks which modules to install, one group at a time, keeping the
+#      dependencies between them consistent (across groups too), and writes
+#      the machine's disabledModules.
 #   9. Asks for the user's password, and root's (the same, by default).
 #  10. Evaluates the whole configuration before touching the disk, so a
 #      module combination that doesn't work is caught while nothing is lost.
@@ -1580,24 +1581,38 @@ switch_module() {
     fi
 }
 
-show_modules() {
-    local module group='' n=0 box color desc width room required='' line
+# The groups, in file order, that have something to offer (a group of
+# required modules only is skipped).
+module_groups() {
+    local module
+    local -A seen=()
+    for module in "${MOD_KEYS[@]}"; do
+        if is_required "$module" || [[ -n ${seen[${MOD_GROUP[$module]}]-} ]]; then continue; fi
+        seen[${MOD_GROUP[$module]}]=1
+        printf '%s\n' "${MOD_GROUP[$module]}"
+    done
+}
+
+show_required() {
+    local module width required='' line
     width=$(tput cols 2>/dev/null) || width=100
-    room=$((width - 40))
     for module in "${REQUIRED_MODULES[@]}"; do
         if [[ -n ${MOD_FILE[$module]-} ]]; then required+="${required:+, }$(short "$module")"; fi
     done
-    printf '\n'
     while IFS= read -r line; do
         printf '    %s%s%s\n' "$DIM" "$line" "$RESET"
     done < <(fold -s -w "$((width > 30 ? width - 6 : 74))" <<<"Always installed: $required")
+}
+
+# show_modules GROUP TITLE — lists the group's modules, numbered from 1.
+show_modules() {
+    local group=$1 title=$2 module n=0 box color desc width room
+    width=$(tput cols 2>/dev/null) || width=100
+    room=$((width - 40))
+    printf '\n    %s%s%s\n' "$BOLD" "$title" "$RESET"
     PICK_KEYS=()
     for module in "${MOD_KEYS[@]}"; do
-        if is_required "$module"; then continue; fi
-        if [[ ${MOD_GROUP[$module]} != "$group" ]]; then
-            group=${MOD_GROUP[$module]}
-            printf '\n    %s%s%s\n' "$BOLD" "$group" "$RESET"
-        fi
+        if is_required "$module" || [[ ${MOD_GROUP[$module]} != "$group" ]]; then continue; fi
         n=$((n + 1))
         PICK_KEYS[n]=$module
         desc=${MOD_DESC[$module]-}
@@ -1620,7 +1635,7 @@ show_modules() {
 toggle_number() {
     local module=${PICK_KEYS[$1]-}
     if [[ -z $module ]]; then
-        warn "There's no number $1."
+        warn "There's no number $1 in this group."
     elif [[ ${MOD_ON[$module]} == 1 ]]; then
         switch_module "$module" 0
     else
@@ -1628,17 +1643,26 @@ toggle_number() {
     fi
 }
 
+# One group at a time, so the list fits on small screens. Dependencies
+# still follow across groups.
 pick_modules() {
     step "Modules for $HOST"
-    info "Toggle modules by number (\"3 7-9\" works too); a = all, n = none, r = as in the repo, Enter = done."
-    local reply token i
-    local -a tokens
-    while true; do
-        show_modules
+    info "One group at a time. Toggle modules by number (\"3 7-9\" works too); a = all in the group, n = none in the group, r = everything as in the repo, b = previous group, Enter = next group."
+    printf '\n'
+    show_required
+    local reply token i g=0 back
+    local -a tokens groups
+    mapfile -t groups < <(module_groups)
+    while ((g < ${#groups[@]})); do
+        show_modules "${groups[g]}" "${groups[g]} ($((g + 1))/${#groups[@]})"
         printf '\n'
         read -rp "Toggle: " reply || die "No input, aborting."
-        [[ -n $reply ]] || break
+        if [[ -z $reply ]]; then
+            g=$((g + 1))
+            continue
+        fi
         read -ra tokens <<<"${reply//,/ }"
+        back=0
         for token in "${tokens[@]}"; do
             if [[ $token =~ ^([0-9]+)-([0-9]+)$ ]]; then
                 for ((i = 10#${BASH_REMATCH[1]}; i <= 10#${BASH_REMATCH[2]}; i++)); do toggle_number "$i"; done
@@ -1651,10 +1675,14 @@ pick_modules() {
                 a | all) for i in "${!PICK_KEYS[@]}"; do switch_module "${PICK_KEYS[i]}" 1 quiet; done ;;
                 n | none) for i in "${!PICK_KEYS[@]}"; do switch_module "${PICK_KEYS[i]}" 0 quiet; done ;;
                 r | reset) init_selection ;;
+                b | back) back=1 ;;
                 q | quit) die "Aborted; nothing was written." ;;
                 *) warn "Not understood: $token" ;;
             esac
         done
+        if ((back)); then
+            if ((g > 0)); then g=$((g - 1)); else warn "This is the first group."; fi
+        fi
     done
 }
 

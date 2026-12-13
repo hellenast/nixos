@@ -18,7 +18,7 @@ Run it as your own user. The build runs as you, with no password; only the switc
 - The commit goes into the system: `nixos-version --configuration-revision` shows it, with `-dirty` after it when the build included uncommitted changes. The bar's count starts from it.
 - It builds the `nixosConfigurations` entry named after the machine's hostname: its folder in `hosts/` ([machines.md](machines.md)).
 - `/etc/nixos` isn't used anymore. Earlier deploys built from a copy there, and installs from before the installer stopped writing one have it. It's harmless, and `sudo rm -rf /etc/nixos` clears it.
-- A `~/nixos` with no `.git` (installed from the downloaded zip) is built as the folder it is, every file in it. It has no commits, so the bar has nothing to count.
+- A `~/nixos` with no `.git` (installed from the downloaded zip) is built from a copy of the folder, without what `.gitignore` lists or any file holding an age key: what's built goes into the Nix store, which every user can read. It has no commits, so the bar has nothing to count.
 
 By hand, which is also how the first deploy goes on a machine that doesn't have the command yet:
 

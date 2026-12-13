@@ -176,7 +176,12 @@ let
         # `deploy` also builds uncommitted changes to tracked files, and
         # switching it to the bare commit would quietly take those out of
         # the running system.
-        if [ -n "$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos status --porcelain --untracked-files=no')" ]; then
+        if ! changes=$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos status --porcelain --untracked-files=no'); then
+          echo "Couldn't check its ~/nixos for uncommitted changes; skipped."
+          failed+=("$machine")
+          continue
+        fi
+        if [ -n "$changes" ]; then
           echo "Its ~/nixos has uncommitted changes, which a build here would leave out; skipped."
           echo "Commit or discard them there, or run its own deploy."
           failed+=("$machine")
@@ -212,10 +217,19 @@ let
         # entry, and switch-to-configuration as a unit, so it finishes even
         # if the switch restarts the network under this connection. It
         # says `ready` (not shown), then takes the system's path on stdin.
+        # A commit from before deploy-system was installed (this change
+        # not pushed yet, or a revert on GitHub) has none: its commands
+        # are run directly then.
         # $out is meant to expand here, before the command goes over.
         # shellcheck disable=SC2029
-        if nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out" \
-          && echo "$out" | ssh "''${to[@]}" "root@$addr" "$out/sw/bin/deploy-system switch" > /dev/null; then
+        if nix copy --no-check-sigs --to "ssh-ng://root@$addr" "$out" && {
+          if [ -x "$out/sw/bin/deploy-system" ]; then
+            echo "$out" | ssh "''${to[@]}" "root@$addr" "$out/sw/bin/deploy-system switch" > /dev/null
+          else
+            ssh "''${to[@]}" "root@$addr" \
+              "nix-env -p /nix/var/nix/profiles/system --set $out && systemd-run -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER --collect --no-ask-password --pipe --quiet --service-type=exec --unit=nixos-rebuild-switch-to-configuration $out/bin/switch-to-configuration switch"
+          fi
+        }; then
           echo "Switched $machine."
           # If someone's logged in: its bar restarts if it has a new version
           # (system/nix.nix).

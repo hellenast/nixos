@@ -655,15 +655,21 @@ scan_devices() {
     done 3< <(lsblk_rows -n -o NAME,FSTYPE,TRAN,HOTPLUG,RM,LABEL,MOUNTPOINT)
 }
 
+# git, from the ISO if it has one, else fetched for the occasion (which
+# needs the internet).
+run_git() {
+    if command -v git >/dev/null; then
+        git "$@"
+    else
+        nix run nixpkgs#git -- "$@"
+    fi
+}
+
 clone_repo() {
     local url=$1 dest=$WORK/clone
     rm -rf "$dest"
     info "Cloning $url"
-    if command -v git >/dev/null; then
-        git clone --quiet "$url" "$dest" || die "Couldn't clone $url."
-    else
-        nix run nixpkgs#git -- clone --quiet "$url" "$dest" || die "Couldn't clone $url."
-    fi
+    run_git clone --quiet "$url" "$dest" || die "Couldn't clone $url."
     search_dir "$dest" "$url"
 }
 
@@ -2135,14 +2141,16 @@ place_config() {
     # which this script has just written, would make the first deploy fail
     # for not finding the machine. Marked as "to be added" (-N), nothing
     # more: they still show as changes in `git status` and `git diff`.
-    # Before the chown, which hands git's own files over too.
-    if [[ -d $home/nixos/.git ]] && command -v git >/dev/null; then
+    # Before the chown, which hands git's own files over too. On an ISO
+    # without git it's fetched (run_git), and without the internet either,
+    # the warning below says what to do by hand.
+    if [[ -d $home/nixos/.git ]]; then
         local entry
         local -a tracked=('*.nix')
         for entry in flake.lock modules hosts secrets; do
             if [[ -e $home/nixos/$entry ]]; then tracked+=("$entry"); fi
         done
-        git -c safe.directory='*' -C "$home/nixos" add -N -- "${tracked[@]}" 2>/dev/null \
+        run_git -c safe.directory='*' -C "$home/nixos" add -N -- "${tracked[@]}" 2>/dev/null \
             || warn "Couldn't tell git about the new files in ~/nixos; \`git add\` them there before the first \`deploy\`."
     fi
     chown -R "$owner" "$home/nixos"

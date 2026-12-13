@@ -148,7 +148,7 @@ let
   deploy = pkgs.writeShellApplication {
     name = "deploy";
     # nvd lists the packages added, removed and changed between two systems.
-    runtimeInputs = [ pkgs.nvd pkgs.git config.nix.package pkgs.coreutils ];
+    runtimeInputs = [ pkgs.nvd pkgs.git pkgs.rsync pkgs.gnugrep pkgs.findutils config.nix.package pkgs.coreutils ];
     text = ''
       repo="$HOME/nixos"
       action="''${1:-switch}"
@@ -175,10 +175,20 @@ let
         exit 1
       fi
 
-      # A git checkout is built as git has it. A ~/nixos without .git
-      # (installed from the downloaded zip, fresh-install.sh) is built as
-      # the folder it is, every file in it.
-      if git -C "$repo" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+
+      # A git checkout is built as git has it; if git can't read it (a
+      # broken checkout, files owned by someone else), deploy stops here
+      # with git's message rather than build something else.
+      #
+      # A ~/nixos without .git (installed from the downloaded zip,
+      # fresh-install.sh) is built from a copy of the folder. Not the
+      # folder itself: what's built goes into the Nix store, which every
+      # user can read, and git isn't there to leave out what .gitignore
+      # names, an age key kept next to the repo above all. The copy leaves
+      # out what .gitignore lists, and any file holding an age key.
+      if [ -e "$repo/.git" ]; then
         flake="git+file://$repo"
         untracked=$(git -C "$repo" ls-files --others --exclude-standard -- flake.nix flake.lock '*.nix' modules hosts secrets)
         if [ -n "$untracked" ]; then
@@ -186,8 +196,26 @@ let
           while IFS= read -r file; do echo "  $file" >&2; done <<< "$untracked"
         fi
       else
-        flake="path:$repo"
+        mkdir "$tmp/src"
+        rsync -a --filter=':- .gitignore' "$repo/" "$tmp/src/"
+        while IFS= read -r -d "" file; do
+          echo "deploy: ''${file#"$tmp/src/"} holds an age key, so it's left out of the build." >&2
+          rm -f "$file"
+        done < <(find "$tmp/src" -type f -size -64k -exec grep -lZ '^AGE-SECRET-KEY-1' {} + 2> /dev/null || true)
+        flake="path:$tmp/src"
       fi
+
+      # A step with a time limit that Ctrl-C still stops. timeout runs
+      # what it's given in a process group of its own, out of the
+      # terminal's reach, so the interrupt is passed on to that group.
+      bounded() {
+        timeout "$@" &
+        local pid=$! rc=0
+        trap 'kill -TERM -- "-$pid" 2> /dev/null || true; exit 130' INT TERM
+        wait "$pid" || rc=$?
+        trap - INT TERM
+        return "$rc"
+      }
 
       # Named after the machine's folder in hosts/, which is its hostname.
       attr="nixosConfigurations.$(cat /proc/sys/kernel/hostname).config.system.build.toplevel"
@@ -207,8 +235,8 @@ let
       else
         elevate=(/run/wrappers/bin/pkexec)
       fi
-      pipes=$(mktemp -d)
-      trap 'rm -rf "$pipes"' EXIT
+      pipes="$tmp/pipes"
+      mkdir "$pipes"
       mkfifo "$pipes/path" "$pipes/ready"
       "''${elevate[@]}" ${deploySystem}/bin/deploy-system "$action" < "$pipes/path" > "$pipes/ready" &
       root=$!
@@ -248,7 +276,7 @@ let
       # the deploy. Before the count below, which counts files waiting on
       # the Drive too.
       if [ "$action" != boot ] && [ -x /run/current-system/sw/bin/drive-sync ]; then
-        timeout 15m /run/current-system/sw/bin/drive-sync || true
+        bounded 15m /run/current-system/sw/bin/drive-sync || true
       fi
 
       # deploy is done once the bar's count follows the new system, not
@@ -261,7 +289,7 @@ let
       # sync above gets 15 minutes, the count 3 (it takes care of its own
       # steps too, and the service has the same limit).
       if [ -z "''${DEPLOY_FROM_BAR:-}" ]; then
-        timeout 3m systemctl --user start nixos-updates.service 2> /dev/null || true
+        bounded 3m systemctl --user start nixos-updates.service 2> /dev/null || true
       fi
     '';
   };
@@ -487,11 +515,22 @@ let
       if [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
         && [ "$(jq -r '.dirty // false' "$state/status.json" 2> /dev/null)" = false ] \
         && [ -x /run/current-system/sw/bin/drive-sync ]; then
-        if out=$(timeout 15m /run/current-system/sw/bin/drive-sync 2>&1); then
+        rc=0
+        out=$(timeout 15m /run/current-system/sw/bin/drive-sync 2>&1) || rc=$?
+        if [ "$rc" -eq 0 ]; then
           echo "$out"
           finish
           notify-send -a SuccubiShell -i succubus "Synced from Proton Drive" "$out"
           exit 0
+        fi
+        # Out of time: it ends here, rather than going on to a rebuild
+        # and a password prompt for what was a wallpaper sync.
+        if [ "$rc" -eq 124 ]; then
+          echo "$out"
+          echo "drive-sync was stopped after 15 minutes."
+          finish
+          notify-send -a SuccubiShell -i succubus -u critical "Proton Drive sync stopped" "It was still going after 15 minutes. Deploy again to carry on."
+          exit 1
         fi
       fi
 

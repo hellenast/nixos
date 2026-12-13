@@ -200,12 +200,15 @@ let
             "nix-env -p /nix/var/nix/profiles/system --set $out && systemd-run -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER --collect --no-ask-password --pipe --quiet --service-type=exec --unit=nixos-rebuild-switch-to-configuration $out/bin/switch-to-configuration switch"; then
           echo "Switched $machine."
           # If someone's logged in: its bar restarts if it has a new version
-          # (system/nix.nix), and its count follows right away.
-          ssh "''${to[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed; systemctl --user start --no-block nixos-updates.service' 2> /dev/null || true
+          # (system/nix.nix).
+          ssh "''${to[@]}" "$user@$addr" '/run/current-system/sw/bin/restart-shell-if-changed' 2> /dev/null || true
           # Its wallpapers and the shell's GIFs follow their Proton Drive
           # folders (drive-sync, system/backup.nix), on laptops that have
           # the command and are signed in.
           ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/drive-sync ]; then /run/current-system/sw/bin/drive-sync; fi' || true
+          # Its bar's count follows, Drive files included, before this
+          # machine counts as done: starting the service waits for it.
+          ssh "''${to[@]}" "$user@$addr" 'systemctl --user start nixos-updates.service' 2> /dev/null || true
         else
           echo "Switching $machine failed."
           failed+=("$machine")

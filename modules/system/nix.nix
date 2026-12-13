@@ -243,8 +243,13 @@ let
         /run/current-system/sw/bin/drive-sync || true
       fi
 
-      # The bar's count follows the new system right away.
-      systemctl --user start --no-block nixos-updates.service 2> /dev/null || true
+      # deploy is done once the bar's count follows the new system, not
+      # before: starting the service waits for the count to finish (about
+      # 8 seconds), so the badge is already gone when the prompt comes
+      # back. deploy-from-bar counts itself, after releasing its lock.
+      if [ -z "''${DEPLOY_FROM_BAR:-}" ]; then
+        systemctl --user start nixos-updates.service 2> /dev/null || true
+      fi
     '';
   };
 
@@ -325,11 +330,10 @@ let
       state="${updatesState}"
       mkdir -p "$state"
 
-      # One run at a time. A deploy's end starts two together: deploy's
-      # own (the service, below) while deploy-from-bar still holds its
-      # lock, and deploy-from-bar's once it lets go. Overlapping, the
-      # first could finish last and leave "deploying" on for good, and
-      # the bar's icon saying so.
+      # One run at a time. A deploy's end can meet the timer's run or a
+      # Check now, started while deploy-from-bar still held its lock.
+      # Overlapping, that one could finish last and leave "deploying" on
+      # for good, and the bar's icon saying so.
       exec 8> "$state/updates.lock"
       flock 8
 
@@ -439,15 +443,23 @@ let
       }
       # At the end: the lock released and "Deploying..." gone from the bar
       # at once, then the full recount (about 8 seconds), which no longer
-      # sees the lock either.
-      trap 'exec 9>&-; mark false; nixos-updates || true' EXIT
+      # sees the lock either. When it went well, this runs before the
+      # notification, so the icon is already clean when it says so; when
+      # it didn't, on the way out.
+      finish() {
+        trap - EXIT
+        exec 9>&-
+        mark false
+        nixos-updates || true
+      }
+      trap finish EXIT
 
       # The bar says "Deploying..." right away: just that one field in the
       # status file, not a full recount, which fetches from GitHub and
       # lists the Proton Drive wallpapers (about 8 seconds). Written in
       # place, as nixos-updates does, since the bar watches the file. What
       # follows acts on the count the popout showed when Deploy was
-      # clicked; the recount at the end (the trap above) brings it up to
+      # clicked; the recount at the end (finish, above) brings it up to
       # date.
       mark true
 
@@ -458,6 +470,7 @@ let
         && [ -x /run/current-system/sw/bin/drive-sync ]; then
         if out=$(/run/current-system/sw/bin/drive-sync 2>&1); then
           echo "$out"
+          finish
           notify-send -a NixOS -i preferences-desktop-wallpaper "Synced from Proton Drive" "$out"
           exit 0
         fi
@@ -470,7 +483,8 @@ let
       fi
       echo "$out"
 
-      if deploy switch < /dev/null; then
+      if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
+        finish
         notify-send -a NixOS -i system-software-update "Deployed" "This machine runs the latest ~/nixos."
       else
         notify-send -a NixOS -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."

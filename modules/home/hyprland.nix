@@ -30,7 +30,23 @@ let
   # failed as "not authorized". Pointed at the Nix store instead; it then
   # runs as a Hyprland child like the shell, with the session's Wayland
   # environment. --replace-fail so an upstream change to that line breaks
-  # the build instead of silently dropping the agent again.
+  # the build instead of silently dropping the agent again. It's started
+  # through polkitAgent, below.
+  #
+  # polkitAgent: the agent's password window is GTK3, and GTK reads the
+  # theme (caelestia sets adw-gtk3 or adw-gtk3-dark, and its colours, on
+  # every scheme change) through GSettings, which needs the settings
+  # schemas. Apps from nixpkgs get them added by a wrapper; this one has
+  # none, so GSettings found "No schemas installed", GTK fell back to its
+  # light default and the prompt was a white window. The schemas of GNOME's
+  # desktop settings and of GTK itself are added here. (Reading the actual
+  # values also takes the dconf module in GIO_EXTRA_MODULES, which the
+  # session already has.)
+  polkitAgent = pkgs.writeShellScript "polkit-gnome-authentication-agent-1" ''
+    export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+    exec ${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1 "$@"
+  '';
+
   hyprDotsPatched = pkgs.runCommand "hypr-dots-patched" { } ''
     cp -r --no-preserve=mode ${dots}/hypr $out
     cp ${
@@ -43,7 +59,7 @@ let
     } $out/hyprland/rules.lua
     substituteInPlace $out/hyprland/execs.lua \
       --replace-fail /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
-        ${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1
+        ${polkitAgent}
   '';
 
   # The keyboard (hosts/<name>/variables.nix): layout and variant, plus the

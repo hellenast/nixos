@@ -34,8 +34,12 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       gnused
       # iconv, for the keys saved as UTF-16.
       glibc.bin
+      # The build jobs' cache script compresses with it.
+      zstd
     ] ++ pkgs.lib.optionals (coverage || mutation != null) [ python3 ];
     FRESH_INSTALL = ../fresh-install.sh;
+    # What check.yml's build jobs keep between runs with.
+    NIX_BUILT_CACHE_SCRIPT = ../.github/scripts/nix-built-cache.sh;
     # What the module picker reads from the repo: the two module lists,
     # their descriptions, and every machine's variables.
     REPO = pkgs.lib.fileset.toSource {

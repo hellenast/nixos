@@ -35,7 +35,9 @@ limit=$((100 * 1024 * 1024))
 
 case ${1-} in
     init)
-        mkdir -p "$dir"
+        # nar/ too, now: Nix's daemon makes it when it first looks in the
+        # folder, as root, and `save` couldn't write into that one.
+        mkdir -p "$dir/nar"
         # Priority: before cache.nixos.org (40), which doesn't have these anyway.
         if [[ ! -f $dir/nix-cache-info ]]; then printf 'StoreDir: /nix/store\nPriority: 30\n' >"$dir/nix-cache-info"; fi
         ;;
@@ -53,7 +55,10 @@ case ${1-} in
         # to. Written here and not with `nix copy`, which only puts a path
         # in a binary cache along with everything it refers to: glibc,
         # bash and the rest of what cache.nixos.org already has.
-        mkdir -p "$dir/nar"
+        # (If root made the folder after all, a restored cache's say, it's
+        # taken back first.)
+        mkdir -p "$dir/nar" 2>/dev/null || true
+        if [[ ! -w $dir/nar || ! -w $dir ]]; then sudo chown -R "$(id -u):$(id -g)" "$dir"; fi
         added=0
         for path in "${paths[@]}"; do
             name=${path#/nix/store/}

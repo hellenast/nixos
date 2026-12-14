@@ -246,10 +246,11 @@ origin() {
     mkdir -p "$T/stick/half" && echo '{ }' >"$T/stick/half/flake.nix"
     cp "$T/age-key.txt" "$T/stick/key.txt"
     sys 'search_dir "$T/stick" "/dev/sdb1 \"STICK\""; search_dir "$T/stick/nixos"
-         for c in "${CANDIDATES[@]}" "${KEY_FILES[@]}"; do echo "${c//$SEP/ | }"; done'
-    [ "${lines[0]}" = "$T/stick/nixos | /dev/sdb1 \"STICK\" → /nixos" ]
-    [ "${lines[1]}" = "$T/stick/old/nixos | /dev/sdb1 \"STICK\" → /old/nixos" ]
-    [ "${lines[2]}" = "$T/stick/key.txt | /dev/sdb1 \"STICK\" → /key.txt" ]
+         for c in "${CANDIDATES[@]}" "${KEY_FILES[@]}"; do echo "${c//$SEP/ | }"; done | LC_ALL=C sort'
+    # (Sorted: the order they're found in is the filesystem's.)
+    [ "${lines[0]}" = "$T/stick/key.txt | /dev/sdb1 \"STICK\" → /key.txt" ]
+    [ "${lines[1]}" = "$T/stick/nixos | /dev/sdb1 \"STICK\" → /nixos" ]
+    [ "${lines[2]}" = "$T/stick/old/nixos | /dev/sdb1 \"STICK\" → /old/nixos" ]
     [ "${#lines[@]}" -eq 3 ]
 }
 
@@ -416,7 +417,10 @@ origin() {
     ANSWERS='' sys 'SOURCE_ARG=$T/stick; find_repo; echo "DIR=$SOURCE_DIR"'
     [[ $output == *"Found 2 copies:"* ]]
     [ "${lines[-1]}" = "DIR=$T/stick/new" ]
-    ANSWERS='1' sys 'SOURCE_ARG=$T/stick; find_repo; echo "DIR=$SOURCE_DIR"'
+    # The older one, by the number it was listed under (the order is the
+    # filesystem's).
+    old=$(sed -n "s|^ *\([0-9]\)) $T/stick/old\$|\1|p" <<<"$output")
+    ANSWERS=$old sys 'SOURCE_ARG=$T/stick; find_repo; echo "DIR=$SOURCE_DIR"'
     [ "${lines[-1]}" = "DIR=$T/stick/old" ]
 }
 

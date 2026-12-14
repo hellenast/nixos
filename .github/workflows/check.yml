@@ -306,8 +306,16 @@ jobs:
         run: nix build --print-out-paths -o driver .#checks.x86_64-linux.desktop-boot.driver
 
       # The driver wants its output folder to be there already.
+      #
+      # The VM reads the Nix store from the runner through virtiofsd, which
+      # holds one open file for every file the VM has looked at. A runner
+      # allows a process 65536 of them, and the desktop's boot goes past
+      # that (the man page index alone reads every man page): from then on
+      # nothing in the VM can open a file. So the limit is raised first, to
+      # the million virtiofsd asks for.
       - name: Run the test
         run: |
+          sudo prlimit --pid $$ --nofile=1048576:1048576
           mkdir -p test-output
           ./driver/bin/nixos-test-driver --output_directory test-output
 

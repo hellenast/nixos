@@ -11,10 +11,15 @@
 # (tests/coverage.sh):
 #
 #   nix build .#scripts-coverage -L
-{ pkgs, tools, coverage ? false }:
+#
+# With `mutation`, the mutation tests (tests/mutate.py): the scripts
+# changed a little, one change at a time, to see whether a test notices.
+# `sample` mutants picked with `seed` (0: all of them), or the ones
+# `only` matches. tests/mutation.sh runs it.
+{ pkgs, tools, coverage ? false, mutation ? null }:
 
-pkgs.runCommand (if coverage then "scripts-coverage" else "scripts-test")
-  {
+pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage then "scripts-coverage" else "scripts-test")
+  ({
     nativeBuildInputs = with pkgs; [
       bats
       git
@@ -29,7 +34,7 @@ pkgs.runCommand (if coverage then "scripts-coverage" else "scripts-test")
       gnused
       # iconv, for the keys saved as UTF-16.
       glibc.bin
-    ] ++ pkgs.lib.optionals coverage [ python3 ];
+    ] ++ pkgs.lib.optionals (coverage || mutation != null) [ python3 ];
     FRESH_INSTALL = ../fresh-install.sh;
     # What the module picker reads from the repo: the two module lists,
     # their descriptions, and every machine's variables.
@@ -47,8 +52,24 @@ pkgs.runCommand (if coverage then "scripts-coverage" else "scripts-test")
     TOOL_UPDATES = "${tools.nixosUpdates}/bin/nixos-updates";
     TOOL_PULL = "${tools.nixosPull}/bin/nixos-pull";
     TOOL_BAR = "${tools.deployFromBar}/bin/deploy-from-bar";
-  }
-  (if coverage then ''
+  } // pkgs.lib.optionalAttrs (mutation != null) {
+    MUTATION_SAMPLE = toString (mutation.sample or 0);
+    MUTATION_SEED = toString (mutation.seed or 1);
+    MUTATION_ONLY = mutation.only or "";
+    # How many mutants at a time. Each runs bats, which runs the script
+    # and its stand-ins: one per core is several times the machine.
+    MUTATION_JOBS = toString (mutation.jobs or 2);
+    # Which variable points the tests at which script.
+    MUTATION_VARIABLES = "fresh-install.sh@FRESH_INSTALL deploy@TOOL_DEPLOY nixos-updates@TOOL_UPDATES nixos-pull@TOOL_PULL deploy-from-bar@TOOL_BAR";
+  })
+  (if mutation != null then ''
+    mkdir tools
+    cp ${./coverage.py} tools/coverage.py
+    cp ${./mutate.py} tools/mutate.py
+    python3 tools/mutate.py ${./scripts} $out \
+      fresh-install.sh=$FRESH_INSTALL deploy=$TOOL_DEPLOY nixos-updates=$TOOL_UPDATES \
+      nixos-pull=$TOOL_PULL deploy-from-bar=$TOOL_BAR
+  '' else if coverage then ''
     cp ${./coverage.sh} coverage.sh
     cp ${./coverage.py} coverage.py
     bash coverage.sh ${./scripts} $out

@@ -239,6 +239,16 @@
         tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
         coverage = true;
       };
+
+      # The mutation tests of the same scripts: each changed a little, one
+      # change at a time, to see whether a test notices (tests/mutate.py).
+      # All the mutants here, which takes a while; tests/mutation.sh runs
+      # a sample, or the ones on some lines (docs/deploying.md).
+      scripts-mutation = lib.makeOverridable (mutation: import ./tests/scripts.nix {
+        pkgs = nixpkgs.legacyPackages.${system};
+        tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
+        inherit mutation;
+      }) { sample = 0; seed = 1; only = ""; jobs = 2; };
     };
 
     # Tests, run on GitHub for every push, pull request and flake input

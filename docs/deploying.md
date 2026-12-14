@@ -90,6 +90,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 - **Boot the desktop in a VM**: the boot test below.
 - **Test the scripts** (a minute or two): the scripts' tests below, and how much of the scripts they cover.
 - **Evaluate random machines** (a few minutes): the random machines below.
+- **Mutation-test the scripts** (about a quarter of an hour): a sample of the mutation tests below.
 
 The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
 
@@ -155,6 +156,25 @@ Every line of the five scripts is run by some test, and GitHub's summary shows i
 That machine is `tests/scripts/system.bash` and `fakes.bash`: a folder standing in for `/proc`, `/sys` and `/dev/disk`, a table of disks and one of mounts, and stand-ins for every command the installer runs (`lsblk`, `mount`, `nix`, disko, `nixos-install`, `chpasswd`, `reboot`, ...), each of which writes down how it was called and can be told to fail. The installer runs there as a copy with those fixed paths redirected, and nothing else changed. So the tests say that it asks the right questions in the right order, runs the right commands with the right arguments, and does the right thing when one of them fails: a second `nixos-install` after the first one's error, a boot partition made again, `--resume`. `fresh-install-run.bats` runs it whole, from the first check to the reboot.
 
 Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and whether the real disko, `nixos-install` and firmware do what the installer expects of them, which only a real install shows (the boot test covers the system it installs).
+
+#### Mutation tests
+
+Coverage says a line ran, not that a test would notice it doing something else. The mutation tests check that: they change the scripts a little, one change at a time (`==` to `!=`, `&&` to `||`, a condition negated, a `<` to `<=`, a command left out), and run the tests that reach the changed line against each changed copy, a mutant. A test failing means the tests check what that line does; all of them passing means the mutant survived.
+
+```
+tests/mutation.sh              # a sample of 100 mutants, a new seed each time
+tests/mutation.sh -n 300       # a bigger one
+tests/mutation.sh -s SEED      # the sample a run with that seed tried
+tests/mutation.sh -o '^deploy:'   # every mutant of one script, or of some lines (--help)
+tests/mutation.sh --all        # all of them: a few hours
+tests/mutation.sh -j 6         # six mutants at a time, not a quarter of the cores
+```
+
+The report is `result-mutation/summary.md`: the share of mutants killed, by script and by kind of change, and every survivor with the line it changed. A survivor is one of two things: a change that makes no difference (`set -o pipefail` left out of a script whose pipelines don't fail), or a line whose purpose no test checks (a message nobody reads back, a boundary no test sits on). The second kind is what to write a test for; then `-o` with that line shows it killed.
+
+It runs as a Nix build, like the tests: a mutant is the installer with a line changed, and in the build's sandbox whatever that line now does with `rm` or `chmod` reaches nothing of this machine's. Only code is changed, not what's inside quotes (messages, the awk and sed programs) or here-documents.
+
+GitHub tries 150 mutants on every run, a different sample each time (the run's number is the seed), so over the runs all of them come up: the score and the survivors are on the run's summary page, and the report is its `scripts-mutation` artifact. Like the coverage, a number to read: survivors don't fail the run.
 
 ### Random machines
 

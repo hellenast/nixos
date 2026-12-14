@@ -9,7 +9,7 @@
 # calls it, with the bumped flake.lock, before opening the pull request).
 # docs/deploying.md has each of these checks as a command to run here.
 #
-# Five kinds of job:
+# Six kinds of job:
 #   1. Evaluate: a few minutes. Working out the full list of what each
 #      system is made of catches a typo, a missing file or option, a
 #      package that no longer exists, a failed assertion.
@@ -21,12 +21,15 @@
 #      purpose when upstream changes the line they patch).
 #   3. Boot test: the desktop's configuration booted in a VM, to the
 #      caelestia shell on screen (tests/desktop-boot.nix).
-#   4. The scripts' tests: the installer's functions and the deploy
-#      scripts, against stand-ins (tests/scripts.nix).
+#   4. The scripts' tests: the installer and the deploy scripts, against
+#      stand-ins (tests/scripts.nix), and how much of them the tests run.
 #   5. Random machines: a few made-up machines, each with its hardware
 #      and its modules picked at random, evaluated whole
 #      (tests/random-machine.sh). Different ones every run, so over the
 #      runs every module is tried with and without each of the others.
+#   6. Mutation tests: a sample of small changes made to the scripts,
+#      each run against their tests, to see that a test notices
+#      (tests/mutate.py). Different ones every run.
 name: Check
 
 on:
@@ -234,6 +237,47 @@ jobs:
         with:
           name: scripts-coverage
           path: coverage/
+
+  # Whether the scripts' tests would notice a script going wrong: a sample
+  # of the mutation tests (tests/mutate.py). Each mutant is one of the
+  # scripts with one small change (a comparison turned around, a command
+  # left out), run against the tests that reach the changed line. 150 of
+  # them a run, picked with the run's number as the seed, so every run
+  # tries others and `tests/mutation.sh -n 150 -s NUMBER` tries the same
+  # ones again. The score and the mutants no test noticed go on the run's
+  # summary page. A number to read: survivors don't fail the job, only
+  # tests that fail before anything is changed do.
+  mutation-test:
+    name: Mutation-test the scripts
+    needs: evaluate
+    if: ${{ !cancelled() && needs.evaluate.outputs.machines != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the bumped flake.lock
+        if: inputs.flake-lock-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.flake-lock-artifact }}
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            log-lines = 200
+
+      - name: Try 150 mutants
+        run: |
+          bash tests/mutation.sh -n 150 -s "$GITHUB_RUN_NUMBER" -j 4 -r mutation
+          cat mutation/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        uses: actions/upload-artifact@v7
+        with:
+          name: scripts-mutation
+          path: mutation/
 
   # Machines nobody has, set up the way the installer sets up a new one:
   # hardware and modules picked at random, then evaluated whole

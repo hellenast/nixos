@@ -17,6 +17,14 @@ common_setup() {
     # For the coverage report (tests/coverage.sh): every bash the test
     # starts writes down the commands it runs.
     if [[ -n ${COVERAGE_ENV-} ]]; then export BASH_ENV=$COVERAGE_ENV; fi
+    # For the mutation tests (tests/mutate.py): each test's commands in a
+    # file of its own, next to its name, so it's known which tests run
+    # which lines.
+    if [[ -n ${COVERAGE_TRACES-} ]]; then
+        mkdir -p "$COVERAGE_TRACES/${BATS_TEST_FILENAME##*/}"
+        export COVERAGE_TRACE=$COVERAGE_TRACES/${BATS_TEST_FILENAME##*/}/$BATS_SUITE_TEST_NUMBER.trace
+        printf '%s\n' "$BATS_TEST_DESCRIPTION" >"${COVERAGE_TRACE%.trace}.name"
+    fi
     git config --global init.defaultBranch main
     git config --global advice.detachedHead false
 }

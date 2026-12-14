@@ -9,7 +9,7 @@
 # calls it, with the bumped flake.lock, before opening the pull request).
 # docs/deploying.md has each of these checks as a command to run here.
 #
-# Three jobs:
+# Five kinds of job:
 #   1. Evaluate: a few minutes. Working out the full list of what each
 #      system is made of catches a typo, a missing file or option, a
 #      package that no longer exists, a failed assertion.
@@ -21,6 +21,12 @@
 #      purpose when upstream changes the line they patch).
 #   3. Boot test: the desktop's configuration booted in a VM, to the
 #      caelestia shell on screen (tests/desktop-boot.nix).
+#   4. The scripts' tests: the installer's functions and the deploy
+#      scripts, against stand-ins (tests/scripts.nix).
+#   5. Random machines: a few made-up machines, each with its hardware
+#      and its modules picked at random, evaluated whole
+#      (tests/random-machine.sh). Different ones every run, so over the
+#      runs every module is tried with and without each of the others.
 name: Check
 
 on:
@@ -200,6 +206,43 @@ jobs:
 
       - name: Run the tests
         run: nix build --no-link -L .#checks.x86_64-linux.scripts
+
+  # Machines nobody has, set up the way the installer sets up a new one:
+  # hardware and modules picked at random, then evaluated whole
+  # (tests/random-machine.sh). New ones every run; one that doesn't
+  # evaluate prints its seed, and `tests/random-machine.sh SEED` makes
+  # the same machine again. Their variables.nix and evaluation logs are
+  # an artifact of the run when any of them fails.
+  random-machines:
+    name: Evaluate random machines
+    needs: evaluate
+    if: ${{ !cancelled() && needs.evaluate.outputs.machines != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the bumped flake.lock
+        if: inputs.flake-lock-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.flake-lock-artifact }}
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Make and evaluate them
+        run: bash tests/random-machine.sh -n 8 -o "$RUNNER_TEMP/random-machines"
+
+      - name: Upload the machines
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: random-machines
+          path: ${{ runner.temp }}/random-machines/
+          if-no-files-found: ignore
 
   boot-test:
     name: Boot the desktop in a VM

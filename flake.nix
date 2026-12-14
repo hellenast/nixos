@@ -230,6 +230,15 @@
       # The server's voice transcriber, to try it from the desktop
       # (docs/beeper-bridges.md).
       beeper-transcriber = nixpkgs.legacyPackages.${system}.callPackage ./modules/apps/beeper-bridges/pkgs/beeper-transcriber/package.nix { };
+
+      # The scripts' tests (checks.scripts, below) again, with bash tracing
+      # what it runs: the result is the report of which of the scripts'
+      # lines the tests reach (tests/coverage.sh, docs/deploying.md).
+      scripts-coverage = import ./tests/scripts.nix {
+        pkgs = nixpkgs.legacyPackages.${system};
+        tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
+        coverage = true;
+      };
     };
 
     # Tests, run on GitHub for every push, pull request and flake input

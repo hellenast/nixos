@@ -219,6 +219,22 @@ jobs:
       - name: Run the tests
         run: nix build --no-link -L .#checks.x86_64-linux.scripts
 
+      # The same tests once more, with bash writing down what it runs
+      # (tests/coverage.sh): which lines of the scripts the tests reach.
+      # The totals and the functions no test runs go on the run's summary
+      # page; the whole report, line by line, is the artifact. A number to
+      # read, not a bar to clear: no percentage fails the job.
+      - name: Measure the tests' coverage
+        run: |
+          nix build -L -o coverage .#scripts-coverage
+          cat coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: scripts-coverage
+          path: coverage/
+
   # Machines nobody has, set up the way the installer sets up a new one:
   # hardware and modules picked at random, then evaluated whole
   # (tests/random-machine.sh). New ones every run; one that doesn't

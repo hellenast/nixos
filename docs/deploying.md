@@ -88,7 +88,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 - **Evaluate every machine** (a few minutes): works out each machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists, a failed assertion.
 - **Build \<machine\>** (one per machine, side by side, so one failure doesn't hide another's): builds the whole system, as `deploy` would. This catches a package that no longer compiles and the repo's patches that no longer apply after an update (the `--replace-fail` patches fail the build on purpose when upstream changes the line they patch). The x86 machines build on GitHub's normal runners, the Raspberry Pi and the cloud server (both ARM) on its ARM runners. Each job first clears the runner's preinstalled toolchains to make room ([nothing-but-nix](https://github.com/wimpysworld/nothing-but-nix): about 115-120 GiB for the store, against the 14 GB GitHub promises), and its summary says how big the system came out (the desktop's is about 35 GiB). Almost everything downloads from cache.nixos.org; unfree packages and this repo's own build there.
 - **Boot the desktop in a VM**: the boot test below.
-- **Test the scripts** (a minute or two): the scripts' tests below.
+- **Test the scripts** (a minute or two): the scripts' tests below, and how much of the scripts they cover.
 - **Evaluate random machines** (a few minutes): the random machines below.
 
 The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
@@ -138,6 +138,19 @@ nix build ~/nixos#checks.x86_64-linux.scripts -L
 ```
 
 Each test prints a line, `ok` or `not ok` with what it expected. A script's new behaviour gets a test in the file named after it; `tests/scripts/helpers.bash` explains the stand-ins. The module picker's tests (`fresh-install-modules.bats`) run on the repo's own module lists and machines, so they also fail when those stop agreeing with each other: a module in `modules/default.nix` that `docs/modules.md` doesn't describe, a rule in the installer (`REQUIRED_MODULES`, `MODULE_NEEDS`) naming a module that's gone, a machine whose `disabledModules` leaves out something another of its modules needs.
+
+#### Coverage
+
+Which lines of those scripts the tests reach:
+
+```
+nix build ~/nixos#scripts-coverage -L
+xdg-open result/index.html
+```
+
+It runs the same tests with bash writing down every command it runs (`tests/coverage.sh`), and `tests/coverage.py` turns that into the report: each script's source with the lines that ran in green and the ones that never did in red, a table of its functions with the least covered first, and `summary.md` with the totals and the functions no test runs. GitHub makes it on every run: the summary is on the run's page, and the whole report is its `scripts-coverage` artifact.
+
+The installer's number is low because of what these tests are: they cover its functions that decide something (the keys, the modules, the edits to `variables.nix`), not the ones that ask questions, partition a disk or wait for a build, which need a machine to run on. The random machines below go through more of it (`new_host`, `evaluate`), outside this count.
 
 Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and the installer from disk selection on, which the boot test and a real install cover.
 

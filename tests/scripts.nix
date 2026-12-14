@@ -5,9 +5,15 @@
 # switched, pulled from GitHub or asked a password.
 #
 #   nix build .#checks.x86_64-linux.scripts -L
-{ pkgs, tools }:
+#
+# With `coverage`, the same tests with bash tracing what it runs, and the
+# result is the report of which lines of the scripts they reach
+# (tests/coverage.sh):
+#
+#   nix build .#scripts-coverage -L
+{ pkgs, tools, coverage ? false }:
 
-pkgs.runCommand "scripts-test"
+pkgs.runCommand (if coverage then "scripts-coverage" else "scripts-test")
   {
     nativeBuildInputs = with pkgs; [
       bats
@@ -23,7 +29,7 @@ pkgs.runCommand "scripts-test"
       gnused
       # iconv, for the keys saved as UTF-16.
       glibc.bin
-    ];
+    ] ++ pkgs.lib.optionals coverage [ python3 ];
     FRESH_INSTALL = ../fresh-install.sh;
     # What the module picker reads from the repo: the two module lists,
     # their descriptions, and every machine's variables.
@@ -42,7 +48,11 @@ pkgs.runCommand "scripts-test"
     TOOL_PULL = "${tools.nixosPull}/bin/nixos-pull";
     TOOL_BAR = "${tools.deployFromBar}/bin/deploy-from-bar";
   }
-  ''
+  (if coverage then ''
+    cp ${./coverage.sh} coverage.sh
+    cp ${./coverage.py} coverage.py
+    bash coverage.sh ${./scripts} $out
+  '' else ''
     bats --print-output-on-failure ${./scripts}
     touch $out
-  ''
+  '')

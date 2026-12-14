@@ -14,6 +14,9 @@ common_setup() {
     export GIT_CONFIG_GLOBAL=$T/gitconfig GIT_CONFIG_NOSYSTEM=1
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.org
     export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.org
+    # For the coverage report (tests/coverage.sh): every bash the test
+    # starts writes down the commands it runs.
+    if [[ -n ${COVERAGE_ENV-} ]]; then export BASH_ENV=$COVERAGE_ENV; fi
     git config --global init.defaultBranch main
     git config --global advice.detachedHead false
 }
@@ -29,6 +32,10 @@ stub() {
 testable() {
     local copy
     copy=$T/bin/$(basename "$1")
+    # For the coverage report (tests/coverage.sh) the copy goes to one
+    # place instead, the same file from every test, so the lines they ran
+    # add up.
+    if [[ -n ${COVERAGE_SRC-} ]]; then copy=$COVERAGE_SRC/$(basename "$1"); fi
     sed -e "s|^export PATH=\"|export PATH=\"$STUBS:|" \
         -e "s|/run/current-system|$FAKE_RUN/current-system|g" \
         -e "s|/run/wrappers/bin/pkexec|$STUBS/pkexec|g" \

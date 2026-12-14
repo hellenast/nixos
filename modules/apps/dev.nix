@@ -248,11 +248,22 @@ in
     # default toolchain if it has none. Needs the network; without it,
     # it's skipped and tried again on the next activation. Project versions
     # are installed on first use in the project (`mise install` there).
+    #
+    # Whether there's a network is asked first, and for a few seconds at
+    # most. Left to find out by themselves, mise and rustup kept retrying
+    # for three and a half minutes with something missing and no
+    # connection (a first boot before the Wi-Fi is up, the boot test's
+    # VM), and the activation was then killed at its five-minute limit
+    # with the steps after this one not done.
     home.activation.devToolchains = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       export PATH="${lib.makeBinPath [ pkgs.mise pkgs.rustup pkgs.coreutils pkgs.gnutar pkgs.gzip pkgs.xz pkgs.curl pkgs.gnupg ]}:$PATH"
-      $DRY_RUN_CMD mise install --yes --quiet || true
-      if ! rustup default >/dev/null 2>&1; then
-        $DRY_RUN_CMD rustup default stable || true
+      if curl --silent --fail --head --connect-timeout 5 --max-time 8 --output /dev/null https://github.com; then
+        $DRY_RUN_CMD mise install --yes --quiet || true
+        if ! rustup default >/dev/null 2>&1; then
+          $DRY_RUN_CMD rustup default stable || true
+        fi
+      else
+        echo "No connection: the dev toolchains (mise, rustup) are left for the next activation."
       fi
     '';
 

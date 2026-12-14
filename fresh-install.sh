@@ -599,6 +599,12 @@ located() {
     if [[ -n $3 ]]; then printf '%s → %s\n' "$3" "${rel:-/}"; else printf '%s\n' "$1"; fi
 }
 
+# key_text FILE — FILE as plain text, also when it was saved as UTF-16 or
+# with a byte order mark (`age-keygen > key.txt` in Windows PowerShell).
+key_text() {
+    tr -d '\0\377\376\357\273\277' <"$1"
+}
+
 # search_dir DIR [WHERE] — records the repo copies and age keys under DIR.
 search_dir() {
     local dir=$1 where=${2-} file repo
@@ -610,7 +616,7 @@ search_dir() {
         fi
     done < <(find "$dir" -maxdepth 4 "${prune[@]}" -name flake.nix -type f -print0 2>/dev/null)
     while IFS= read -r -d '' file; do
-        if grep -qE '^AGE-SECRET-KEY-(PQ-)?1' "$file" 2>/dev/null; then
+        if grep -qE '^AGE-SECRET-KEY-(PQ-)?1' <(key_text "$file" 2>/dev/null) 2>/dev/null; then
             KEY_FILES+=("$file$SEP$(located "$file" "$dir" "$where")")
         fi
     done < <(find "$dir" -maxdepth 5 "${prune[@]}" -type f -size -32k \( -iname '*key*' -o -iname '*.age' -o -iname '*.txt' \) -print0 2>/dev/null)
@@ -757,7 +763,9 @@ fix_modes() {
             info "No git on this ISO: fetching it to restore the file modes git recorded (needs the internet)."
         fi
         if run_git -c safe.directory='*' -C "$dir" ls-files -s -z >"$WORK/modes" 2>/dev/null; then
-            asked=1
+            # An index that lists nothing (git init and no more) has no
+            # modes to give: the *.sh rule below applies, as without git.
+            if [[ -s $WORK/modes ]]; then asked=1; fi
             # A file git lists may be gone from the copy (deleted and not
             # committed, or an age key just left out).
             while IFS= read -r -d '' entry; do
@@ -768,7 +776,8 @@ fix_modes() {
         fi
         rm -f "$WORK/modes"
     fi
-    # No .git, or no git to ask (none on the ISO and none to fetch).
+    # No .git, nothing in its index, or no git to ask (none on the ISO and
+    # none to fetch).
     if [[ -z $asked ]]; then
         find "$dir" -name '*.sh' -type f -exec chmod 755 {} +
     fi
@@ -783,13 +792,18 @@ fix_modes() {
 # optional NUL after every character. Files over 1 MiB aren't read: a key
 # file is a few lines, and an ISO left in the folder would be read whole.
 # Not the boot test's key, which is public on purpose and part of the repo.
+# Needs a grep with -P (strip_age_keys checks; deploy brings its own).
 # This block is also `deploy`'s, which takes it from this file
 # (modules/system/nix.nix): there is one rule, not two.
 age_key_files() {
-    local dir=$1
+    local dir=$1 file
     local re='A\x00?G\x00?E\x00?-\x00?S\x00?E\x00?C\x00?R\x00?E\x00?T\x00?-\x00?K\x00?E\x00?Y\x00?-\x00?(P\x00?Q\x00?-\x00?)?1\x00?([0-9A-Z]\x00?){50}'
-    find "$dir" -name .git -prune -o -type f -size -1025k ! -path "$dir/tests/secrets/test-age-key.txt" \
-        -exec grep -lZaP "$re" {} + 2>/dev/null || true
+    # From inside DIR, so its own name is never read as a pattern, whatever
+    # characters it has. Only DIR's own .git is skipped, not one further in.
+    while IFS= read -r -d "" file; do
+        if [[ $file != ./tests/secrets/test-age-key.txt ]]; then printf '%s\0' "$dir/${file#./}"; fi
+    done < <(cd "$dir" && find . -path ./.git -prune -o -type f -size -1025k \
+        -exec grep -lZaP "$re" {} + 2>/dev/null || true)
 }
 # ---- age_key_files ----
 
@@ -799,6 +813,10 @@ age_key_files() {
 # becomes ~/nixos, one `git add` away from a public repo.
 strip_age_keys() {
     local dir=$1 file
+    # Without -P the search would find nothing and say nothing, and the
+    # key would go into the Nix store.
+    grep -qaP 'k\x00?' <<<k 2>/dev/null \
+        || die "This system's grep has no -P (Perl patterns), which the search for age keys in the copy needs. Run this from the NixOS installer ISO."
     while IFS= read -r -d '' file; do
         rm -f "$file"
         info "Left ${file#"$dir"/} out of the copy: it holds an age key (the key is installed separately)."
@@ -814,14 +832,24 @@ copy_source() {
     # or a one-line file naming it (a worktree, a submodule). On the
     # installed system it would point nowhere, or, with that repo still
     # mounted here, git would write to it. Installed without history
-    # instead, unless the file names a folder inside the copy itself
-    # (git init --separate-git-dir), which comes along and still works.
-    local gitdir=''
+    # instead, unless the file names a folder inside the repo folder
+    # itself (git init --separate-git-dir), which comes along: the
+    # pointer, which git writes as a full path, is then rewritten
+    # relative to the copy, so it still works in ~/nixos.
+    local gitdir='' inside=''
     if [[ -L $SRC_COPY/.git ]]; then
         gitdir=outside
     elif [[ -f $SRC_COPY/.git ]]; then
         gitdir=$(sed -n '1s/^gitdir: //p' "$SRC_COPY/.git") || gitdir=''
-        if [[ -n $gitdir && $gitdir != /* && -d $SRC_COPY/$gitdir && $(realpath "$SRC_COPY/$gitdir") == "$(realpath "$SRC_COPY")"/* ]]; then
+        gitdir=${gitdir%$'\r'}
+        if [[ $gitdir == /* ]]; then
+            inside=$(realpath -m --relative-base="$(realpath "$SOURCE_DIR")" "$gitdir") || inside=''
+        elif [[ -n $gitdir ]]; then
+            inside=$(realpath -m --relative-base="$(realpath "$SRC_COPY")" "$SRC_COPY/$gitdir") || inside=''
+        fi
+        # Outside the folder, --relative-base leaves a full path.
+        if [[ -n $inside && $inside != /* && $inside != . && -d $SRC_COPY/$inside ]]; then
+            printf 'gitdir: %s\n' "$inside" >"$SRC_COPY/.git"
             gitdir=''
         else
             gitdir=outside
@@ -1177,7 +1205,7 @@ try_age_key() {
             ok "Found it: $where"
             return 0
         fi
-    done <"$file"
+    done < <(key_text "$file")
     return 1
 }
 

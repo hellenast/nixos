@@ -211,10 +211,13 @@ let
         fi
       else
         # A deploy that was killed while saving flake.lock (below) leaves
-        # its staging file behind.
-        rm -f "$repo"/.flake.lock.deploy.??????
+        # its staging file behind, next to the lock. Left out of the
+        # build, and removed once it's a day old: a newer one may be
+        # another deploy's, still running.
+        lock=$(realpath -m "$repo/flake.lock")
+        find "''${lock%/*}" -maxdepth 1 -type f -name '.flake.lock.deploy.??????' -mmin +1440 -delete 2> /dev/null || true
         mkdir "$tmp/src"
-        rsync -a --filter=':- .gitignore' "$repo/" "$tmp/src/"
+        rsync -a --exclude='/.flake.lock.deploy.??????' --filter=':- .gitignore' "$repo/" "$tmp/src/"
         while IFS= read -r -d "" file; do
           echo "deploy: ''${file#"$tmp/src/"} holds an age key, so it's left out of the build." >&2
           rm -f "$file"
@@ -283,7 +286,6 @@ let
       # newer. Checked last, right before the rename; nothing can rule out
       # a change in the instant between the two.
       if [ -f "$tmp/src/flake.lock" ] && ! cmp -s "$tmp/src/flake.lock" "$tmp/lock"; then
-        lock=$(realpath -m "$repo/flake.lock")
         if ! { lock_new=$(mktemp "''${lock%/*}/.flake.lock.deploy.XXXXXX") && cp "$tmp/src/flake.lock" "$lock_new"; }; then
           echo "deploy: couldn't save the updated flake.lock in $repo." >&2
         elif [ -e "$lock" ] && ! cmp -s "$lock" "$tmp/lock"; then

@@ -761,6 +761,9 @@ fix_modes() {
     fi
     # No .git, or no git to ask (none on the ISO and none to fetch).
     if [[ -z $listed ]]; then
+        if [[ -e $dir/.git ]]; then
+            warn "Couldn't ask git for the file modes it recorded: only *.sh files are made executable, so \`git status\` in ~/nixos may show mode changes."
+        fi
         find "$dir" -name '*.sh' -type f -exec chmod 755 {} +
     fi
 }
@@ -769,18 +772,18 @@ fix_modes() {
 # reads it from there) must not come along: the build copy is copied into
 # the world-readable Nix store when it's evaluated, and the whole copy
 # becomes ~/nixos, one `git add` away from a public repo. A key anywhere
-# in a file counts (an .envrc's export too), in files up to 1 MiB. Except
+# in a file counts (an .envrc's export too), of either kind (the
+# post-quantum AGE-SECRET-KEY-PQ-1... too), in files up to 1 MiB. Except
 # the boot test's key, which is public on purpose and part of the repo.
 # The same rule as `deploy` (modules/system/nix.nix).
 strip_age_keys() {
     local dir=$1 file
     while IFS= read -r -d '' file; do
         if [[ $file == "$dir/tests/secrets/test-age-key.txt" ]]; then continue; fi
-        if grep -qE 'AGE-SECRET-KEY-1[0-9A-Z]{50}' "$file" 2>/dev/null; then
-            rm -f "$file"
-            info "Left ${file#"$dir"/} out of the copy: it holds an age key (the key is installed separately)."
-        fi
-    done < <(find "$dir" -name .git -prune -o -type f -size -1024k -print0 2>/dev/null)
+        rm -f "$file"
+        info "Left ${file#"$dir"/} out of the copy: it holds an age key (the key is installed separately)."
+    done < <(find "$dir" -name .git -prune -o -type f -size -1025k \
+        -exec grep -lZE 'AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50}' {} + 2>/dev/null || true)
 }
 
 copy_source() {
@@ -788,6 +791,14 @@ copy_source() {
     mkdir -p "$SRC_COPY"
     cp -a "$SOURCE_DIR"/. "$SRC_COPY"/
     rm -f "$SRC_COPY"/result "$SRC_COPY"/result-*
+    # A .git that is a file is a pointer to a repo elsewhere (a worktree,
+    # a submodule): on the installed system it would point nowhere, or,
+    # with that repo still mounted here, git would write to it. Installed
+    # without history instead.
+    if [[ -f $SRC_COPY/.git ]]; then
+        rm -f "$SRC_COPY/.git"
+        info "This copy's .git points at a repo elsewhere (a git worktree): it's installed without git history."
+    fi
     strip_age_keys "$SRC_COPY"
     fix_modes "$SRC_COPY"
     # Built without .git: a git flake only sees tracked files, and this has

@@ -176,7 +176,8 @@ let
       fi
 
       tmp=$(mktemp -d)
-      trap 'rm -rf "$tmp"' EXIT
+      lock_new=""
+      trap 'rm -rf "$tmp"; if [ -n "$lock_new" ]; then rm -f "$lock_new"; fi' EXIT
 
       # A git checkout is built as git has it; if git can't read it (a
       # broken checkout, files owned by someone else), deploy stops here
@@ -190,6 +191,8 @@ let
       # out what .gitignore lists, and any file holding an age key
       # (anywhere in it: a line of its own, or an .envrc's export). Except
       # the boot test's key, which is public on purpose (tests/secrets).
+      # Both kinds of key: AGE-SECRET-KEY-1... and the post-quantum
+      # AGE-SECRET-KEY-PQ-1....
       # Files over 1 MiB aren't read: a key file is a few lines, and an
       # ISO left in the folder would be read whole at every deploy.
       # fresh-install.sh's strip_age_keys follows the same rule.
@@ -207,7 +210,7 @@ let
           if [ "$file" = "$tmp/src/tests/secrets/test-age-key.txt" ]; then continue; fi
           echo "deploy: ''${file#"$tmp/src/"} holds an age key, so it's left out of the build." >&2
           rm -f "$file"
-        done < <(find "$tmp/src" -type f -size -1024k -exec grep -lZE 'AGE-SECRET-KEY-1[0-9A-Z]{50}' {} + 2> /dev/null || true)
+        done < <(find "$tmp/src" -type f -size -1025k -exec grep -lZE 'AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50}' {} + 2> /dev/null || true)
         # The lock as it was copied, to tell whether the build changed it.
         if [ -f "$tmp/src/flake.lock" ]; then cp "$tmp/src/flake.lock" "$tmp/lock"; fi
         flake="path:$tmp/src"
@@ -266,12 +269,15 @@ let
       # Built from the copy: a flake.lock Nix updated there is kept, or
       # the update would be redone at every deploy. Only now that the
       # build worked, and through a file next to it, so ~/nixos never
-      # holds half a lock.
+      # holds half a lock. Not if ~/nixos's own lock changed meanwhile
+      # (a `nix flake update` in another terminal): that one is newer.
       if [ -f "$tmp/src/flake.lock" ] && ! cmp -s "$tmp/src/flake.lock" "$tmp/lock"; then
-        if cp "$tmp/src/flake.lock" "$repo/flake.lock.new" && mv "$repo/flake.lock.new" "$repo/flake.lock"; then
+        if [ -e "$repo/flake.lock" ] && ! cmp -s "$repo/flake.lock" "$tmp/lock"; then
+          echo "deploy: $repo/flake.lock changed during the build, so the build's own update to it wasn't saved." >&2
+        elif lock_new=$(mktemp "$repo/flake.lock.XXXXXX") && cp "$tmp/src/flake.lock" "$lock_new" && chmod 644 "$lock_new" && mv "$lock_new" "$repo/flake.lock"; then
+          lock_new=""
           echo "deploy: flake.lock updated."
         else
-          rm -f "$repo/flake.lock.new"
           echo "deploy: couldn't save the updated flake.lock in $repo." >&2
         fi
       fi

@@ -676,7 +676,7 @@ clone_repo() {
 # Unix time of a copy's last commit, or else of its newest .nix file.
 repo_timestamp() {
     local dir=$1 time=''
-    if [[ -d $dir/.git ]] && command -v git >/dev/null; then
+    if [[ -e $dir/.git ]] && command -v git >/dev/null; then
         time=$(git -c safe.directory='*' -C "$dir" log -1 --format=%ct 2>/dev/null) || time=''
     fi
     if [[ -z $time ]]; then
@@ -690,7 +690,7 @@ repo_timestamp() {
 describe_repo() {
     local dir=$1 machines='' last='' changes
     machines=$(list_hosts "$dir" | paste -sd, - | sed 's/,/, /g')
-    if [[ -d $dir/.git ]] && command -v git >/dev/null; then
+    if [[ -e $dir/.git ]] && command -v git >/dev/null; then
         last=$(git -c safe.directory='*' -C "$dir" log -1 --format='commit %h (%cr): %s' 2>/dev/null) || last=''
         changes=$(git -c safe.directory='*' -C "$dir" status --porcelain --untracked-files=no 2>/dev/null) || changes=''
         if [[ -n $last && -n $changes ]]; then last+=', plus uncommitted changes'; fi
@@ -750,7 +750,10 @@ find_repo() {
 fix_modes() {
     local dir=$1 entry listed=''
     find "$dir" -name .git -prune -o -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
-    if [[ -d $dir/.git ]]; then
+    if [[ -e $dir/.git ]]; then
+        if ! command -v git >/dev/null; then
+            info "No git on this ISO: fetching it to restore the file modes git recorded (needs the internet)."
+        fi
         while IFS= read -r -d '' entry; do
             listed=1
             if [[ $entry == 100755\ * ]]; then chmod 755 "$dir/${entry#*$'\t'}"; fi
@@ -765,15 +768,19 @@ fix_modes() {
 # An age private key kept in the repo folder on the stick (find_age_key
 # reads it from there) must not come along: the build copy is copied into
 # the world-readable Nix store when it's evaluated, and the whole copy
-# becomes ~/nixos, one `git add` away from a public repo.
+# becomes ~/nixos, one `git add` away from a public repo. A key anywhere
+# in a file counts (an .envrc's export too), in files up to 1 MiB. Except
+# the boot test's key, which is public on purpose and part of the repo.
+# The same rule as `deploy` (modules/system/nix.nix).
 strip_age_keys() {
     local dir=$1 file
     while IFS= read -r -d '' file; do
-        if grep -q '^AGE-SECRET-KEY-1' "$file" 2>/dev/null; then
+        if [[ $file == "$dir/tests/secrets/test-age-key.txt" ]]; then continue; fi
+        if grep -qE 'AGE-SECRET-KEY-1[0-9A-Z]{50}' "$file" 2>/dev/null; then
             rm -f "$file"
-            info "Left the age key ${file#"$dir"/} out of the copy (it's installed separately)."
+            info "Left ${file#"$dir"/} out of the copy: it holds an age key (the key is installed separately)."
         fi
-    done < <(find "$dir" -name .git -prune -o -type f -size -32k -print0 2>/dev/null)
+    done < <(find "$dir" -name .git -prune -o -type f -size -1024k -print0 2>/dev/null)
 }
 
 copy_source() {
@@ -2147,7 +2154,7 @@ place_config() {
     # Before the chown, which hands git's own files over too. On an ISO
     # without git it's fetched (run_git), and without the internet either,
     # the warning below says what to do by hand.
-    if [[ -d $home/nixos/.git ]]; then
+    if [[ -e $home/nixos/.git ]]; then
         local entry
         local -a tracked=('*.nix')
         for entry in flake.lock modules hosts secrets; do
@@ -2157,7 +2164,7 @@ place_config() {
             || warn "Couldn't tell git about the new files in ~/nixos; \`git add\` them there before the first \`deploy\`."
     fi
     chown -R "$owner" "$home/nixos"
-    if [[ -d $SRC_COPY/.git ]]; then
+    if [[ -e $SRC_COPY/.git ]]; then
         ok "/home/$USERNAME/nixos: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."
     else
         ok "/home/$USERNAME/nixos: the repo as installed (the copy had no .git)."

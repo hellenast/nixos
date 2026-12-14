@@ -14,32 +14,13 @@ let
   };
 
   # Millennium's packaging downloads its TypeScript dependencies with
-  # `bun install`, in a build whose result has to match a hash it pins.
-  # Bun 1.4.2 doesn't always give the same result: update-browserslist-db
-  # gets a link to its peer dependency's command
-  # (node_modules/.bin/browserslist) or not, depending on which of the
-  # two packages arrives first. On a slow connection the link is there,
-  # which is what the pinned hash expects; on a fast one (GitHub's
-  # runners, every time) it's missing, and the build stops at "hash
-  # mismatch" before anything of Millennium is compiled.
-  #
-  # This is that Bun, with the link put back after `bun install` when
-  # it's missing, so the download comes out the same everywhere. Anything
-  # else Bun ever does differently still fails the hash, as it should.
-  # To drop once Millennium's packaging no longer depends on it.
-  bunSteady = let
+  # `bun install`, which doesn't always give the same result, where the
+  # build needs it to (bun-steady.nix has what differs, and what this
+  # does about it).
+  bunSteady = import ./bun-steady.nix {
+    inherit pkgs;
     bun = inputs.millennium.inputs.nixpkgs-bun.legacyPackages.${pkgs.stdenv.hostPlatform.system}.bun;
-  in pkgs.writeShellScriptBin "bun" ''
-    ${bun}/bin/bun "$@" || exit $?
-    if [ "''${1-}" = install ]; then
-      for dir in node_modules/.bun/update-browserslist-db@*/node_modules; do
-        if [ -e "$dir/browserslist/cli.js" ] && [ ! -e "$dir/.bin/browserslist" ]; then
-          mkdir -p "$dir/.bin"
-          ln -s ../browserslist/cli.js "$dir/.bin/browserslist"
-        fi
-      done
-    fi
-  '';
+  };
 in
 {
   programs.steam = {

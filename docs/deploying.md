@@ -88,7 +88,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 - **Evaluate every machine** (a few minutes): works out each machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists, a failed assertion.
 - **Build \<machine\>** (one per machine, side by side, so one failure doesn't hide another's): builds the whole system, as `deploy` would. This catches a package that no longer compiles and the repo's patches that no longer apply after an update (the `--replace-fail` patches fail the build on purpose when upstream changes the line they patch). The x86 machines build on GitHub's normal runners, the Raspberry Pi and the cloud server (both ARM) on its ARM runners. Each job first clears the runner's preinstalled toolchains to make room ([nothing-but-nix](https://github.com/wimpysworld/nothing-but-nix): about 115-120 GiB for the store, against the 14 GB GitHub promises), and its summary says how big the system came out (the desktop's is about 35 GiB). Almost everything downloads from cache.nixos.org; unfree packages and this repo's own build there.
 - **Boot the desktop in a VM**: the boot test below.
-- **Test the scripts** (a minute or two): the scripts' tests below, and how much of the scripts they cover.
+- **Test the scripts** (a minute or two): the scripts' tests below, and how much of the scripts they cover, and the test of the wrapper that keeps Millennium's dependency download the same every time (`tests/bun-steady.nix`).
 - **Evaluate random machines** (a few minutes): the random machines below.
 - **Mutation-test the scripts** (about a quarter of an hour): a sample of the mutation tests below.
 

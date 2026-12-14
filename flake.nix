@@ -263,6 +263,10 @@
         host = hostParts "hyena";
       };
 
+      # The wrapper that makes Millennium's dependency download come out the
+      # same every time (modules/gaming/bun-steady.nix).
+      bun-steady = import ./tests/bun-steady.nix { pkgs = nixpkgs.legacyPackages.${system}; };
+
       # The installer's functions and the deploy scripts, each against
       # stand-ins for what it would change (tests/scripts.nix).
       scripts = import ./tests/scripts.nix {

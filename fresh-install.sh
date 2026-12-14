@@ -903,6 +903,7 @@ set_host_line() {
     [[ $lines == 1 ]] || die "hosts/$HOST/variables.nix has ${lines:-0} one-line '$name = ...;' entries instead of one; set it there by hand."
     value=${value//\\/\\\\}
     value=${value//&/\\&}
+    value=${value//|/\\|}
     sed -i -E "s|^([[:space:]]*$name = ).*;([[:space:]]*)$|\1$value;\2|" "$file"
 }
 

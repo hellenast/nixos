@@ -25,6 +25,18 @@ pkgs.runCommand "scripts-test"
       glibc.bin
     ];
     FRESH_INSTALL = ../fresh-install.sh;
+    # What the module picker reads from the repo: the two module lists,
+    # their descriptions, and every machine's variables.
+    REPO = pkgs.lib.fileset.toSource {
+      root = ../.;
+      fileset = pkgs.lib.fileset.unions [
+        ../variables.nix
+        ../hosts
+        ../modules/default.nix
+        ../modules/home/default.nix
+        ../docs/modules.md
+      ];
+    };
     TOOL_DEPLOY = "${tools.deploy}/bin/deploy";
     TOOL_UPDATES = "${tools.nixosUpdates}/bin/nixos-updates";
     TOOL_PULL = "${tools.nixosPull}/bin/nixos-pull";

@@ -273,3 +273,158 @@ mode() { stat -c %a "$1"; }
     mv "$d" "$T/moved"
     [ "$(git -C "$T/moved" log --format=%s)" = first ]
 }
+
+# --- set_host_line, new_host, list_hosts -----------------------------
+
+# A machine's variables.nix in a made-up repo.
+host_fixture() {
+    mkdir -p "$d/hosts/one" "$d/hosts/one-b" "$d/hosts/two"
+    touch "$d/hosts/one-b/variables.nix" "$d/hosts/two/variables.nix"
+    cat >"$d/hosts/one/variables.nix" <<'NIX'
+# one: the first machine.
+# Its second line of description.
+#
+# Every machine sets these.
+{
+  isLaptop = false;
+  # "amd" or "intel".
+  cpu = "amd";
+  gpus = [ "amd" ];  
+  gpuBusIds = { };
+  monitors = [
+    { output = "DP-1"; }
+  ];
+}
+NIX
+}
+
+@test "set_host_line: rewrites the one line, and nothing else" {
+    host_fixture
+    cp "$d/hosts/one/variables.nix" "$T/before"
+    inst 'CONFIG_DIR=$1 HOST=one; set_host_line cpu "\"intel\""; set_host_line isLaptop true
+          set_host_line gpus "[ \"intel\" \"nvidia\" ]"; set_host_line gpuBusIds "{ intel = \"PCI:0:2:0\"; nvidia = \"PCI:1:0:0\"; }"' "$d"
+    [ "$status" -eq 0 ]
+    run diff "$T/before" "$d/hosts/one/variables.nix"
+    [ "$(grep -c '^[<>]' <<<"$output")" -eq 8 ]
+    grep -qx '  isLaptop = true;' "$d/hosts/one/variables.nix"
+    grep -qx '  cpu = "intel";' "$d/hosts/one/variables.nix"
+    # The spaces after the line's ; stay.
+    grep -qx '  gpus = \[ "intel" "nvidia" \];  ' "$d/hosts/one/variables.nix"
+    grep -qx '  gpuBusIds = { intel = "PCI:0:2:0"; nvidia = "PCI:1:0:0"; };' "$d/hosts/one/variables.nix"
+}
+
+@test "set_host_line: a value with &, | and \\ goes in as written" {
+    host_fixture
+    inst 'CONFIG_DIR=$1 HOST=one; set_host_line cpu "$2"' "$d" '"a&b\c|d"'
+    [ "$status" -eq 0 ]
+    grep -qxF '  cpu = "a&b\c|d";' "$d/hosts/one/variables.nix"
+}
+
+@test "set_host_line: no such line, a line spread over several, or two of them, stops it" {
+    host_fixture
+    cp "$d/hosts/one/variables.nix" "$T/before"
+    inst 'CONFIG_DIR=$1 HOST=one; set_host_line vendor "\"asus\""' "$d"
+    [ "$status" -ne 0 ]
+    [[ $output == *"has 0 one-line 'vendor = ...;' entries instead of one"* ]]
+    inst 'CONFIG_DIR=$1 HOST=one; set_host_line monitors "[ ]"' "$d"
+    [ "$status" -ne 0 ]
+    printf '  cpu = "intel";\n' >>"$d/hosts/one/variables.nix"
+    cp "$d/hosts/one/variables.nix" "$T/before"
+    inst 'CONFIG_DIR=$1 HOST=one; set_host_line cpu "\"amd\""' "$d"
+    [ "$status" -ne 0 ]
+    [[ $output == *"has 2 one-line"* ]]
+    cmp "$T/before" "$d/hosts/one/variables.nix"
+}
+
+@test "new_host: a copy of the template, with the opening description replaced" {
+    host_fixture
+    inst 'CONFIG_DIR=$1; new_host three one >/dev/null; cat "$1/hosts/three/variables.nix"' "$d"
+    [ "$status" -eq 0 ]
+    [ "$(sed -n 1p <<<"$output")" = "# three: set up by fresh-install.sh, from one's settings." ]
+    [ "$(sed -n 2p <<<"$output")" = "#" ]
+    [[ $output != *"the first machine"* && $output != *"second line"* ]]
+    diff <(tail -n +3 <<<"$output") <(tail -n +4 "$d/hosts/one/variables.nix")
+}
+
+@test "new_host: a template without that opening is copied as it is" {
+    host_fixture
+    sed -i '1,2d' "$d/hosts/one/variables.nix"
+    inst 'CONFIG_DIR=$1; new_host three one >/dev/null; cmp "$1/hosts/three/variables.nix" "$1/hosts/one/variables.nix"' "$d"
+    [ "$status" -eq 0 ]
+}
+
+@test "list_hosts: sorted so a name comes before the longer ones starting with it" {
+    host_fixture
+    mkdir "$d/hosts/not-a-machine"
+    inst 'CONFIG_DIR=$1; list_hosts; echo --; list_hosts "$1"' "$d"
+    [ "$output" = $'one\none-b\ntwo\n--\none\none-b\ntwo' ]
+}
+
+# --- parse_args ------------------------------------------------------
+
+@test "parse_args: the options, and a source made absolute" {
+    mkdir -p "$d/src"
+    : >"$T/key.txt"
+    inst 'cd "$1"; parse_args --dry-run --host one --disk /dev/sdz --age-key ../key.txt --build-elsewhere src
+          echo "$DRY_RUN $RESUME $ELSEWHERE $HOST_ARG $DISK_ARG $AGE_KEY_ARG $SOURCE_ARG $PWD"' "$d"
+    [ "$status" -eq 0 ]
+    [ "$output" = "1 0 1 one /dev/sdz $T/key.txt $d/src /" ]
+}
+
+@test "parse_args: a git URL as the source is left alone" {
+    inst 'parse_args https://example.org/repo.git; echo "$SOURCE_ARG"'
+    [ "$output" = https://example.org/repo.git ]
+}
+
+@test "parse_args: what it refuses" {
+    inst 'parse_args --host'
+    [ "$status" -ne 0 ]
+    [[ $output == *"--host needs a machine name"* ]]
+    inst 'parse_args --disk'
+    [ "$status" -ne 0 ]
+    inst 'parse_args --age-key "$1/none.txt"' "$T"
+    [ "$status" -ne 0 ]
+    [[ $output == *"--age-key needs a readable file"* ]]
+    inst 'parse_args --wipe-everything'
+    [ "$status" -ne 0 ]
+    [[ $output == *"Unknown option --wipe-everything"* ]]
+    inst 'parse_args one two'
+    [ "$status" -ne 0 ]
+    [[ $output == *"Only one SOURCE"* ]]
+}
+
+@test "parse_args: --help prints the usage and does nothing else" {
+    inst 'parse_args --help; echo not reached'
+    [ "$status" -eq 0 ]
+    [[ $output == "Usage: sudo bash fresh-install.sh"* ]]
+    [[ $output != *"not reached"* ]]
+}
+
+# --- Small helpers ---------------------------------------------------
+
+@test "nix_code: comments, blank lines and spacing don't count as a difference" {
+    printf '# Generated.\n{ config, ... }:\n\n{\n  boot.kernelModules = [ "kvm-amd" ];   # for VMs\n}\n' >"$T/a.nix"
+    printf '{ config, ... }:\n{\n\tboot.kernelModules  =  [ "kvm-amd" ];\n}\n' >"$T/b.nix"
+    printf '{ config, ... }:\n{\n  boot.kernelModules = [ "kvm-intel" ];\n}\n' >"$T/c.nix"
+    inst 'diff <(nix_code "$1/a.nix") <(nix_code "$1/b.nix") && echo same
+          diff <(nix_code "$1/a.nix") <(nix_code "$1/c.nix") >/dev/null || echo different
+          : >"$1/empty.nix"; nix_code "$1/empty.nix"; echo "rc=$?"' "$T"
+    [ "$output" = $'same\ndifferent\nrc=0' ]
+}
+
+@test "first_error: the first error of a build log, up to where the next one starts" {
+    printf '%s\n' 'building...' 'error: builder for foo failed' '  last lines of its log' 'error: 1 dependencies failed' 'more' >"$T/build.log"
+    inst 'first_error "$1"' "$T/build.log"
+    [ "$output" = $'error: builder for foo failed\n  last lines of its log' ]
+    { echo 'error: long'; seq 100; } >"$T/build.log"
+    inst 'first_error "$1" | wc -l' "$T/build.log"
+    [ "$output" -eq 45 ]
+    echo 'all fine' >"$T/build.log"
+    inst 'first_error "$1"; echo "rc=$?"' "$T/build.log"
+    [ "$output" = "rc=0" ]
+}
+
+@test "duration: seconds, and minutes from 60 on" {
+    inst 'duration 0; echo; duration 59; echo; duration 60; echo; duration 3725'
+    [ "$output" = $'0s\n59s\n1m00s\n62m05s' ]
+}

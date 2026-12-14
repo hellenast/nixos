@@ -83,12 +83,13 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 
 ## Checking the other machines
 
-`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server, the Raspberry Pi) is checked on GitHub at every push to main and on every pull request (`.github/workflows/check.yml`, the "Check" run on the commit). A red cross on a commit names the machine and the step that failed. It runs three kinds of job:
+`deploy` only builds the machine it runs on. Whether a change still works for the others (the laptops, the cloud server, the Raspberry Pi) is checked on GitHub at every push to main and on every pull request (`.github/workflows/check.yml`, the "Check" run on the commit). A red cross on a commit names the machine and the step that failed. It runs these jobs:
 
 - **Evaluate every machine** (a few minutes): works out each machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists, a failed assertion.
 - **Build \<machine\>** (one per machine, side by side, so one failure doesn't hide another's): builds the whole system, as `deploy` would. This catches a package that no longer compiles and the repo's patches that no longer apply after an update (the `--replace-fail` patches fail the build on purpose when upstream changes the line they patch). The x86 machines build on GitHub's normal runners, the Raspberry Pi and the cloud server (both ARM) on its ARM runners. Each job first clears the runner's preinstalled toolchains to make room ([nothing-but-nix](https://github.com/wimpysworld/nothing-but-nix): about 115-120 GiB for the store, against the 14 GB GitHub promises), and its summary says how big the system came out (the desktop's is about 35 GiB). Almost everything downloads from cache.nixos.org; unfree packages and this repo's own build there.
 - **Boot the desktop in a VM**: the boot test below.
 - **Test the scripts** (a minute or two): the scripts' tests below.
+- **Evaluate random machines** (a few minutes): the random machines below.
 
 The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
 
@@ -127,7 +128,7 @@ On GitHub, the screenshots are an artifact of the run ("desktop-boot-screenshots
 
 ### The scripts' tests
 
-`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks), and `deploy`, `nixos-updates`, `nixos-pull` and `deploy-from-bar` as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/nixos` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
+`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks, its options, the edits it makes to a machine's `variables.nix`, and the module picker: the dependencies it follows and the `disabledModules` it writes), and `deploy`, `nixos-updates`, `nixos-pull` and `deploy-from-bar` as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/nixos` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
 
 To run them here:
 
@@ -135,7 +136,21 @@ To run them here:
 nix build ~/nixos#checks.x86_64-linux.scripts -L
 ```
 
-Each test prints a line, `ok` or `not ok` with what it expected. A script's new behaviour gets a test in the file named after it; `tests/scripts/helpers.bash` explains the stand-ins. Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and the installer from disk selection on, which the boot test and a real install cover.
+Each test prints a line, `ok` or `not ok` with what it expected. A script's new behaviour gets a test in the file named after it; `tests/scripts/helpers.bash` explains the stand-ins. The module picker's tests (`fresh-install-modules.bats`) run on the repo's own module lists and machines, so they also fail when those stop agreeing with each other: a module in `modules/default.nix` that `docs/modules.md` doesn't describe, a rule in the installer (`REQUIRED_MODULES`, `MODULE_NEEDS`) naming a module that's gone, a machine whose `disabledModules` leaves out something another of its modules needs.
+
+Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and the installer from disk selection on, which the boot test and a real install cover.
+
+### Random machines
+
+The machines in `hosts/` only ever try three selections of modules, and the installer's picker allows any other. `tests/random-machine.sh` makes up machines the way the installer sets up a new one (through its own functions): it starts from one of the real machines' settings, picks the hardware at random (laptop or not, CPU, GPUs, with or without the age key), tosses a coin for every module the picker offers, keeping the picker's dependencies, and evaluates the whole system, as the installer does before it wipes a disk. Every module is on in about half of the machines and off in the other half, next to a different set of others each time, so over the runs each one gets tried with and without each of the others. It catches a module that only evaluates with another one on, or only on a laptop, or only with the secrets there. Nothing is built: a machine takes about half a minute.
+
+```
+~/nixos/tests/random-machine.sh          # four machines
+~/nixos/tests/random-machine.sh -n 20    # twenty
+~/nixos/tests/random-machine.sh 2003     # the machine with seed 2003, again
+```
+
+Each machine is named by its seed, and the same seed makes the same machine as long as the repo's modules and machines haven't changed. One that doesn't evaluate prints the end of the error, its `variables.nix` and the command that makes it again; on GitHub, when one fails, the run's machines (each one's `variables.nix` and evaluation log) are an artifact of the run ("random-machines"). The fix is usually one of two: make the module work without the other (an `or` default, a `lib.mkIf`), or, when it can't, say that it needs it, in `MODULE_NEEDS` in `fresh-install.sh` and next to its line in `modules/default.nix`.
 
 ## Flake input bumps
 

@@ -74,6 +74,9 @@ jobs:
       # the ARM ones (the Raspberry Pi, the Oracle Cloud server, both
       # aarch64-linux) on GitHub's ARM runners, natively, instead of under
       # emulation, which would make a several-hour build of what's an hour.
+      # `hatchet` is how much of the runner the build job clears first
+      # (see there): the ARM machines' systems are small, and need none of
+      # it.
       # Only each machine's platform is read here, so this works even when
       # the step after it finds a machine broken; the build jobs still run
       # for every machine.
@@ -86,7 +89,9 @@ jobs:
               machine = name;
               system = configs.${name}.config.nixpkgs.hostPlatform.system;
             }) (builtins.attrNames configs)
-          ' | jq -c 'map(. + { runner: (if .system == "aarch64-linux" then "ubuntu-24.04-arm" else "ubuntu-24.04" end) })')
+          ' | jq -c 'map(. + (if .system == "aarch64-linux"
+              then { runner: "ubuntu-24.04-arm", hatchet: "holster" }
+              else { runner: "ubuntu-24.04", hatchet: "cleave" } end))')
           echo "$machines" | jq .
           echo "machines=$machines" >> "$GITHUB_OUTPUT"
 
@@ -151,9 +156,16 @@ jobs:
       # (the action's own measurements, November 2026). It has to come
       # before Nix is installed. The cleanup finishes in the background
       # while Nix is installed and the first downloads start.
+      #
+      # That's "cleave", for the x86 machines. The Raspberry Pi's and the
+      # cloud server's systems are small next to those, and the Pi's
+      # builds in less time than the cleanup takes: its job ended with
+      # the cleanup still running, and a warning saying so. For the two
+      # it's "holster": the same /nix from the free space that's already
+      # there (about 96 GiB), with nothing removed.
       - uses: wimpysworld/nothing-but-nix@v12
         with:
-          hatchet-protocol: cleave
+          hatchet-protocol: ${{ matrix.hatchet }}
 
       - uses: cachix/install-nix-action@v32
         with:

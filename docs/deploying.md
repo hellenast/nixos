@@ -129,7 +129,7 @@ On GitHub, the screenshots are an artifact of the run ("desktop-boot-screenshots
 
 ### The scripts' tests
 
-`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks, its options, the edits it makes to a machine's `variables.nix`, and the module picker: the dependencies it follows and the `disabledModules` it writes), and `deploy`, `nixos-updates`, `nixos-pull` and `deploy-from-bar` as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/nixos` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
+`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks, its options, the edits it makes to a machine's `variables.nix`, and the module picker: the dependencies it follows and the `disabledModules` it writes), the installer as a whole on a made-up machine (under Coverage, below), and `deploy`, `nixos-updates`, `nixos-pull` and `deploy-from-bar` as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/nixos` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
 
 To run them here:
 
@@ -150,9 +150,11 @@ xdg-open result/index.html
 
 It runs the same tests with bash writing down every command it runs (`tests/coverage.sh`), and `tests/coverage.py` turns that into the report: each script's source with the lines that ran in green and the ones that never did in red, a table of its functions with the least covered first, and `summary.md` with the totals and the functions no test runs. GitHub makes it on every run: the summary is on the run's page, and the whole report is its `scripts-coverage` artifact.
 
-The installer's number is low because of what these tests are: they cover its functions that decide something (the keys, the modules, the edits to `variables.nix`), not the ones that ask questions, partition a disk or wait for a build, which need a machine to run on. The random machines below go through more of it (`new_host`, `evaluate`), outside this count.
+Every line of the five scripts is run by some test, and GitHub's summary shows it if that stops being so. What the number doesn't say: a line that ran isn't a line whose every outcome was tried (`a || b` counts once `a` has run), and the installer's lines ran against a made-up machine, not a real one.
 
-Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and the installer from disk selection on, which the boot test and a real install cover.
+That machine is `tests/scripts/system.bash` and `fakes.bash`: a folder standing in for `/proc`, `/sys` and `/dev/disk`, a table of disks and one of mounts, and stand-ins for every command the installer runs (`lsblk`, `mount`, `nix`, disko, `nixos-install`, `chpasswd`, `reboot`, ...), each of which writes down how it was called and can be told to fail. The installer runs there as a copy with those fixed paths redirected, and nothing else changed. So the tests say that it asks the right questions in the right order, runs the right commands with the right arguments, and does the right thing when one of them fails: a second `nixos-install` after the first one's error, a boot partition made again, `--resume`. `fresh-install-run.bats` runs it whole, from the first check to the reboot.
+
+Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and whether the real disko, `nixos-install` and firmware do what the installer expects of them, which only a real install shows (the boot test covers the system it installs).
 
 ### Random machines
 

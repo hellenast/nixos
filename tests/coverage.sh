@@ -34,7 +34,10 @@ done
 chmod -R u+w "$src"
 
 export COVERAGE_SRC=$src COVERAGE_TRACE=$work/trace COVERAGE_ENV=$work/trace.sh
-export FRESH_INSTALL=$src/fresh-install.sh
+# The tests that run the installer on a made-up machine use a copy with
+# the machine's fixed paths redirected (tests/scripts/system.bash), which
+# they write over this one.
+export FRESH_INSTALL_SOURCE=$FRESH_INSTALL FRESH_INSTALL=$src/fresh-install.sh
 : >"$COVERAGE_TRACE"
 # ${BASH_SOURCE-}: `bash -c` code has no script, and the installer's
 # `set -u` would stop at a bare $BASH_SOURCE.
@@ -46,12 +49,13 @@ TRACE
 
 bats --print-output-on-failure "$tests"
 
-# The tests ran each tool's copy with its PATH and a few paths changed
-# (helpers.bash, `testable`). The report shows the tool as it's installed:
-# the same lines, by number.
+# The tests ran each script's copy with its PATH and a few paths changed
+# (helpers.bash, `testable`; system.bash, `installer_copy`). The report
+# shows each one as it's installed: the same lines, by number.
 for script in "$TOOL_DEPLOY" "$TOOL_UPDATES" "$TOOL_PULL" "$TOOL_BAR"; do
     cp "$script" "$src/$(basename "$script")"
 done
+cp "$FRESH_INSTALL_SOURCE" "$src/fresh-install.sh"
 
 args=()
 for name in "${names[@]}"; do args+=("$name=$src/$name"); done

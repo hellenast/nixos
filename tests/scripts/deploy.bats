@@ -236,3 +236,43 @@ in_git() {
     [ ! -e "$repo/.flake.lock.deploy.old111" ]
     ! grep -q 'flake.lock.deploy' "$LOG/src-files"
 }
+
+@test "deploy: refuses to run as root" {
+    stub id 'echo 0'
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 1 ]
+    [[ $output == *"run it as your own user; it asks for the password itself."* ]]
+    [ ! -e "$LOG/nix" ]
+}
+
+@test "deploy: in a terminal, the password is sudo's to ask" {
+    in_git
+    stub sudo '
+        printf "%s\n" "$*" >>"$LOG/sudo"
+        echo ready
+        if IFS= read -r path; then echo "$path" >"$LOG/switched-to"; fi'
+    # script gives it a terminal to be on.
+    run script -qec "$deploy switch" /dev/null
+    [ "$status" -eq 0 ]
+    grep -q "deploy-system switch" "$LOG/sudo"
+    [ ! -e "$LOG/pkexec" ]
+    [ "$(cat "$LOG/switched-to")" = "$FAKE_OUT" ]
+}
+
+@test "deploy without .git: an updated flake.lock that can't be saved is said, and the deploy goes on" {
+    stub mktemp 'case "$*" in *.flake.lock.deploy.*) exit 1 ;; esac; exec '"$(command -v mktemp)"' "$@"'
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"' run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [[ $output == *"couldn't save the updated flake.lock in $repo."* ]]
+    [ "$(cat "$repo/flake.lock")" = '{"version": 1}' ]
+    [ "$(cat "$LOG/switched-to")" = "$FAKE_OUT" ]
+}
+
+@test "deploy without .git: an updated flake.lock that can't be put in place leaves the old one" {
+    stub mv 'case "$*" in *.flake.lock.deploy.*) exit 1 ;; esac; exec '"$(command -v mv)"' "$@"'
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"' run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [[ $output == *"couldn't save the updated flake.lock in $repo."* ]]
+    [ "$(cat "$repo/flake.lock")" = '{"version": 1}' ]
+    [ -z "$(find "$repo" -name '.flake.lock.deploy.*')" ]
+}

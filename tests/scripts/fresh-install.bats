@@ -428,3 +428,20 @@ NIX
     inst 'duration 0; echo; duration 59; echo; duration 60; echo; duration 3725'
     [ "$output" = $'0s\n59s\n1m00s\n62m05s' ]
 }
+
+@test "parse_args: --resume" {
+    inst 'parse_args --resume; echo "$RESUME"'
+    [ "$output" = 1 ]
+}
+
+@test "drop_foreign_git: a relative pointer stays when it leads inside the folder, and goes when it doesn't" {
+    mkdir -p "$d/.gd" "$T/elsewhere"
+    echo 'gitdir: .gd' >"$d/.git"
+    inst 'drop_foreign_git "$1" "$1"; echo "no_history=${NO_HISTORY-}"' "$d"
+    [ "$(cat "$d/.git")" = 'gitdir: .gd' ]
+    [[ $output == *"no_history=" ]]
+    echo 'gitdir: ../elsewhere' >"$d/.git"
+    inst 'drop_foreign_git "$1" "$1"; echo "no_history=${NO_HISTORY-}"' "$d"
+    [ ! -e "$d/.git" ]
+    [[ $output == *"no_history=1" ]]
+}

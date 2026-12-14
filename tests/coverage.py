@@ -15,7 +15,9 @@ What counts as a line that could run is worked out here, by reading the
 script (bash has no way to list them): not a comment, not a lone `fi` or
 `}`, not the second line of a command or the inside of a here-document.
 It's a close estimate, not a parser, so a line the trace says ran always
-counts as one, whatever this thought of it.
+counts as one, whatever this thought of it. One thing it can't get right:
+bash numbers the lines inside a $( ... ) that spans several lines from
+where it ends, so those few are counted with the command as a whole.
 """
 
 import html
@@ -30,11 +32,12 @@ PREFIX = re.compile(r"cov@([^@\n]*)@(\d+)@")
 STRUCTURE = re.compile(
     r"""^(
         \{ | \} | \( | \) | fi | done | esac | else | then | do | ;;
-      | \}\s*[<>|&].*                       # } >file, } | command, ...
-      | done\s*[<>|&].*                     # done < <(...), done | sort
+      | \}\s*[0-9]*[<>|&].*                 # } >file, } | command, ...
+      | done\s*[0-9]*[<>|&].*               # done < <(...), done 3< file, done | sort
+      | \}\s*;\s*then                       # the end of `if ! { ...`
       | (function\s+)?[\w:.-]+\s*\(\)\s*\{? # name() {
       | case\s.*\sin
-      | [^()\s]*\)                          # a case label alone: start)
+      | [^()]*\)(\s*;;)?                    # a case label alone: start), -h | --help), or with nothing to do
     )\s*;?\s*(\#.*)?$""",
     re.VERBOSE,
 )
@@ -78,8 +81,12 @@ def scan(line, quote):
 
 
 def runnable_lines(lines):
-    """The numbers of the lines that are the start of a command."""
+    """The numbers of the lines that are the start of a command, and the
+    commands that go on past their first line, as [first, last] pairs: bash
+    reports some of those at the line they end on."""
     found = set()
+    spans = []
+    depth = 0  # $( ... ) or <( ... ) still open
     quote = ""
     heredoc = None  # (the word that ends it, whether tabs before it are fine)
     continued = False  # the line before ended with \, |, && or ||
@@ -99,9 +106,16 @@ def runnable_lines(lines):
         # A list spread over lines is reported at the line it ends on.
         if not starts_inside and not opens_array and stripped and not STRUCTURE.match(stripped):
             found.add(number)
+        if starts_inside or depth:
+            if spans and spans[-1][1] == number - 1:
+                spans[-1][1] = number
+            else:
+                spans.append([number - 1, number])
+        depth = max(0, depth + len(re.findall(r"[$<>]\(", code)) - (code.count(")") - len(re.findall(r"(?<![$<>])\(", code))))
         if not quote:
-            match = HEREDOC.search(code)
-            if match and "<<<" not in code[max(0, match.start() - 1) : match.start() + 3]:
+            # (On the line itself: its code has the word's quotes blanked.)
+            match = HEREDOC.search(line if "<<" in code else "")
+            if match and "<<<" not in line[max(0, match.start() - 1) : match.start() + 3]:
                 heredoc = (next(g for g in match.groups()[1:] if g), bool(match.group(1)))
         if array:
             array += code.count("(") - code.count(")")
@@ -109,7 +123,7 @@ def runnable_lines(lines):
         elif opens_array:
             array = code.count("(") - code.count(")")
         continued = not quote and bool(re.search(r"(\\|\||&&)$", stripped))
-    return found
+    return found, spans
 
 
 def functions(lines):
@@ -151,7 +165,16 @@ def main():
     for name, path in scripts.items():
         lines = Path(path).read_text(errors="replace").splitlines()
         ran = {number for number in hits[name] if number <= len(lines)}
-        runnable = runnable_lines(lines) | ran
+        runnable, spans = runnable_lines(lines)
+        # A command over several lines counts once, at the line bash
+        # reported it at: its last one for a string or a list, and for
+        # what's inside a $( ... ) over several lines, lines of its own
+        # counting (from where the $( ... ) ends).
+        for first, last in spans:
+            span = set(range(first, last + 1))
+            if span & ran:
+                runnable -= span - ran
+        runnable |= ran
         per_function = []
         for function, first, last in functions(lines):
             inside = {number for number in runnable if first <= number <= last}

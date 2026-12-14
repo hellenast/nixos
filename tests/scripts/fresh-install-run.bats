@@ -1,0 +1,116 @@
+#!/usr/bin/env bats
+# fresh-install.sh run whole, from its first check to the reboot, on a
+# made-up machine: the questions in the order they're asked, and what a
+# finished install leaves on the "disk".
+
+load helpers
+load system
+
+setup() {
+    common_setup
+    fake_machine
+    D=$ROOTFS/dev
+    repo "$T/stick/nixos"
+    disk "$D/vda" disk '' 500G 500000000000 'Virtual disk' virtio 0 0 '' '' '' ''
+    ln -s "$D/vda" "$D/disk/by-id/virtio-DISK1"
+    cat >"$T/out/nixos-generate-config" <<'NIX'
+{ ... }:
+{
+  boot.initrd.availableKernelModules = [ "virtio_blk" ];
+}
+NIX
+    W=$ROOTFS/root/fresh-install
+}
+
+# install ARGS: the installer itself, as root on a terminal, typing $ANSWERS.
+install_run() {
+    FAKE_TTY=1 PATH="$STUBS:$PATH" run bash "$INSTALLER" "$@" <<<"${ANSWERS-}"
+}
+
+# What's typed in a plain install of `desk`: not a laptop; Enter through
+# the module picker's five groups; the password, twice; the same for
+# root; YES; reboot.
+plain=$'\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
+
+@test "a whole install: from the stick to the reboot" {
+    mkdir "$T/stick/personal-secrets"
+    echo 'TOKEN=abc' >"$T/stick/personal-secrets/env"
+    echo wifi >"$ROOTFS/etc/NetworkManager/system-connections/home.nmconnection"
+    ANSWERS=$plain install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
+    [ "$status" -eq 0 ]
+    [[ $output == *"Fresh NixOS install."* ]]
+    [[ $output == *"Online."* ]]
+    [[ $output == *"Using $T/stick/nixos (user tester), copied to $W."* ]]
+    [[ $output == *"Found it: $T/age-key.txt"* ]]
+    [[ $output == *"Found on the stick, in personal-secrets/: env."* ]]
+    [[ $output == *"hosts/desk/hardware-configuration.nix: generated for this machine."* ]]
+    [[ $output == *"EVERYTHING ON $D/vda (500G Virtual disk, virtio) WILL BE ERASED:"* ]]
+    [[ $output == *"Age key installed to /var/lib/sops-nix/key.txt."* ]]
+    [[ $output == *"hosts/desk: sshHostKey pinned."* ]]
+    [[ $output == *"Set for tester and root."* ]]
+    [[ $output == *"Carried over network connections: home"* ]]
+    [[ $output == *"Take the USB stick(s) out once the screen goes dark."* ]]
+
+    # In order: the wipe, the install, the passwords, the reboot.
+    [ "$(calls '^(nix run|nixos-install|chpasswd|reboot)' | cut -d' ' -f1-2)" = $'nix run\nnixos-install --flake\nchpasswd --root\nreboot ' ]
+    [ "$(cat "$T/chpasswd")" = $'tester:hash-of-secret\nroot:hash-of-secret' ]
+    [ "$(stat -c %a "$TARGET/var/lib/sops-nix/key.txt")" = 400 ]
+    [ "$(cat "$TARGET/home/tester/.config/sops/incoming/env")" = 'TOKEN=abc' ]
+    # ~/nixos is the patched copy: the disk picked, the key pinned, no age key in it.
+    v=$TARGET/home/tester/nixos/hosts/desk/variables.nix
+    grep -qF "disk = \"$D/disk/by-id/virtio-DISK1\";" "$v"
+    grep -qF 'sshHostKey = "ssh-ed25519 AAAAFAKEKEY";' "$v"
+    grep -q virtio_blk "$TARGET/home/tester/nixos/hosts/desk/hardware-configuration.nix"
+    [ ! -e "$W/age-key.txt" ]
+}
+
+@test "a whole install: no key, a different root password, modules changed after a failed evaluation" {
+    fails nix-toplevel 1
+    # ... the passwords: one for the user, no to "the same for root", one
+    # for root. The evaluation fails: yes to changing the modules, Enter
+    # through the groups again. Then YES, and no reboot.
+    ANSWERS=$'\n\n\n\n\n\n\nuser-pw\nuser-pw\nn\nroot-pw\nroot-pw\n\n\n\n\n\n\nYES\nn\n' \
+        install_run --host desk --disk "$D/vda" "$T/stick"
+    [ "$status" -eq 0 ]
+    [[ $output == *"Installing without system/secrets.nix and the modules that need it."* ]]
+    [[ $output == *"It doesn't evaluate."* ]]
+    [[ $output == *"Age key   none: system/secrets and what needs it are left out"* ]]
+    [[ $output == *"Not rebooting."* ]]
+    [ "$(cat "$T/chpasswd")" = $'tester:hash-of-user-pw\nroot:hash-of-root-pw' ]
+    [ ! -e "$TARGET/var/lib/sops-nix/key.txt" ]
+    grep -q '"system/secrets.nix"  # no age key found' "$TARGET/home/tester/nixos/hosts/desk/variables.nix"
+}
+
+@test "a whole install: a configuration that doesn't evaluate can be given up on, with nothing written" {
+    fails nix-toplevel 1
+    ANSWERS=$'\n\n\n\n\n\nsecret\nsecret\n\nn\n' install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
+    [ "$status" -eq 1 ]
+    [[ $output == *"Aborted: the configuration doesn't evaluate. The patched copy is in $W/config."* ]]
+    [ -z "$(calls '^(nix run|nixos-install)')" ]
+}
+
+@test "a dry run: every question and check, then it stops before the disk" {
+    FAKE_EUID=1000 TMPDIR=$T ANSWERS=$'\n\n\n\n\n\n\n' install_run --dry-run --host desk --age-key "$T/age-key.txt" "$T/stick"
+    [ "$status" -eq 0 ]
+    [[ $output == *"Dry run: it stops before touching any disk."* ]]
+    [[ $output == *"It evaluates"* ]]
+    [[ $output == *"Stopped before touching any disk. The patched config is in $T/fresh-install."* ]]
+    [[ $output != *"Password for"* ]]
+    [ -z "$(calls '^(nix run|nixos-install|mount|umount|chpasswd)')" ]
+}
+
+@test "--resume: an install stopped at nixos-install carries on, without questions or a wipe" {
+    fails nixos-install 1 1
+    # As the plain install, then no to trying nixos-install a third time.
+    ANSWERS=${plain%$'\n\n'}$'\nn\n' install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
+    [ "$status" -eq 1 ]
+    [[ $output == *"\`sudo fresh-install --resume\` carries on from here"* ]]
+    rm "$LOG/calls"
+    ANSWERS=$'\n' install_run --resume
+    [ "$status" -eq 0 ]
+    [[ $output == *"Resuming the install of desk on $D/vda"* ]]
+    [[ $output == *"Set for tester and root."* ]]
+    [ -z "$(calls '^nix run')" ]
+    [ "$(cat "$T/chpasswd")" = $'tester:hash-of-secret\nroot:hash-of-secret' ]
+    [ "$(calls '^reboot')" = 'reboot ' ]
+}

@@ -267,3 +267,26 @@ machine() {
     [[ $output == "left out: "*"gaming/steam, "*"; back in: network/tor" ]]
     [[ $output != *"left out: "*"network/tor,"* ]]
 }
+
+@test "switch_module: says what else it switched, one module or several" {
+    mod hyena 'switch_module virtualisation/audio-routing.nix 0 quiet; switch_module desktop/audio.nix 0 quiet
+               switch_module virtualisation/audio-routing.nix 1'
+    [[ $output == *"Also switched on, as virtualisation/audio-routing needs them: desktop/audio, virtualisation/windows-vm"* ]]
+    mod hyena 'switch_module home/apps/vesktop.nix 0'
+    [[ $output == *"Also switched off, as it needs home/apps/vesktop: network/tor"* ]]
+}
+
+@test "show_modules: on a narrow terminal, the descriptions are left out" {
+    stub tput 'echo 45'
+    PATH="$STUBS:$PATH" mod hyena 'show_modules Gaming "Gaming (1/1)"'
+    [[ $output == *"gaming/steam"* ]]
+    [ "$(grep -c 'gaming/steam' <<<"$output")" -eq 1 ]
+    ! grep -E 'gaming/steam +[^ ]' <(sed 's/\x1b\[[0-9;]*m//g' <<<"$output")
+}
+
+@test "pick_modules: q stops the install" {
+    mod hyena 'pick_modules < <(printf "q\n"); echo not reached'
+    [ "$status" -eq 1 ]
+    [[ $output == *"Aborted; nothing was written."* ]]
+    [[ $output != *"not reached"* ]]
+}

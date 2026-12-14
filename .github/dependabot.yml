@@ -1,0 +1,17 @@
+# Bumps the actions the workflows use (actions/checkout, install-nix-action,
+# nothing-but-nix, ...) when a new version comes out: one pull request a
+# month with all of them, which check.yml tests like any other.
+#
+# Only the actions. The flake inputs have their own weekly bump
+# (update-flake.yml), and a bump of beeper-transcriber's Go modules also
+# needs the vendorHash in its package.nix updated, which Dependabot can't
+# do: those stay manual.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

@@ -305,8 +305,11 @@ jobs:
       - name: Build the VM
         run: nix build --print-out-paths -o driver .#checks.x86_64-linux.desktop-boot.driver
 
+      # The driver wants its output folder to be there already.
       - name: Run the test
-        run: ./driver/bin/nixos-test-driver --output_directory test-output
+        run: |
+          mkdir -p test-output
+          ./driver/bin/nixos-test-driver --output_directory test-output
 
       - name: Upload the screenshots
         if: ${{ !cancelled() }}

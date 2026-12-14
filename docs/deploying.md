@@ -121,6 +121,7 @@ nix build ~/nixos#checks.x86_64-linux.desktop-boot -L
 
 ```
 nix build ~/nixos#checks.x86_64-linux.desktop-boot.driver -o /tmp/boot-test
+mkdir -p /tmp/boot-test-output
 /tmp/boot-test/bin/nixos-test-driver --output_directory /tmp/boot-test-output
 ```
 

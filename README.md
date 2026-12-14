@@ -58,3 +58,11 @@ deploy
 ```
 
 It builds the system straight from the git repo in `~/nixos` (as you, without a password), switches to it (that part asks for the password) and lists what changed. See [docs/deploying.md](docs/deploying.md) for what goes into the build, and for the same step by hand on a machine that doesn't have the command yet.
+
+## License
+
+Copyright (C) 2026 HyenaFromHell.
+
+This repo is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). You may use, change and share it; a changed version you pass on, or let others use over a network, has to come with its source, under the same license. It comes with no warranty.
+
+That covers what's written here: the Nix modules, the scripts, the tests and the docs. The software the modules install and the flake's inputs keep their own licenses.

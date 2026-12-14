@@ -148,7 +148,7 @@ let
   deploy = pkgs.writeShellApplication {
     name = "deploy";
     # nvd lists the packages added, removed and changed between two systems.
-    runtimeInputs = [ pkgs.nvd pkgs.git pkgs.rsync pkgs.gnugrep pkgs.findutils config.nix.package pkgs.coreutils ];
+    runtimeInputs = [ pkgs.nvd pkgs.git pkgs.rsync pkgs.gnugrep pkgs.diffutils config.nix.package pkgs.coreutils ];
     text = ''
       repo="$HOME/nixos"
       action="''${1:-switch}"
@@ -175,8 +175,17 @@ let
         exit 1
       fi
 
+      # On the way out: the copy a ~/nixos without .git is built from
+      # (below) goes, but a flake.lock Nix updated in it is kept, or the
+      # update would be redone at every deploy.
       tmp=$(mktemp -d)
-      trap 'rm -rf "$tmp"' EXIT
+      cleanup() {
+        if [ -f "$tmp/src/flake.lock" ] && ! cmp -s "$tmp/src/flake.lock" "$repo/flake.lock"; then
+          cp "$tmp/src/flake.lock" "$repo/flake.lock" || true
+        fi
+        rm -rf "$tmp"
+      }
+      trap cleanup EXIT
 
       # A git checkout is built as git has it; if git can't read it (a
       # broken checkout, files owned by someone else), deploy stops here
@@ -187,7 +196,9 @@ let
       # folder itself: what's built goes into the Nix store, which every
       # user can read, and git isn't there to leave out what .gitignore
       # names, an age key kept next to the repo above all. The copy leaves
-      # out what .gitignore lists, and any file holding an age key.
+      # out what .gitignore lists, and any file holding an age key
+      # (anywhere in it: a line of its own, or an .envrc's export). Except
+      # the boot test's key, which is public on purpose (tests/secrets).
       if [ -e "$repo/.git" ]; then
         flake="git+file://$repo"
         untracked=$(git -C "$repo" ls-files --others --exclude-standard -- flake.nix flake.lock '*.nix' modules hosts secrets)
@@ -199,9 +210,10 @@ let
         mkdir "$tmp/src"
         rsync -a --filter=':- .gitignore' "$repo/" "$tmp/src/"
         while IFS= read -r -d "" file; do
+          if [ "$file" = "$tmp/src/tests/secrets/test-age-key.txt" ]; then continue; fi
           echo "deploy: ''${file#"$tmp/src/"} holds an age key, so it's left out of the build." >&2
           rm -f "$file"
-        done < <(find "$tmp/src" -type f -size -64k -exec grep -lZ '^AGE-SECRET-KEY-1' {} + 2> /dev/null || true)
+        done < <(grep -rlZE 'AGE-SECRET-KEY-1[0-9A-Z]{50}' "$tmp/src" 2> /dev/null || true)
         flake="path:$tmp/src"
       fi
 
@@ -381,7 +393,7 @@ let
       flock -w 120 8
 
       # Offline: counts against what was fetched last time.
-      if [ -d "$repo/.git" ]; then
+      if [ -e "$repo/.git" ]; then
         GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$repo" fetch --quiet origin 2> /dev/null || true
       fi
 
@@ -394,7 +406,7 @@ let
       fi
 
       status=$(jq -cn --argjson deploying "$deploying" '{count: 0, commits: [], deploying: $deploying, dirty: false}')
-      if [ -d "$repo/.git" ]; then
+      if [ -e "$repo/.git" ]; then
         # "<commit>" or, built with uncommitted changes, "<commit>-dirty".
         running=$(/run/current-system/sw/bin/nixos-version --configuration-revision 2> /dev/null || true)
         dirty=false
@@ -535,7 +547,7 @@ let
       fi
 
       # Nothing to pull into a ~/nixos without .git (deploy, above).
-      if [ -d "$repo/.git" ]; then
+      if [ -e "$repo/.git" ]; then
         if ! out=$(nixos-pull "$repo" 2>&1); then
           echo "$out"
           notify-send -a SuccubiShell -i succubus -u critical "Deploy: git pull failed" "$out"

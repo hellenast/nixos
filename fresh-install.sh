@@ -748,13 +748,16 @@ find_repo() {
 # show up in ~/nixos as a mode change on every file. Restores the modes git
 # recorded, or plain 644 (755 for scripts) without git.
 fix_modes() {
-    local dir=$1 entry
+    local dir=$1 entry listed=''
     find "$dir" -name .git -prune -o -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
-    if [[ -d $dir/.git ]] && command -v git >/dev/null; then
+    if [[ -d $dir/.git ]]; then
         while IFS= read -r -d '' entry; do
+            listed=1
             if [[ $entry == 100755\ * ]]; then chmod 755 "$dir/${entry#*$'\t'}"; fi
-        done < <(git -c safe.directory='*' -C "$dir" ls-files -s -z 2>/dev/null)
-    else
+        done < <(run_git -c safe.directory='*' -C "$dir" ls-files -s -z 2>/dev/null)
+    fi
+    # No .git, or no git to ask (none on the ISO and none to fetch).
+    if [[ -z $listed ]]; then
         find "$dir" -name '*.sh' -type f -exec chmod 755 {} +
     fi
 }

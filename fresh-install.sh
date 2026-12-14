@@ -823,43 +823,50 @@ strip_age_keys() {
     done < <(age_key_files "$dir")
 }
 
-copy_source() {
-    rm -rf "$SRC_COPY" "$CONFIG_DIR"
-    mkdir -p "$SRC_COPY"
-    cp -a "$SOURCE_DIR"/. "$SRC_COPY"/
-    rm -f "$SRC_COPY"/result "$SRC_COPY"/result-*
-    # A .git that isn't a folder points at a repo elsewhere: a symlink,
-    # or a one-line file naming it (a worktree, a submodule). On the
-    # installed system it would point nowhere, or, with that repo still
-    # mounted here, git would write to it. Installed without history
-    # instead, unless the file names a folder inside the repo folder
-    # itself (git init --separate-git-dir), which comes along: the
-    # pointer, which git writes as a full path, is then rewritten
-    # relative to the copy, so it still works in ~/nixos.
+# drop_foreign_git COPY SOURCE — COPY is the copy made of the repo folder
+# SOURCE.
+# A .git that isn't a folder points at a repo elsewhere: a symlink,
+# or a one-line file naming it (a worktree, a submodule). On the
+# installed system it would point nowhere, or, with that repo still
+# mounted here, git would write to it. Installed without history
+# instead, unless the file names a folder inside the repo folder
+# itself (git init --separate-git-dir), which comes along: the
+# pointer, which git writes as a full path, is then rewritten
+# relative to the copy, so it still works in ~/nixos.
+drop_foreign_git() {
+    local copy=$1 source=$2
     local gitdir='' inside=''
-    if [[ -L $SRC_COPY/.git ]]; then
+    if [[ -L $copy/.git ]]; then
         gitdir=outside
-    elif [[ -f $SRC_COPY/.git ]]; then
-        gitdir=$(sed -n '1s/^gitdir: //p' "$SRC_COPY/.git") || gitdir=''
+    elif [[ -f $copy/.git ]]; then
+        gitdir=$(sed -n '1s/^gitdir: //p' "$copy/.git") || gitdir=''
         gitdir=${gitdir%$'\r'}
         if [[ $gitdir == /* ]]; then
-            inside=$(realpath -m --relative-base="$(realpath "$SOURCE_DIR")" "$gitdir") || inside=''
+            inside=$(realpath -m --relative-base="$(realpath "$source")" "$gitdir") || inside=''
         elif [[ -n $gitdir ]]; then
-            inside=$(realpath -m --relative-base="$(realpath "$SRC_COPY")" "$SRC_COPY/$gitdir") || inside=''
+            inside=$(realpath -m --relative-base="$(realpath "$copy")" "$copy/$gitdir") || inside=''
         fi
         # Outside the folder, --relative-base leaves a full path.
-        if [[ -n $inside && $inside != /* && $inside != . && -d $SRC_COPY/$inside ]]; then
-            printf 'gitdir: %s\n' "$inside" >"$SRC_COPY/.git"
+        if [[ -n $inside && $inside != /* && $inside != . && -d $copy/$inside ]]; then
+            printf 'gitdir: %s\n' "$inside" >"$copy/.git"
             gitdir=''
         else
             gitdir=outside
         fi
     fi
     if [[ -n $gitdir ]]; then
-        rm -f "$SRC_COPY/.git"
+        rm -f "$copy/.git"
         NO_HISTORY=1
         info "This copy's .git points at a repo outside it (a git worktree, a symlink): it's installed without git history."
     fi
+}
+
+copy_source() {
+    rm -rf "$SRC_COPY" "$CONFIG_DIR"
+    mkdir -p "$SRC_COPY"
+    cp -a "$SOURCE_DIR"/. "$SRC_COPY"/
+    rm -f "$SRC_COPY"/result "$SRC_COPY"/result-*
+    drop_foreign_git "$SRC_COPY" "$SOURCE_DIR"
     strip_age_keys "$SRC_COPY"
     fix_modes "$SRC_COPY"
     # Built without .git: a git flake only sees tracked files, and this has

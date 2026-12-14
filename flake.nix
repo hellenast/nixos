@@ -243,6 +243,13 @@
         pkgs = nixpkgs.legacyPackages.${system};
         host = hostParts "hyena";
       };
+
+      # The installer's functions and the deploy scripts, each against
+      # stand-ins for what it would change (tests/scripts.nix).
+      scripts = import ./tests/scripts.nix {
+        pkgs = nixpkgs.legacyPackages.${system};
+        tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
+      };
     };
   };
 }

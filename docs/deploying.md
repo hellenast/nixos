@@ -88,6 +88,7 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 - **Evaluate every machine** (a few minutes): works out each machine's whole system without building any of it, which catches a typo, a missing file or option, a package that no longer exists, a failed assertion.
 - **Build \<machine\>** (one per machine, side by side, so one failure doesn't hide another's): builds the whole system, as `deploy` would. This catches a package that no longer compiles and the repo's patches that no longer apply after an update (the `--replace-fail` patches fail the build on purpose when upstream changes the line they patch). The x86 machines build on GitHub's normal runners, the Raspberry Pi and the cloud server (both ARM) on its ARM runners. Each job first clears the runner's preinstalled toolchains to make room ([nothing-but-nix](https://github.com/wimpysworld/nothing-but-nix): about 115-120 GiB for the store, against the 14 GB GitHub promises), and its summary says how big the system came out (the desktop's is about 35 GiB). Almost everything downloads from cache.nixos.org; unfree packages and this repo's own build there.
 - **Boot the desktop in a VM**: the boot test below.
+- **Test the scripts** (a minute or two): the scripts' tests below.
 
 The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
 
@@ -123,6 +124,18 @@ nix build ~/nixos#checks.x86_64-linux.desktop-boot.driver -o /tmp/boot-test
 ```
 
 On GitHub, the screenshots are an artifact of the run ("desktop-boot-screenshots", at the bottom of the run's page), whether it passed or not.
+
+### The scripts' tests
+
+`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks), and `deploy`, `nixos-updates`, `nixos-pull` and `deploy-from-bar` as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/nixos` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
+
+To run them here:
+
+```
+nix build ~/nixos#checks.x86_64-linux.scripts -L
+```
+
+Each test prints a line, `ok` or `not ok` with what it expected. A script's new behaviour gets a test in the file named after it; `tests/scripts/helpers.bash` explains the stand-ins. Not covered: `deploy-laptops` (it's all SSH), the root half's actual switch, and the installer from disk selection on, which the boot test and a real install cover.
 
 ## Flake input bumps
 

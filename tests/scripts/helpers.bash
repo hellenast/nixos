@@ -1,0 +1,65 @@
+# Shared by the .bats files here (tests/scripts.nix runs them).
+#
+# The scripts under test are the built ones, exactly as installed, with
+# only their surroundings swapped: `testable` makes a copy whose PATH
+# starts with a folder of stand-ins (nix, pkexec, notify-send, ...) and
+# whose /run/current-system is a folder of the test's own. Each stand-in
+# writes what it was asked into $LOG.
+
+common_setup() {
+    T=$BATS_TEST_TMPDIR
+    export T HOME=$T/home LOG=$T/log STUBS=$T/stubs FAKE_RUN=$T/run XDG_STATE_HOME=$T/state
+    export SYS=$FAKE_RUN/current-system/sw/bin
+    mkdir -p "$HOME" "$LOG" "$STUBS" "$SYS" "$T/bin"
+    export GIT_CONFIG_GLOBAL=$T/gitconfig GIT_CONFIG_NOSYSTEM=1
+    export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.org
+    export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.org
+    git config --global init.defaultBranch main
+    git config --global advice.detachedHead false
+}
+
+# stub NAME BODY [DIR]: an executable stand-in (in $STUBS unless DIR).
+stub() {
+    local file=${3:-$STUBS}/$1
+    printf '#!%s\n%s\n' "$BASH" "$2" >"$file"
+    chmod +x "$file"
+}
+
+# testable FILE: prints the path of FILE's copy for testing.
+testable() {
+    local copy
+    copy=$T/bin/$(basename "$1")
+    sed -e "s|^export PATH=\"|export PATH=\"$STUBS:|" \
+        -e "s|/run/current-system|$FAKE_RUN/current-system|g" \
+        -e "s|/run/wrappers/bin/pkexec|$STUBS/pkexec|g" \
+        -e "s|/nix/store/[a-z0-9]*-restart-shell-if-changed/bin/restart-shell-if-changed|$STUBS/restart-shell|g" \
+        "$1" >"$copy"
+    chmod +x "$copy"
+    grep -q "^export PATH=\"$STUBS:" "$copy" || { echo "testable: $1 has no PATH line to extend" >&2; return 1; }
+    printf '%s\n' "$copy"
+}
+
+# A made-up age key: the right shape, belonging to nobody.
+fake_key() { printf 'AGE-SECRET-KEY-1%s' "$(printf 'Q%.0s' {1..58})"; }
+fake_pq_key() { printf 'AGE-SECRET-KEY-PQ-1%s' "$(printf 'Q%.0s' {1..90})"; }
+
+commit() { # commit REPO SUBJECT [FILE]: a commit that changes FILE.
+    local file=${3:-file}
+    echo "$2" >>"$1/$file"
+    git -C "$1" add -- "$file"
+    git -C "$1" commit --quiet -m "$2"
+}
+
+# origin_and_clone: a bare "GitHub" in $T/origin and ~/nixos cloned from it,
+# with one commit.
+origin_and_clone() {
+    git init --quiet --bare "$T/origin"
+    git clone --quiet "$T/origin" "$HOME/nixos" 2>/dev/null
+    commit "$HOME/nixos" first
+    git -C "$HOME/nixos" push --quiet -u origin main 2>/dev/null
+}
+
+# Another machine's checkout of the same origin, in $T/other.
+other_clone() {
+    git clone --quiet "$T/origin" "$T/other" 2>/dev/null
+}

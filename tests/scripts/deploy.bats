@@ -1,0 +1,238 @@
+#!/usr/bin/env bats
+# `deploy` (modules/system/nix.nix), with stand-ins for nix, the password
+# prompt and the root half: nothing is built and nothing is switched.
+
+load helpers
+
+setup() {
+    common_setup
+    repo=$HOME/nixos
+    mkdir -p "$repo"
+    echo '{ }' >"$repo/flake.nix"
+    echo '{"version": 1}' >"$repo/flake.lock"
+    export FAKE_OUT=$T/new-system
+    mkdir "$FAKE_OUT"
+
+    # nix: notes its arguments and, for a build from a copy, the copy's
+    # files. NIX_HOOK runs "during the build" ($src is the copy);
+    # NIX_FAIL fails it.
+    stub nix '
+        printf "%s\n" "$*" >>"$LOG/nix"
+        src=""
+        for a in "$@"; do case "$a" in path:*"#"*) src=${a#path:}; src=${src%%#*} ;; esac; done
+        if [ -n "$src" ]; then (cd "$src" && find . -type f | sort) >"$LOG/src-files"; fi
+        if [ -n "${NIX_HOOK:-}" ]; then eval "$NIX_HOOK"; fi
+        if [ -n "${NIX_FAIL:-}" ]; then echo "error: build failed" >&2; exit 1; fi
+        case " $* " in *" --dry-run "*) ;; *) echo "$FAKE_OUT" ;; esac'
+    # pkexec: the password dialog and the root half behind it.
+    stub pkexec '
+        printf "%s\n" "$*" >>"$LOG/pkexec"
+        if [ -n "${PKEXEC_REFUSE:-}" ]; then exit 126; fi
+        echo ready
+        if IFS= read -r path; then echo "$path" >"$LOG/switched-to"; fi'
+    stub nvd 'echo "nvd $*" >>"$LOG/calls"'
+    stub systemctl 'echo "systemctl $*" >>"$LOG/calls"'
+    stub restart-shell 'echo restart-shell >>"$LOG/calls"'
+    deploy=$(testable "$TOOL_DEPLOY")
+}
+
+in_git() {
+    git init --quiet "$repo"
+    git -C "$repo" add .
+    git -C "$repo" commit --quiet -m first
+}
+
+@test "deploy: an unknown action is refused" {
+    run "$deploy" sideways
+    [ "$status" -eq 2 ]
+    [[ $output == *"unknown action"* ]]
+    [ ! -e "$LOG/nix" ]
+}
+
+@test "deploy: --help" {
+    run "$deploy" --help
+    [ "$status" -eq 0 ]
+    [[ $output == *"Usage: deploy"* ]]
+}
+
+@test "deploy: no ~/nixos/flake.nix" {
+    rm "$repo/flake.nix"
+    run "$deploy"
+    [ "$status" -eq 1 ]
+    [[ $output == *"flake.nix not found"* ]]
+}
+
+@test "deploy: a git checkout is built as git has it, and the built system goes to the root half" {
+    in_git
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "git+file://$repo#nixosConfigurations\..*\.config\.system\.build\.toplevel" "$LOG/nix"
+    [ "$(cat "$LOG/switched-to")" = "$FAKE_OUT" ]
+    grep -q "deploy-system switch" "$LOG/pkexec"
+}
+
+@test "deploy: the action reaches the root half" {
+    in_git
+    run "$deploy" boot </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "deploy-system boot" "$LOG/pkexec"
+}
+
+@test "deploy: files git hasn't been told about are named" {
+    in_git
+    mkdir "$repo/modules"
+    echo '{ }' >"$repo/modules/new.nix"
+    run "$deploy" dry-build
+    [ "$status" -eq 0 ]
+    [[ $output == *"not in git, so left out of the build"* ]]
+    [[ $output == *"modules/new.nix"* ]]
+}
+
+@test "deploy: a .git that git can't read stops it before anything is built" {
+    mkdir "$repo/.git"
+    run "$deploy" switch </dev/null
+    [ "$status" -ne 0 ]
+    [ ! -e "$LOG/nix" ]
+    [ ! -e "$LOG/pkexec" ]
+}
+
+@test "deploy: no password, nothing built" {
+    in_git
+    PKEXEC_REFUSE=1 run "$deploy" switch </dev/null
+    [ "$status" -eq 1 ]
+    [[ $output == *"no password given, so nothing was built"* ]]
+    [ ! -e "$LOG/nix" ]
+}
+
+@test "deploy: a failed build switches nothing" {
+    in_git
+    NIX_FAIL=1 run "$deploy" switch </dev/null
+    [ "$status" -ne 0 ]
+    [ ! -e "$LOG/switched-to" ]
+    ! grep -q nixos-updates "$LOG/calls" 2>/dev/null
+}
+
+@test "deploy: dry-build asks for no password and switches nothing" {
+    in_git
+    run "$deploy" dry-build
+    [ "$status" -eq 0 ]
+    grep -q -- "--dry-run" "$LOG/nix"
+    [ ! -e "$LOG/pkexec" ]
+}
+
+@test "deploy: afterwards, what changed is listed, the bar restarts and the count runs" {
+    in_git
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "^nvd diff $FAKE_RUN/current-system $FAKE_OUT" "$LOG/calls"
+    grep -q "^restart-shell" "$LOG/calls"
+    grep -q "^systemctl --user start nixos-updates.service" "$LOG/calls"
+}
+
+@test "deploy: from the bar, it leaves the count to deploy-from-bar" {
+    in_git
+    DEPLOY_FROM_BAR=1 run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    ! grep -q nixos-updates "$LOG/calls"
+}
+
+@test "deploy: the wallpapers are synced after a switch, not after 'boot'" {
+    in_git
+    stub drive-sync 'echo "drive-sync $*" >>"$LOG/calls"' "$SYS"
+    run "$deploy" boot </dev/null
+    [ "$status" -eq 0 ]
+    ! grep -q -e drive-sync -e restart-shell "$LOG/calls"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "^drive-sync" "$LOG/calls"
+}
+
+@test "deploy: a failing wallpaper sync doesn't fail the deploy" {
+    in_git
+    stub drive-sync 'exit 1' "$SYS"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "nixos-updates.service" "$LOG/calls"
+}
+
+# --- a ~/nixos without .git: built from a copy -----------------------
+
+@test "deploy without .git: built from a copy, without ignored files and age keys" {
+    echo secret-stuff >"$repo/ignored.txt"
+    echo ignored.txt >"$repo/.gitignore"
+    fake_key >"$repo/key.txt"
+    echo "export SOPS_AGE_KEY=$(fake_key)" >"$repo/.envrc"
+    mkdir -p "$repo/tests/secrets"
+    fake_key >"$repo/tests/secrets/test-age-key.txt"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "^build .*path:.*/src#nixosConfigurations" "$LOG/nix"
+    [[ $output == *"key.txt holds an age key, so it's left out of the build"* ]]
+    [[ $output == *".envrc holds an age key"* ]]
+    [ "$(cat "$LOG/src-files")" = "./.gitignore
+./flake.lock
+./flake.nix
+./tests/secrets/test-age-key.txt" ]
+    # ~/nixos itself is untouched.
+    [ -e "$repo/key.txt" ] && [ -e "$repo/.envrc" ] && [ -e "$repo/ignored.txt" ]
+}
+
+@test "deploy without .git: a flake.lock the build updated is saved, with the mode it had" {
+    chmod 600 "$repo/flake.lock"
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"' run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [[ $output == *"flake.lock updated"* ]]
+    [ "$(cat "$repo/flake.lock")" = '{"version": 2}' ]
+    [ "$(stat -c %a "$repo/flake.lock")" = 600 ]
+    [ -z "$(find "$repo" -name '.flake.lock.deploy.*')" ]
+}
+
+@test "deploy without .git: an unchanged flake.lock isn't rewritten" {
+    before=$(stat -c %i "$repo/flake.lock")
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [[ $output != *"flake.lock updated"* ]]
+    [ "$(stat -c %i "$repo/flake.lock")" = "$before" ]
+}
+
+@test "deploy without .git: dry-build leaves flake.lock alone" {
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"' run "$deploy" dry-build
+    [ "$status" -eq 0 ]
+    [ "$(cat "$repo/flake.lock")" = '{"version": 1}' ]
+}
+
+@test "deploy without .git: a failed build leaves flake.lock alone" {
+    NIX_FAIL=1 NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"' run "$deploy" switch </dev/null
+    [ "$status" -ne 0 ]
+    [ "$(cat "$repo/flake.lock")" = '{"version": 1}' ]
+    [ -z "$(find "$repo" -name '.flake.lock.deploy.*')" ]
+}
+
+@test "deploy without .git: a flake.lock changed in ~/nixos during the build wins" {
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"; echo "{\"version\": 3}" >"$HOME/nixos/flake.lock"' \
+        run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [[ $output == *"changed during the build"* ]]
+    [ "$(cat "$repo/flake.lock")" = '{"version": 3}' ]
+    [ -z "$(find "$repo" -name '.flake.lock.deploy.*')" ]
+}
+
+@test "deploy without .git: a symlinked flake.lock is updated where it really is" {
+    mkdir "$T/elsewhere"
+    mv "$repo/flake.lock" "$T/elsewhere/flake.lock"
+    ln -s "$T/elsewhere/flake.lock" "$repo/flake.lock"
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"' run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [ -L "$repo/flake.lock" ]
+    [ "$(cat "$T/elsewhere/flake.lock")" = '{"version": 2}' ]
+}
+
+@test "deploy without .git: a killed deploy's leftover goes after a day, and is never built" {
+    touch "$repo/.flake.lock.deploy.fresh1"
+    touch -d '2 days ago' "$repo/.flake.lock.deploy.old111"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [ -e "$repo/.flake.lock.deploy.fresh1" ]
+    [ ! -e "$repo/.flake.lock.deploy.old111" ]
+    ! grep -q 'flake.lock.deploy' "$LOG/src-files"
+}

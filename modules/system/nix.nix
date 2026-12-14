@@ -602,6 +602,9 @@ let
 in
 {
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
+
+  # The scripts above, for their tests to get at (tests/scripts.nix).
+  system.build.deployTools = { inherit deploy deploySystem nixosUpdates nixosPull deployFromBar; };
   nixpkgs.config.allowUnfree = true;
 
   # Room for 256 MiB of downloads waiting to be unpacked into the store,

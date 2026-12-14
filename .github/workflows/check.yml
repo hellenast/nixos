@@ -85,7 +85,7 @@ jobs:
           echo "machines=$machines" >> "$GITHUB_OUTPUT"
 
       # The outputs besides the machines: the installer ISO, the packages,
-      # the boot test.
+      # the boot test, the scripts' tests.
       - name: Flake outputs
         run: nix flake check --no-build
 
@@ -173,6 +173,33 @@ jobs:
           size=$(nix path-info --closure-size --human-readable "$path" | awk '{print $2}')
           echo "${{ matrix.machine }}: built, $size installed" >> "$GITHUB_STEP_SUMMARY"
           df -h /nix
+
+  # The installer's functions and the deploy scripts, against stand-ins
+  # for everything they would change (tests/scripts.nix): a minute or
+  # two, with nothing built but the scripts themselves.
+  scripts-test:
+    name: Test the scripts
+    needs: evaluate
+    if: ${{ !cancelled() && needs.evaluate.outputs.machines != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use the bumped flake.lock
+        if: inputs.flake-lock-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.flake-lock-artifact }}
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            log-lines = 200
+
+      - name: Run the tests
+        run: nix build --no-link -L .#checks.x86_64-linux.scripts
 
   boot-test:
     name: Boot the desktop in a VM

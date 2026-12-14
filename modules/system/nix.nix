@@ -1,4 +1,4 @@
-{ config, pkgs, username, ... }:
+{ config, lib, pkgs, username, ... }:
 
 # Nix itself: flakes, unfree packages, store cleanup and deduplication,
 # running non-Nix binaries, building for ARM, the `deploy` command, and the
@@ -145,6 +145,17 @@ let
   #   deploy boot         build, and use it from the next boot
   #   deploy test         switch now, but boot the old one next time
   #   deploy dry-build    only show what would be built
+  # age_key_files, the shell function that finds the files holding an age
+  # key: fresh-install.sh's own, cut out from between its two marker
+  # lines, so the installer (which has to work on its own, from a stick)
+  # and `deploy` share one rule.
+  ageKeyFiles =
+    let
+      parts = lib.splitString "# ---- age_key_files ----\n" (builtins.readFile ../../fresh-install.sh);
+    in
+    assert lib.assertMsg (builtins.length parts == 3) "fresh-install.sh: the age_key_files block's two marker lines are gone";
+    builtins.elemAt parts 1;
+
   deploy = pkgs.writeShellApplication {
     name = "deploy";
     # nvd lists the packages added, removed and changed between two systems.
@@ -175,6 +186,7 @@ let
         exit 1
       fi
 
+      ${ageKeyFiles}
       tmp=$(mktemp -d)
       lock_new=""
       trap 'rm -rf "$tmp"; if [ -n "$lock_new" ]; then rm -f "$lock_new"; fi' EXIT
@@ -189,13 +201,7 @@ let
       # user can read, and git isn't there to leave out what .gitignore
       # names, an age key kept next to the repo above all. The copy leaves
       # out what .gitignore lists, and any file holding an age key
-      # (anywhere in it: a line of its own, or an .envrc's export). Except
-      # the boot test's key, which is public on purpose (tests/secrets).
-      # Both kinds of key: AGE-SECRET-KEY-1... and the post-quantum
-      # AGE-SECRET-KEY-PQ-1....
-      # Files over 1 MiB aren't read: a key file is a few lines, and an
-      # ISO left in the folder would be read whole at every deploy.
-      # fresh-install.sh's strip_age_keys follows the same rule.
+      # (age_key_files, shared with fresh-install.sh, says which).
       if [ -e "$repo/.git" ]; then
         flake="git+file://$repo"
         untracked=$(git -C "$repo" ls-files --others --exclude-standard -- flake.nix flake.lock '*.nix' modules hosts secrets)
@@ -204,13 +210,15 @@ let
           while IFS= read -r file; do echo "  $file" >&2; done <<< "$untracked"
         fi
       else
+        # A deploy that was killed while saving flake.lock (below) leaves
+        # its staging file behind.
+        rm -f "$repo"/.flake.lock.deploy.??????
         mkdir "$tmp/src"
         rsync -a --filter=':- .gitignore' "$repo/" "$tmp/src/"
         while IFS= read -r -d "" file; do
-          if [ "$file" = "$tmp/src/tests/secrets/test-age-key.txt" ]; then continue; fi
           echo "deploy: ''${file#"$tmp/src/"} holds an age key, so it's left out of the build." >&2
           rm -f "$file"
-        done < <(find "$tmp/src" -type f -size -1025k -exec grep -lZE 'AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50}' {} + 2> /dev/null || true)
+        done < <(age_key_files "$tmp/src")
         # The lock as it was copied, to tell whether the build changed it.
         if [ -f "$tmp/src/flake.lock" ]; then cp "$tmp/src/flake.lock" "$tmp/lock"; fi
         flake="path:$tmp/src"
@@ -269,16 +277,25 @@ let
       # Built from the copy: a flake.lock Nix updated there is kept, or
       # the update would be redone at every deploy. Only now that the
       # build worked, and through a file next to it, so ~/nixos never
-      # holds half a lock. Not if ~/nixos's own lock changed meanwhile
-      # (a `nix flake update` in another terminal): that one is newer.
+      # holds half a lock. Where the lock really is, if it's a symlink,
+      # and with the mode it had. Not if ~/nixos's own lock changed
+      # meanwhile (a `nix flake update` in another terminal): that one is
+      # newer. Checked last, right before the rename; nothing can rule out
+      # a change in the instant between the two.
       if [ -f "$tmp/src/flake.lock" ] && ! cmp -s "$tmp/src/flake.lock" "$tmp/lock"; then
-        if [ -e "$repo/flake.lock" ] && ! cmp -s "$repo/flake.lock" "$tmp/lock"; then
-          echo "deploy: $repo/flake.lock changed during the build, so the build's own update to it wasn't saved." >&2
-        elif lock_new=$(mktemp "$repo/flake.lock.XXXXXX") && cp "$tmp/src/flake.lock" "$lock_new" && chmod 644 "$lock_new" && mv "$lock_new" "$repo/flake.lock"; then
-          lock_new=""
-          echo "deploy: flake.lock updated."
-        else
+        lock=$(realpath -m "$repo/flake.lock")
+        if ! { lock_new=$(mktemp "''${lock%/*}/.flake.lock.deploy.XXXXXX") && cp "$tmp/src/flake.lock" "$lock_new"; }; then
           echo "deploy: couldn't save the updated flake.lock in $repo." >&2
+        elif [ -e "$lock" ] && ! cmp -s "$lock" "$tmp/lock"; then
+          echo "deploy: $repo/flake.lock changed during the build, so the build's own update to it wasn't saved." >&2
+        else
+          if [ -e "$lock" ]; then chmod --reference="$lock" "$lock_new"; else chmod 644 "$lock_new"; fi
+          if mv "$lock_new" "$lock"; then
+            lock_new=""
+            echo "deploy: flake.lock updated."
+          else
+            echo "deploy: couldn't save the updated flake.lock in $repo." >&2
+          fi
         fi
       fi
 

@@ -328,7 +328,7 @@ function Get-AgeKey {
         if (-not $path) { return $null }
     }
     if (-not (Test-Path -PathType Leaf $path)) { Die "No file at $path." }
-    if (-not (Select-String -Quiet -Pattern '^AGE-SECRET-KEY-1' -Path $path)) { Die "$path holds no age private key (AGE-SECRET-KEY-1...)." }
+    if (-not (Select-String -Quiet -Pattern '^AGE-SECRET-KEY-(PQ-)?1' -Path $path)) { Die "$path holds no age private key (AGE-SECRET-KEY-1...)." }
     return (Resolve-Path $path).Path
 }
 

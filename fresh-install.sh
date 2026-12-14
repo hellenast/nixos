@@ -52,7 +52,9 @@
 #  12. Copies the collected tokens to ~/.config/sops/incoming, where `secrets init`
 #      takes them in after the first login (modules/home/secrets.nix),
 #      and the whole repo, .git included if the stick had it, to ~/nixos,
-#      where `git status`/`git diff` show what this script changed. Carries
+#      where `git status`/`git diff` show what this script changed (not a
+#      .git that only points at a repo elsewhere, as in a git worktree:
+#      that copy is installed without history). Carries
 #      over network connections made in the ISO, makes the new install the
 #      next boot, and offers to reboot.
 #
@@ -608,7 +610,7 @@ search_dir() {
         fi
     done < <(find "$dir" -maxdepth 4 "${prune[@]}" -name flake.nix -type f -print0 2>/dev/null)
     while IFS= read -r -d '' file; do
-        if grep -q '^AGE-SECRET-KEY-1' "$file" 2>/dev/null; then
+        if grep -qE '^AGE-SECRET-KEY-(PQ-)?1' "$file" 2>/dev/null; then
             KEY_FILES+=("$file$SEP$(located "$file" "$dir" "$where")")
         fi
     done < <(find "$dir" -maxdepth 5 "${prune[@]}" -type f -size -32k \( -iname '*key*' -o -iname '*.age' -o -iname '*.txt' \) -print0 2>/dev/null)
@@ -748,42 +750,59 @@ find_repo() {
 # show up in ~/nixos as a mode change on every file. Restores the modes git
 # recorded, or plain 644 (755 for scripts) without git.
 fix_modes() {
-    local dir=$1 entry listed=''
+    local dir=$1 entry asked=''
     find "$dir" -name .git -prune -o -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
     if [[ -e $dir/.git ]]; then
         if ! command -v git >/dev/null; then
             info "No git on this ISO: fetching it to restore the file modes git recorded (needs the internet)."
         fi
-        while IFS= read -r -d '' entry; do
-            listed=1
-            if [[ $entry == 100755\ * ]]; then chmod 755 "$dir/${entry#*$'\t'}"; fi
-        done < <(run_git -c safe.directory='*' -C "$dir" ls-files -s -z 2>/dev/null)
-    fi
-    # No .git, or no git to ask (none on the ISO and none to fetch).
-    if [[ -z $listed ]]; then
-        if [[ -e $dir/.git ]]; then
+        if run_git -c safe.directory='*' -C "$dir" ls-files -s -z >"$WORK/modes" 2>/dev/null; then
+            asked=1
+            # A file git lists may be gone from the copy (deleted and not
+            # committed, or an age key just left out).
+            while IFS= read -r -d '' entry; do
+                if [[ $entry == 100755\ * && -f $dir/${entry#*$'\t'} ]]; then chmod 755 "$dir/${entry#*$'\t'}"; fi
+            done <"$WORK/modes"
+        else
             warn "Couldn't ask git for the file modes it recorded: only *.sh files are made executable, so \`git status\` in ~/nixos may show mode changes."
         fi
+        rm -f "$WORK/modes"
+    fi
+    # No .git, or no git to ask (none on the ISO and none to fetch).
+    if [[ -z $asked ]]; then
         find "$dir" -name '*.sh' -type f -exec chmod 755 {} +
     fi
 }
 
+# ---- age_key_files ----
+# age_key_files DIR — the files under DIR that hold an age private key,
+# NUL-separated. A key anywhere in a file counts (a line of its own, an
+# .envrc's export), of either kind (AGE-SECRET-KEY-1... and the
+# post-quantum AGE-SECRET-KEY-PQ-1...), also in a file saved as UTF-16
+# (what `age-keygen > key.txt` writes in Windows PowerShell): hence the
+# optional NUL after every character. Files over 1 MiB aren't read: a key
+# file is a few lines, and an ISO left in the folder would be read whole.
+# Not the boot test's key, which is public on purpose and part of the repo.
+# This block is also `deploy`'s, which takes it from this file
+# (modules/system/nix.nix): there is one rule, not two.
+age_key_files() {
+    local dir=$1
+    local re='A\x00?G\x00?E\x00?-\x00?S\x00?E\x00?C\x00?R\x00?E\x00?T\x00?-\x00?K\x00?E\x00?Y\x00?-\x00?(P\x00?Q\x00?-\x00?)?1\x00?([0-9A-Z]\x00?){50}'
+    find "$dir" -name .git -prune -o -type f -size -1025k ! -path "$dir/tests/secrets/test-age-key.txt" \
+        -exec grep -lZaP "$re" {} + 2>/dev/null || true
+}
+# ---- age_key_files ----
+
 # An age private key kept in the repo folder on the stick (find_age_key
 # reads it from there) must not come along: the build copy is copied into
 # the world-readable Nix store when it's evaluated, and the whole copy
-# becomes ~/nixos, one `git add` away from a public repo. A key anywhere
-# in a file counts (an .envrc's export too), of either kind (the
-# post-quantum AGE-SECRET-KEY-PQ-1... too), in files up to 1 MiB. Except
-# the boot test's key, which is public on purpose and part of the repo.
-# The same rule as `deploy` (modules/system/nix.nix).
+# becomes ~/nixos, one `git add` away from a public repo.
 strip_age_keys() {
     local dir=$1 file
     while IFS= read -r -d '' file; do
-        if [[ $file == "$dir/tests/secrets/test-age-key.txt" ]]; then continue; fi
         rm -f "$file"
         info "Left ${file#"$dir"/} out of the copy: it holds an age key (the key is installed separately)."
-    done < <(find "$dir" -name .git -prune -o -type f -size -1025k \
-        -exec grep -lZE 'AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{50}' {} + 2>/dev/null || true)
+    done < <(age_key_files "$dir")
 }
 
 copy_source() {
@@ -791,13 +810,27 @@ copy_source() {
     mkdir -p "$SRC_COPY"
     cp -a "$SOURCE_DIR"/. "$SRC_COPY"/
     rm -f "$SRC_COPY"/result "$SRC_COPY"/result-*
-    # A .git that is a file is a pointer to a repo elsewhere (a worktree,
-    # a submodule): on the installed system it would point nowhere, or,
-    # with that repo still mounted here, git would write to it. Installed
-    # without history instead.
-    if [[ -f $SRC_COPY/.git ]]; then
+    # A .git that isn't a folder points at a repo elsewhere: a symlink,
+    # or a one-line file naming it (a worktree, a submodule). On the
+    # installed system it would point nowhere, or, with that repo still
+    # mounted here, git would write to it. Installed without history
+    # instead, unless the file names a folder inside the copy itself
+    # (git init --separate-git-dir), which comes along and still works.
+    local gitdir=''
+    if [[ -L $SRC_COPY/.git ]]; then
+        gitdir=outside
+    elif [[ -f $SRC_COPY/.git ]]; then
+        gitdir=$(sed -n '1s/^gitdir: //p' "$SRC_COPY/.git") || gitdir=''
+        if [[ -n $gitdir && $gitdir != /* && -d $SRC_COPY/$gitdir && $(realpath "$SRC_COPY/$gitdir") == "$(realpath "$SRC_COPY")"/* ]]; then
+            gitdir=''
+        else
+            gitdir=outside
+        fi
+    fi
+    if [[ -n $gitdir ]]; then
         rm -f "$SRC_COPY/.git"
-        info "This copy's .git points at a repo elsewhere (a git worktree): it's installed without git history."
+        NO_HISTORY=1
+        info "This copy's .git points at a repo outside it (a git worktree, a symlink): it's installed without git history."
     fi
     strip_age_keys "$SRC_COPY"
     fix_modes "$SRC_COPY"
@@ -1136,7 +1169,7 @@ try_age_key() {
     [[ -r $file ]] || return 1
     while IFS= read -r line || [[ -n $line ]]; do
         line=${line%$'\r'}
-        [[ $line == AGE-SECRET-KEY-1* ]] || continue
+        [[ $line == AGE-SECRET-KEY-1* || $line == AGE-SECRET-KEY-PQ-1* ]] || continue
         public=$(printf '%s\n' "$line" | "$AGE_KEYGEN" -y 2>/dev/null) || continue
         if grep -qxF "$public" <<<"$RECIPIENTS"; then
             (umask 077 && printf '# public key: %s\n%s\n' "$public" "$line" >"$WORK/age-key.txt")
@@ -1151,7 +1184,8 @@ try_age_key() {
 find_age_key() {
     step "Age key"
     local entry path
-    RECIPIENTS=$(grep -oE 'age1[0-9a-z]{58}' "$CONFIG_DIR/secrets/secrets.yaml" 2>/dev/null | sort -u) || true
+    # Both kinds of recipient: age1... and the post-quantum age1pq1....
+    RECIPIENTS=$(grep -oE 'age1pq1[0-9a-z]+|age1[0-9a-z]{58}' "$CONFIG_DIR/secrets/secrets.yaml" 2>/dev/null | sort -u) || true
     if [[ -z $RECIPIENTS ]]; then
         info "No age-encrypted secrets/secrets.yaml, so no key to look for."
         return 0
@@ -2178,7 +2212,11 @@ place_config() {
     if [[ -e $SRC_COPY/.git ]]; then
         ok "/home/$USERNAME/nixos: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."
     else
-        ok "/home/$USERNAME/nixos: the repo as installed (the copy had no .git)."
+        if [[ -n ${NO_HISTORY-} ]]; then
+            ok "/home/$USERNAME/nixos: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."
+        else
+            ok "/home/$USERNAME/nixos: the repo as installed (the copy had no .git)."
+        fi
     fi
 }
 

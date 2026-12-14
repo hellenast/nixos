@@ -176,24 +176,58 @@ jobs:
           # root filesystem's /tmp.
           # log-lines: a failed build prints this much of its log, enough to
           # see which patch or compile step broke.
+          # extra-substituters: what earlier runs built (the steps below).
+          # trusted=1: its paths aren't signed; they're this job's own, from
+          # a cache only this repo's runs on this branch or main can write.
           extra_nix_config: |
             experimental-features = nix-command flakes
             build-dir = /nix/build
             log-lines = 200
+            extra-substituters = file:///home/runner/nix-built?trusted=1
 
-      # No cache of what was built here between runs. The candidates (the
-      # GitHub Actions cache, through nix-community/cache-nix-action) hold
-      # 10 GB per repository, less than one desktop system, and drop what
-      # hasn't been used for a week, which is how often the inputs move
-      # anyway. What builds here rather than downloading is a small part of
-      # each system, so a run takes about as long without one.
+      # What this machine's build jobs built themselves, kept between runs
+      # (.github/scripts/nix-built-cache.sh says what and why): about 250 MB
+      # for a desktop, where the system is over 30 GB and a repository's
+      # caches may hold 10 GB. Without it, half an hour of each x86 job
+      # went to building the same nine hundred derivations as the run
+      # before; the five minutes of downloads from cache.nixos.org stay.
+      # The newest cache made with this flake.lock, or failing that the
+      # machine's newest: after a bump of the inputs most of it is stale,
+      # and what still matches is still used.
+      - name: Bring back what earlier runs built
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/nix-built
+          key: nix-built-${{ matrix.machine }}-${{ hashFiles('flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            nix-built-${{ matrix.machine }}-${{ hashFiles('flake.lock') }}-
+            nix-built-${{ matrix.machine }}-
+
+      - name: Make it a place Nix can look in
+        run: bash .github/scripts/nix-built-cache.sh init
+
       - name: Build the system
+        id: build
         run: |
           path=$(nix build --no-link --print-out-paths \
             ".#nixosConfigurations.${{ matrix.machine }}.config.system.build.toplevel")
           size=$(nix path-info --closure-size --human-readable "$path" | awk '{print $2}')
           echo "${{ matrix.machine }}: built, $size installed" >> "$GITHUB_STEP_SUMMARY"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
           df -h /nix
+
+      # Saved again only when it isn't what was brought back: a run that
+      # built nothing new leaves the cache as it is.
+      - name: Keep what this run built
+        id: built
+        run: bash .github/scripts/nix-built-cache.sh save "${{ steps.build.outputs.path }}"
+
+      - name: Save it for the next run
+        if: steps.built.outputs.changed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/nix-built
+          key: nix-built-${{ matrix.machine }}-${{ hashFiles('flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The installer's functions and the deploy scripts, against stand-ins
   # for everything they would change (tests/scripts.nix): a minute or
@@ -358,11 +392,30 @@ jobs:
         with:
           # kvm and nixos-test: the features a NixOS test asks of the
           # machine building it.
+          # extra-substituters: what the desktop's build jobs built (below).
           extra_nix_config: |
             experimental-features = nix-command flakes
             build-dir = /nix/build
             log-lines = 200
             system-features = nixos-test benchmark big-parallel kvm
+            extra-substituters = file:///home/runner/nix-built?trusted=1
+
+      # The VM's system is the desktop's with a few things swapped
+      # (tests/desktop-boot.nix), so nearly all of what would be built
+      # here is what "Build hyena" keeps between runs (see the build
+      # job). Read only: the few derivations that are the VM's own are
+      # small, and built each time.
+      - name: Bring back what the desktop's builds built
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/nix-built
+          key: nix-built-hyena-${{ hashFiles('flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            nix-built-hyena-${{ hashFiles('flake.lock') }}-
+            nix-built-hyena-
+
+      - name: Make it a place Nix can look in
+        run: bash .github/scripts/nix-built-cache.sh init
 
       # Built in two steps, the test's driver (with the VM's whole system)
       # first and then the test run outside of Nix, rather than with one

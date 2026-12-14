@@ -92,6 +92,8 @@ cd /etc/nixos && sudo rm -f ai.nix amazfit.nix audio-routing.nix caelestia-syste
 - **Evaluate random machines** (a few minutes): the random machines below.
 - **Mutation-test the scripts** (about a quarter of an hour): a sample of the mutation tests below.
 
+What a build job has to build itself (this repo's own and patched packages, and the configuration's units and files: everything cache.nixos.org doesn't have) is kept between runs, per machine, so a run only builds what its commit changed (`.github/scripts/nix-built-cache.sh`). The first run after a bump of the inputs builds most of it again.
+
 The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
 
 ```

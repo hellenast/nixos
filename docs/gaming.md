@@ -4,7 +4,10 @@ Modules: `modules/gaming/`. The Steam client's caelestia theme is covered in [th
 
 ## GameMode (`steam.nix`)
 
-- Applies automatically to anything launched through Steam. For anything else, add `gamemoderun %command%` to the game's launch options.
+- Every game Steam starts gets it, with nothing in its launch options. Steam doesn't ask GameMode for anything by itself, and Proton games never do, so a user service, `steam-gamemode`, does: Steam starts every game under a process of its own (`reaper`), and within a few seconds the service hands everything under it to GameMode. The install scripts Steam runs before a game's first launch are left alone. GameMode lets go when the game exits.
+- To check, with a game running: `gamemoded -s` says "gamemode is active", and `journalctl --user -u steam-gamemode` lists the processes it registered.
+- Anything outside Steam starts with `gamemoderun <command>`.
+- The user is in the `gamemode` group: GameMode's changes made as root (the CPU governor, the kernel's split-lock setting) are only allowed without a password for that group. On a machine that just got this, it takes a logout to apply.
 
 ## ntsync (`steam.nix`)
 
@@ -20,9 +23,23 @@ An overlay over the game with the frame rate, the frame times and their graph, t
 - **Right Shift + F12** hides and shows it.
 - What it shows is `programs.mangohud.settings` in `steam.nix`.
 
+## Variable refresh rate (`home/hyprland.nix`)
+
+- On for fullscreen windows, on screens that support it (FreeSync, G-Sync Compatible): the screen shows each frame when the game has it, so a game running below the screen's rate neither tears nor stutters the way it does waiting for VSync. A screen without it is left as it is, and the desktop keeps a fixed rate, since some screens flicker when theirs changes.
+- In the game: VSync off, and a frame limit a little below the screen's rate.
+- To check, with the game fullscreen: `hyprctl monitors | grep vrr` says `vrr: true`.
+- To try another value without deploying: `hyprctl eval 'hl.config({ misc = { vrr = 0 } })'` (0 off, 1 always, 2 fullscreen only). `hyprctl keyword` doesn't work with the Lua config.
+
+## The shell's game mode (`home/caelestia.nix`)
+
+- The game mode toggle in the shell's utilities panel (or `caelestia shell gameMode toggle`) turns off what the desktop spends on looks: Hyprland's animations, blur, shadows, gaps and rounded corners, and it allows tearing. Here it also makes windows nearly opaque, removes the gaps around a window that's alone on its workspace, and squares the frame around the screen (which upstream means to, and doesn't).
+- Turning it off reloads Hyprland's config, which puts everything back.
+- The shell doesn't remember it: after a deploy that restarts the bar, or a new login, it's off.
+- On `hyena-lt-intel` all of this is on all the time (`lowMemory`, [machines.md](machines.md)).
+
 ## The NVIDIA laptop (`system/gpu.nix`)
 
-- On `hyena-lt-ryzen-nvidia`, everything already runs on the NVIDIA GPU (there's no integrated one): nothing to set per game. On a machine with NVIDIA next to integrated graphics, games run on the integrated GPU unless offloaded: set a Steam game's launch options to `nvidia-offload %command%` (with GameMode too: `nvidia-offload gamemoderun %command%`), and start anything else with `nvidia-offload <command>`. See [machines.md](machines.md#nvidia-hyena-lt-ryzen-nvidia).
+- On `hyena-lt-ryzen-nvidia`, everything already runs on the NVIDIA GPU (there's no integrated one): nothing to set per game. On a machine with NVIDIA next to integrated graphics, games run on the integrated GPU unless offloaded: set a Steam game's launch options to `nvidia-offload %command%` (GameMode comes by itself, above), and start anything else with `nvidia-offload <command>`. See [machines.md](machines.md#nvidia-hyena-lt-ryzen-nvidia).
 
 ## Minecraft Java Edition (`minecraft.nix`)
 
@@ -112,7 +129,7 @@ Roblox disconnects players after 20 minutes without input. **Super+Alt+A** (or "
 
 The `trainer` command runs Windows trainers (Cheat Happens, FLiNG, Cheat Engine, any standalone `.exe`) inside a Steam game's own Proton session. A trainer started any other way can't find the game, because it's in a separate Wine session.
 
-1. In Steam, open the game's **Properties → General → Launch Options** and set them to `trainer %command%`. If you already have options there, put `trainer` first, e.g. `trainer gamemoderun %command%`.
+1. In Steam, open the game's **Properties → General → Launch Options** and set them to `trainer %command%`. If you already have options there, put `trainer` first, e.g. `trainer mangohud %command%`.
 2. Launch the game once. That creates its folder, `~/Games/Trainers/<game name as Steam shows it>/`.
 3. Put the trainer's `.exe` in that folder (unzip it first if it came zipped). From the next launch on, the trainer starts with the game, and a notification confirms it.
 

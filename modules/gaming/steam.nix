@@ -21,6 +21,87 @@ let
   # GameMode lets go of a process once it exits, and ends when none are
   # left. A game that asks for GameMode itself (gamemoderun, or linking
   # libgamemode) is simply refused the second time, which is harmless.
+  # MangoHud's settings, ~/.config/MangoHud/MangoHud.conf: what the
+  # overlay shows, and that it starts hidden. First the frame rate and
+  # frame time with their graph, which is what stutter shows up in, then
+  # load and temperature for the GPU and CPU, and how much video memory
+  # and RAM are in use. Video memory is the one to watch on
+  # hyena-lt-ryzen-nvidia's 4 GiB card: full, a game starts moving
+  # textures to RAM and hitches.
+  #
+  # MangoHud's own shortcuts are all turned off (an empty value: no
+  # keys). It doesn't take the keys it watches, the game gets them too,
+  # and with the layer in every game they'd all be live: Right Shift +
+  # F12 for the overlay (F12 is Steam's screenshot key), and Left Shift,
+  # which games use to run, with F1 to F4, one of which starts writing a
+  # log of every frame to the disk and two of which upload such logs to
+  # MangoHud's site.
+  #
+  # no_display is last, on a line of its own: mangohud-toggle (below)
+  # takes that line out and puts it back.
+  mangohudConf = pkgs.writeText "MangoHud.conf" ''
+    fps
+    frametime
+    frame_timing
+    gpu_stats
+    gpu_temp
+    vram
+    cpu_stats
+    cpu_temp
+    ram
+    position=top-left
+    font_size=20
+    background_alpha=0.4
+    toggle_hud=
+    toggle_hud_position=
+    toggle_preset=
+    toggle_fps_limit=
+    toggle_logging=
+    reload_cfg=
+    upload_log=
+    upload_logs=
+    reset_fps_metrics=
+    no_display
+  '';
+
+  # Shows or hides MangoHud's overlay in every game that has it: Super+H
+  # runs this (the bind is in the home-manager half below). MangoHud
+  # watches its settings file and reads it again when it changes, so
+  # this takes `no_display` out of the file, or puts it back, and every
+  # game follows within a moment. Written in place, never replaced: what
+  # MangoHud watches is the file itself, not its name.
+  #
+  # Not through MangoHud's `control` socket, which was the first try: a
+  # game can make several Vulkan instances (Far Far West makes three),
+  # the socket goes to whichever is first, and only the one that draws
+  # ever reads it.
+  #
+  # With no game using MangoHud, nothing is changed: a stray Super+H
+  # would otherwise leave the overlay on for the next game.
+  mangohudToggle = pkgs.writeShellApplication {
+    name = "mangohud-toggle";
+    runtimeInputs = [ pkgs.gnugrep pkgs.coreutils pkgs.libnotify ];
+    text = ''
+      conf="''${XDG_CONFIG_HOME:-$HOME/.config}/MangoHud/MangoHud.conf"
+
+      # Its library is only in processes that draw with Vulkan under
+      # MANGOHUD=1: games, not Steam itself. Other users' processes
+      # can't be read, and don't matter (-s).
+      if ! grep -qs libMangoHud /proc/[0-9]*/maps; then
+        notify-send -a MangoHud -u low -i applications-games "MangoHud" \
+          "No game running with it. A game from a Steam started before MangoHud was set up needs Steam restarted." || true
+        exit 0
+      fi
+
+      if grep -qx no_display "$conf"; then
+        settings=$(grep -vx no_display "$conf" || true)
+      else
+        settings=$(cat "$conf"; echo no_display)
+      fi
+      printf '%s\n' "$settings" > "$conf"
+    '';
+  };
+
   steamGamemodeWatcher = pkgs.writeShellApplication {
     name = "steam-gamemode";
     runtimeInputs = [ pkgs.procps pkgs.systemd pkgs.coreutils ];
@@ -80,6 +161,9 @@ in
     package = pkgs.steamWithMillennium.override {
       inherit millennium;
       extraProfile = import ./millennium-links.nix { inherit millennium; };
+      # MangoHud's layer (below) in every game Steam starts: games get
+      # Steam's environment, and the layer loads where this is set.
+      extraEnv.MANGOHUD = "1";
     };
     # Remote Play's ports (for streaming games from this machine) and the
     # ones for hosting game servers: on the desktop only. A laptop joins
@@ -155,12 +239,20 @@ in
 
   # MangoHud: an overlay with the frame rate, frame times, and how busy
   # and how hot the CPU and GPU are, drawn over a game by a Vulkan layer.
-  # Only where asked for: `mangohud %command%` in a Steam game's launch
-  # options (in Steam's own environment too, for that), or
-  # `mangohud <command>` for anything else. Right Shift + F12 hides and
-  # shows it. What it shows is set below (programs.mangohud).
+  # The layer is in every game Steam starts (MANGOHUD=1 in Steam's
+  # environment, above; the package in that environment too, where the
+  # games' container looks for layers), hidden until Super+H
+  # (mangohudConf and mangohudToggle above). Steam and
+  # its web helper are on MangoHud's own list of programs it stays out
+  # of. `DISABLE_MANGOHUD=1 %command%` in a game's launch options keeps
+  # it out of that game.
+  #
+  # Vulkan only, which is every Proton game (DXVK and VKD3D draw through
+  # it). A native OpenGL game needs `mangohud %command%`, and anything
+  # outside Steam `mangohud <command>`: the wrapper preloads the OpenGL
+  # half.
   programs.steam.extraPackages = [ pkgs.mangohud ];
-  environment.systemPackages = [ pkgs.mangohud ];
+  environment.systemPackages = [ pkgs.mangohud mangohudToggle ];
 
   # --- Caelestia theme for the Steam client ---
   # The Material theme for Millennium, with its "Matugen" colour option fed
@@ -288,31 +380,32 @@ in
       }
     '';
   in {
-    # What MangoHud's overlay shows (~/.config/MangoHud/MangoHud.conf):
-    # the frame rate and frame time with their graph, which is what
-    # stutter shows up in, then load and temperature for the GPU and CPU,
-    # and how much video memory and RAM are in use. Video memory is the
-    # one to watch on hyena-lt-ryzen-nvidia's 4 GiB card: full, a game
-    # starts moving textures to RAM and hitches. The package itself comes
-    # from the system side, above.
-    programs.mangohud = {
-      enable = true;
-      package = pkgs.mangohud;
-      settings = {
-        fps = true;
-        frametime = true;
-        frame_timing = true;
-        gpu_stats = true;
-        gpu_temp = true;
-        vram = true;
-        cpu_stats = true;
-        cpu_temp = true;
-        ram = true;
-        position = "top-left";
-        font_size = 20;
-        background_alpha = "0.4";
-      };
-    };
+    # MangoHud's settings (mangohudConf above), as a file of its own
+    # rather than a link into the Nix store: Super+H's mangohud-toggle
+    # writes to it. Put back at every activation, so the overlay starts
+    # hidden after a login or a deploy and a change to the settings gets
+    # here. Written in place when it's already there, for the same reason
+    # as in mangohud-toggle; the `rm` is for the link an earlier version
+    # of this left (home-manager's programs.mangohud).
+    home.activation.mangohudConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      conf="${config.xdg.configHome}/MangoHud/MangoHud.conf"
+      $DRY_RUN_CMD mkdir -p "$(dirname "$conf")"
+      if [ -L "$conf" ]; then $DRY_RUN_CMD rm -f "$conf"; fi
+      if [ -z "''${DRY_RUN_CMD:-}" ]; then cat ${mangohudConf} > "$conf"; fi
+    '';
+
+    # Super+H ("HUD"): MangoHud's overlay on and off, a Hyprland bind
+    # like every other shortcut here, so Hyprland takes the key and the
+    # game never sees it. It was free: the dots, the shell, the macro pad
+    # and this repo's own binds don't use H with any modifier.
+    #
+    # Appended to home/hyprland.nix's hypr-user.lua (`text` merges as lines).
+    xdg.configFile."caelestia/hypr-user.lua".text = lib.mkAfter ''
+
+      -- MangoHud's overlay on/off, in whatever game is running
+      -- (gaming/steam.nix).
+      hl.bind("SUPER + H", hl.dsp.exec_cmd("${mangohudToggle}/bin/mangohud-toggle"))
+    '';
 
     # Where Millennium looks for themes.
     xdg.dataFile."Steam/millennium/themes/Material-Theme".source = steamMaterialTheme;

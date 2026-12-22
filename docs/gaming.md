@@ -19,9 +19,12 @@ Modules: `modules/gaming/`. The Steam client's caelestia theme is covered in [th
 
 An overlay over the game with the frame rate, the frame times and their graph, the GPU's and CPU's load and temperature, and the video memory and RAM in use.
 
-- Only where you ask for it. For a Steam game, set **Properties → General → Launch Options** to `mangohud %command%`; anything else starts with `mangohud <command>`.
-- **Right Shift + F12** hides and shows it.
-- What it shows is `programs.mangohud.settings` in `steam.nix`.
+- It's in every game Steam starts, hidden until you ask: **Super+H** shows it, and hides it again. Nothing to set per game. Steam has to have been started since this was deployed; in a game from before, Super+H says so in a notification, as it does with no game running.
+- Super+H is a Hyprland bind, so the game doesn't see the key. It runs `mangohud-toggle`, which takes the `no_display` line out of `~/.config/MangoHud/MangoHud.conf` or puts it back; MangoHud reads that file again whenever it changes. Every login and deploy writes the file anew, hidden.
+- MangoHud's own shortcuts are turned off: it reads keys without taking them, so they'd reach the game as well, and its defaults are Shift with F1 to F4 and F9 to F12.
+- To keep it out of one game: `DISABLE_MANGOHUD=1 %command%` in that game's launch options.
+- This way covers Vulkan, which is every Proton game. A native OpenGL game needs `mangohud %command%` in its launch options, and anything outside Steam starts with `mangohud <command>`; Super+H works on those too.
+- What it shows is `mangohudConf` in `steam.nix`.
 
 ## Variable refresh rate (`home/hyprland.nix`)
 

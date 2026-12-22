@@ -107,6 +107,15 @@ in
       input = {
         ${keyboardSettings}
       },
+      -- Variable refresh rate (FreeSync / G-Sync Compatible) on fullscreen
+      -- windows only, so a game below the screen's rate (with its VSync
+      -- off) shows each frame as it comes, without tearing or VSync's
+      -- judder. On the desktop the rate stays fixed, since some screens
+      -- flicker when it changes. Only screens that support it change
+      -- anything; on the rest it stays off.
+      misc = {
+        vrr = 2,
+      },
     })
 
     -- Environment for everything Hyprland starts, including the caelestia

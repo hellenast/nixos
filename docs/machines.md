@@ -62,6 +62,10 @@ Its Ryzen 7 7435HS has no integrated graphics, so `gpus = [ "nvidia" ]` and the 
 
 A machine with NVIDIA next to integrated graphics (`gpus = [ "amd" "nvidia" ]` or `[ "intel" "nvidia" ]`) gets PRIME render offload instead: the integrated GPU runs the desktop, the NVIDIA one only what's started with `nvidia-offload <command>` (`nvidia-offload %command%` in a Steam game's launch options), and powers off the rest of the time. PRIME needs both GPUs' PCI addresses in `gpuBusIds`, which `fresh-install.sh` detects.
 
+### Built-in microphone
+
+The built-in mic is an analog one on the Realtek codec (the webcam has none). In the sound settings it's "Ryzen HD Audio Controller Analog Stereo", port "Internal Microphone" (`wpctl status`, under Sources). At 100% its gain is about 60 dB and it records only clipped noise: around 30% is right, and WirePlumber remembers the level. A Bluetooth headset, once connected, becomes the default input instead.
+
 ## Adding a machine
 
 The easy way: run `fresh-install.sh` on it and pick "a new machine" ([installing.md](installing.md)). It asks for a name, starts from a copy of the closest existing machine's settings, fills in its hardware, and generates its `hardware-configuration.nix`. Commit the new `hosts/<name>/` from `~/nixos` afterwards.

@@ -170,7 +170,27 @@ in
       # bar, rounded search-engine buttons, unloaded tabs in grayscale, a
       # small press animation on buttons/tabs. readFile, because a plain
       # string here is taken as the CSS itself, not a path.
-      userChrome = builtins.readFile "${dots}/zen/userChrome.css";
+      #
+      # Then: when the desktop asks for reduced motion (GTK's animations
+      # setting, off in the shell's game mode and always with lowMemory,
+      # home/caelestia.nix), Zen cuts its own animations, but the dots'
+      # above and a few of Zen's don't check for it. This shortens every
+      # animation and transition in the browser's UI to 1 ms: not 0, so
+      # the events Zen's scripts wait for at their end still come, and
+      # looping ones run once instead of every millisecond. Websites see
+      # the same request and decide for themselves.
+      userChrome = builtins.readFile "${dots}/zen/userChrome.css" + ''
+
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after {
+            animation-duration: 1ms !important;
+            animation-delay: 0s !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 1ms !important;
+            transition-delay: 0s !important;
+          }
+        }
+      '';
 
       # Sine: the userChrome-JS mod loader CaelestiaZen runs under. The flake
       # installs its bootloader into the Zen package and links its (pinned)

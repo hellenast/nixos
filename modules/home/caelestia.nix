@@ -62,6 +62,15 @@ let
   };
   caelestiaShellSettingsFile = pkgs.writeText "caelestia-shell-seed.json" (builtins.toJSON caelestiaShellSettings);
 
+  # GTK's "animations" setting, which apps take as the desktop asking for
+  # reduced motion (Zen among them, home/apps/zen.nix). Game mode turns it
+  # off and back on; with lowMemory it stays off (dconf.settings below),
+  # so leaving game mode doesn't touch it.
+  gtkAnimationsKey = "/org/gnome/desktop/interface/enable-animations";
+  gtkAnimationsOff = ''Quickshell.execDetached(["${pkgs.dconf}/bin/dconf", "write", "${gtkAnimationsKey}", "false"]);'';
+  gtkAnimationsRestore = lib.optionalString (!lowMemory)
+    ''Quickshell.execDetached(["${pkgs.dconf}/bin/dconf", "reset", "${gtkAnimationsKey}"]);'';
+
   # The shell's two GIFs: the power menu's (in place of its spinning girl)
   # and the media player's (in place of its cat). Kept in ./caelestia-gifs/
   # and linked into ~/.local/share/caelestia/gifs/ below.
@@ -264,6 +273,22 @@ in
           import Caelestia.State as CState
           import qs.components' \
             --replace-fail 'duration: content.animLength' 'duration: CState.RuntimeState.gameMode ? 0 : content.animLength'
+
+          # Game mode also tells apps to cut their animations, through
+          # GTK's animations setting (gtkAnimationsKey above), which they
+          # follow live. Back on when it's turned off, and when the shell
+          # starts with it off, in case the shell went down with it on.
+          substituteInPlace daemons/GameMode.qml \
+            --replace-fail 'function applyGameMode(): void {' 'function applyGameMode(): void {
+                  ${gtkAnimationsOff}' \
+            --replace-fail 'Hypr.extras.message("reload");' 'Hypr.extras.message("reload");
+                      ${gtkAnimationsRestore}' \
+            --replace-fail 'Component.onCompleted: syncState(false)' 'Component.onCompleted: {
+                  if (!RuntimeState.gameMode) {
+                      ${gtkAnimationsRestore}
+                  }
+                  syncState(false);
+              }'
 
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
@@ -472,6 +497,14 @@ in
         rm -f "$tmp"
       fi
     '');
+
+    # Low memory: GTK's animations setting off for good, as game mode
+    # turns it off elsewhere (gtkAnimationsKey above): Zen and other apps
+    # that follow it cut their animations, like Hyprland and the shell
+    # here.
+    dconf.settings = lib.mkIf lowMemory {
+      "org/gnome/desktop/interface".enable-animations = false;
+    };
 
     # The CLI only renders ~/.config/caelestia/templates on a scheme change,
     # so a new or edited template would do nothing until the next wallpaper

@@ -1,4 +1,4 @@
-{ config, lib, pkgs, inputs, ... }:
+{ config, lib, pkgs, inputs, lowMemory, ... }:
 
 # The terminal: kitty, fish (with the caelestia dots' config) and the tools
 # that config uses (starship, eza, zoxide, lazygit), delta for diffs,
@@ -115,9 +115,15 @@ in
   # Font and slight background transparency. kitty is deliberately not
   # tagged "+opaque" in Hyprland (as foot was in the dots): that tag makes
   # the compositor treat the window as fully opaque, which fights with
-  # background_opacity. The dots' global window opacity rule (0.95, 0.98 with
-  # lowMemory) still applies on top, as a slight fade; background_opacity is what
+  # background_opacity. The dots' global window opacity rule (0.95, opaque with
+  # lowMemory and in game mode) still applies on top, as a slight fade; background_opacity is what
   # makes the background see-through while text stays fully opaque.
+  #
+  # Opaque where every window is: with lowMemory always, and in the
+  # shell's game mode through game-mode.conf, which the shell writes and
+  # removes (kittyGameMode in home/caelestia.nix). kitty only changes its
+  # background opacity on a config reload with dynamic_background_opacity
+  # on.
   programs.kitty = {
     enable = true;
     font = {
@@ -125,7 +131,8 @@ in
       package = pkgs.nerd-fonts.jetbrains-mono;
     };
     settings = {
-      background_opacity = "0.99";
+      background_opacity = if lowMemory then "1.0" else "0.99";
+      dynamic_background_opacity = true;
 
       # Room between the text and the window's edges, so it doesn't run
       # into the rounded corners and borders. In points, on every side.
@@ -139,6 +146,9 @@ in
       # the workspace instead of taking its tile, and closes maximized again.
       remember_window_size = "no";
     };
+    extraConfig = ''
+      globinclude game-mode.conf
+    '';
   };
 
   home.packages = with pkgs; [

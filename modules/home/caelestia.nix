@@ -71,6 +71,29 @@ let
   gtkAnimationsRestore = lib.optionalString (!lowMemory)
     ''Quickshell.execDetached(["${pkgs.dconf}/bin/dconf", "reset", "${gtkAnimationsKey}"]);'';
 
+  # kitty's background opaque in game mode, like every other window there:
+  # its config includes game-mode.conf when it exists (home/terminal.nix),
+  # and SIGUSR1 makes every open kitty read its config again. Its process
+  # is named .kitty-wrapped (the nixpkgs wrapper). "off" with no file
+  # there does nothing, so the shell starting with game mode off doesn't
+  # make every kitty reload.
+  kittyGameMode = pkgs.writeShellScript "kitty-game-mode" ''
+    conf="${config.xdg.configHome}/kitty/game-mode.conf"
+    if [ "$1" = on ]; then
+      echo "background_opacity 1.0" > "$conf"
+    else
+      [ -e "$conf" ] || exit 0
+      rm -f "$conf"
+    fi
+    ${pkgs.procps}/bin/pkill -USR1 -x '\.?kitty(-wrapped)?' || true
+  '';
+
+  # What game mode does outside Hyprland and the shell, on and off.
+  gameModeAppsOn = ''${gtkAnimationsOff}
+        Quickshell.execDetached(["${kittyGameMode}", "on"]);'';
+  gameModeAppsOff = ''${gtkAnimationsRestore}
+            Quickshell.execDetached(["${kittyGameMode}", "off"]);'';
+
   # The shell's two GIFs: the power menu's (in place of its spinning girl)
   # and the media player's (in place of its cat). Kept in ./caelestia-gifs/
   # and linked into ~/.local/share/caelestia/gifs/ below.
@@ -218,15 +241,16 @@ in
           # animations, blur, shadows, gaps and rounding off, tearing
           # allowed. hyena-lt-intel (lowMemory, home/hyprland.nix) has
           # two more, which are rules rather than options and so can't go
-          # in that list: windows nearly opaque (0.98 instead of the dots'
-          # 0.95), and no gaps around a window alone on its workspace
+          # in that list: windows opaque (instead of the dots' 0.95, which
+          # without blur costs nothing measurable but shows the wallpaper
+          # sharply through text), and no gaps around a window alone on its workspace
           # (the dots keep 20px there). Game mode now adds the same rules,
           # replacing the dots' ones. Turning it off reloads Hyprland's
           # config, which puts the dots' rules back; a reload while it's
           # on applies them again, like its options.
           substituteInPlace daemons/GameMode.qml \
             --replace-fail 'Hypr.extras.applyOptions(GlobalConfig.utilities.gameMode.options);' 'Hypr.extras.applyOptions(GlobalConfig.utilities.gameMode.options);
-                  Quickshell.execDetached(["hyprctl", "eval", "hl.window_rule({ match = { fullscreen = false }, opacity = \"0.98 override\" }) hl.workspace_rule({ workspace = \"w[tv1]s[false]\", gaps_out = 0 }) hl.workspace_rule({ workspace = \"f[1]s[false]\", gaps_out = 0 })"]);'
+                  Quickshell.execDetached(["hyprctl", "eval", "hl.window_rule({ match = { fullscreen = false }, opacity = \"1.0 override\" }) hl.workspace_rule({ workspace = \"w[tv1]s[false]\", gaps_out = 0 }) hl.workspace_rule({ workspace = \"f[1]s[false]\", gaps_out = 0 })"]);'
 
           # The frame around the screen is meant to lose its rounded
           # corners in game mode too, but upstream asks `GameMode.enabled`,
@@ -276,16 +300,18 @@ in
 
           # Game mode also tells apps to cut their animations, through
           # GTK's animations setting (gtkAnimationsKey above), which they
-          # follow live. Back on when it's turned off, and when the shell
-          # starts with it off, in case the shell went down with it on.
+          # follow live, and makes kitty's background opaque
+          # (kittyGameMode). Undone when it's turned off, and when the
+          # shell starts with it off, in case the shell went down with it
+          # on.
           substituteInPlace daemons/GameMode.qml \
             --replace-fail 'function applyGameMode(): void {' 'function applyGameMode(): void {
-                  ${gtkAnimationsOff}' \
+                  ${gameModeAppsOn}' \
             --replace-fail 'Hypr.extras.message("reload");' 'Hypr.extras.message("reload");
-                      ${gtkAnimationsRestore}' \
+                      ${gameModeAppsOff}' \
             --replace-fail 'Component.onCompleted: syncState(false)' 'Component.onCompleted: {
                   if (!RuntimeState.gameMode) {
-                      ${gtkAnimationsRestore}
+                      ${gameModeAppsOff}
                   }
                   syncState(false);
               }'

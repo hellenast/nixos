@@ -89,19 +89,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Millennium, the Steam client modding framework the caelestia Steam
-    # theme runs under (modules/gaming/steam.nix). Pinned in the URL, not
-    # just in flake.lock, so `nix flake update` leaves it alone: it runs
-    # code inside the Steam client, so a bump should mean reading the new
-    # version first (docs/deploying.md). The rev is the commit that
-    # packages release v3.6.3: upstream updates packages/nix in a follow-up
-    # commit after each release, so the release tag still has the previous
-    # version's packaging.
-    #
-    # nixpkgs follows ours, which upstream supports since 3.6.0: the Bun
-    # whose exact version the Bun dependencies' fixed-output hash depends on
-    # comes from a separate, pinned input (nixpkgs-bun) that must not
-    # follow anything.
     # ai-memory: long-term memory for Claude Code shared by all the
     # machines, served from the desktop (modules/apps/ai-memory.nix,
     # docs/ai-memory.md). Its NixOS module and package. Its nixpkgs is left
@@ -111,9 +98,20 @@
     # nixpkgs is only there while building.
     ai-memory.url = "github:akitaonrails/ai-memory";
 
-    millennium = {
-      url = "github:SteamClientHomebrew/Millennium/6522c24e8bd3de41a7601ceb4e78a619930f1704?dir=packages/nix";
-      inputs.nixpkgs.follows = "nixpkgs";
+    # Millennium, the Steam client modding framework the caelestia Steam
+    # theme runs under (modules/gaming/steam.nix): nixpkgs' recipe for it,
+    # that one file, at a fixed nixpkgs commit. Pinned in the URL, not just
+    # in flake.lock, so `nix flake update` leaves it alone: it runs code
+    # inside the Steam client, so a bump should mean reading the new
+    # version first (docs/deploying.md). Not `pkgs.millennium` for the same
+    # reason: that one moves with every nixpkgs bump.
+    #
+    # The commit is the one that has v3.8.0. Millennium has to keep up with
+    # Steam, which updates itself: when the theme stops showing after a
+    # Steam update, this is what needs bumping (docs/theming.md).
+    millennium-package = {
+      url = "https://raw.githubusercontent.com/NixOS/nixpkgs/31764266164a85c347367fba0e9feb6d6ac442c5/pkgs/by-name/mi/millennium/package.nix";
+      flake = false;
     };
   };
 
@@ -263,9 +261,9 @@
         host = hostParts "hyena";
       };
 
-      # The wrapper that makes Millennium's dependency download come out the
-      # same every time (modules/gaming/bun-steady.nix).
-      bun-steady = import ./tests/bun-steady.nix { pkgs = nixpkgs.legacyPackages.${system}; };
+      # The links Millennium is loaded through, made in a stand-in for
+      # Steam's folder (tests/millennium-links.nix).
+      millennium-links = import ./tests/millennium-links.nix { pkgs = nixpkgs.legacyPackages.${system}; };
 
       # The installer's functions and the deploy scripts, each against
       # stand-ins for what it would change (tests/scripts.nix).

@@ -256,11 +256,11 @@ jobs:
       - name: Run the tests
         run: nix build --no-link -L .#checks.x86_64-linux.scripts
 
-      # The wrapper around Bun that keeps Millennium's dependency download
-      # the same every time: each link it puts back was a "hash mismatch"
-      # in a build job once (tests/bun-steady.nix).
-      - name: Test the Bun wrapper
-        run: nix build --no-link -L .#checks.x86_64-linux.bun-steady
+      # The links Millennium is loaded through: what is taken out of
+      # Steam's folder on every launch, and what isn't
+      # (tests/millennium-links.nix).
+      - name: Test Millennium's links
+        run: nix build --no-link -L .#checks.x86_64-linux.millennium-links
 
       # The same tests once more, with bash writing down what it runs
       # (tests/coverage.sh): which lines of the scripts the tests reach.

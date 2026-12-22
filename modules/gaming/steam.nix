@@ -3,39 +3,28 @@
 # Steam (with the Millennium client-modding framework and a caelestia-themed
 # skin), gamescope and GameMode.
 let
-  # Millennium (flake input, see flake.nix), straight from its `packages`
-  # output: built against this system's nixpkgs (the input's nixpkgs
-  # follows ours), with Bun from its own pinned nixpkgs-bun.
-  #
-  # Its Bun is wrapped (bunSteady below), which changes nothing in what
-  # gets built.
-  millennium = inputs.millennium.packages.${pkgs.stdenv.hostPlatform.system}.millennium.override {
-    bun = bunSteady;
-  };
-
-  # Millennium's packaging downloads its TypeScript dependencies with
-  # `bun install`, which doesn't always give the same result, where the
-  # build needs it to (bun-steady.nix has what differs, and what this
-  # does about it).
-  bunSteady = import ./bun-steady.nix {
-    inherit pkgs;
-    bun = inputs.millennium.inputs.nixpkgs-bun.legacyPackages.${pkgs.stdenv.hostPlatform.system}.bun;
-  };
+  # Millennium, from nixpkgs' recipe at a fixed commit (the
+  # millennium-package input, see flake.nix), built against this system's
+  # nixpkgs.
+  millennium = pkgs.callPackage inputs.millennium-package { };
 in
 {
   programs.steam = {
     enable = true;
-    # Steam with Millennium injected, through Millennium's own wrapper
-    # (steam.nix in the input) applied to this system's Steam rather than
-    # the one in Millennium's pinned nixpkgs. It adds Millennium's libraries
-    # to Steam's FHS env and, on every launch, symlinks
-    # ~/.local/share/Steam/ubuntu12_{32,64}/libXtst.so.6 to Millennium's
-    # bootstrap library — that's how Steam loads it. Only the client UI is
-    # affected, not games.
+    # Steam with Millennium injected, through nixpkgs' wrapper: it adds
+    # Millennium's libraries to Steam's FHS env and, on every launch,
+    # symlinks ~/.local/share/Steam/steamrt64/libXtst.so.6 to Millennium's
+    # bootstrap library, which is how Steam loads it. millennium-links.nix
+    # looks after the same link in the older client's two folders. Only
+    # the client UI is affected, not games.
     #
-    # If Millennium is ever removed, delete those two symlinks by hand, or
-    # Steam keeps trying to load a library that no longer exists.
-    package = pkgs.callPackage "${inputs.millennium}/steam.nix" { inherit millennium; };
+    # If Millennium is ever removed, delete those links by hand
+    # (~/.local/share/Steam/{steamrt64,ubuntu12_64}/libXtst.so.6), or Steam
+    # keeps trying to load a library that no longer exists.
+    package = pkgs.steamWithMillennium.override {
+      inherit millennium;
+      extraProfile = import ./millennium-links.nix { inherit millennium; };
+    };
     # Remote Play's ports (for streaming games from this machine) and the
     # ones for hosting game servers: on the desktop only. A laptop joins
     # any network, a café's included, and would offer them there too.

@@ -299,46 +299,16 @@
         "type": "github"
       }
     },
-    "millennium": {
-      "inputs": {
-        "millennium-src": "millennium-src",
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "nixpkgs-bun": "nixpkgs-bun"
-      },
-      "locked": {
-        "dir": "packages/nix",
-        "lastModified": 1794588209,
-        "narHash": "sha256-i0Y49re/VXOTBGSjsYdEoIrP9IaNejmCeUHFssGQ+NQ=",
-        "owner": "SteamClientHomebrew",
-        "repo": "Millennium",
-        "rev": "6522c24e8bd3de41a7601ceb4e78a619930f1704",
-        "type": "github"
-      },
-      "original": {
-        "dir": "packages/nix",
-        "owner": "SteamClientHomebrew",
-        "repo": "Millennium",
-        "rev": "6522c24e8bd3de41a7601ceb4e78a619930f1704",
-        "type": "github"
-      }
-    },
-    "millennium-src": {
+    "millennium-package": {
       "flake": false,
       "locked": {
-        "lastModified": 1794587997,
-        "narHash": "sha256-UZQSHMsAaYTcx1TDAI7FTqVRsMpB1jLBL8kYKivwbYo=",
-        "owner": "SteamClientHomebrew",
-        "repo": "Millennium",
-        "rev": "ac5e1ad646b1d1dd76a04aecf32d9e5e41779201",
-        "type": "github"
+        "narHash": "sha256-Ro7yUATiO9OUQlATwentedPdRv2pVpOYaE44lmcuE3k=",
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/NixOS/nixpkgs/31764266164a85c347367fba0e9feb6d6ac442c5/pkgs/by-name/mi/millennium/package.nix"
       },
       "original": {
-        "owner": "SteamClientHomebrew",
-        "repo": "Millennium",
-        "rev": "ac5e1ad646b1d1dd76a04aecf32d9e5e41779201",
-        "type": "github"
+        "type": "file",
+        "url": "https://raw.githubusercontent.com/NixOS/nixpkgs/31764266164a85c347367fba0e9feb6d6ac442c5/pkgs/by-name/mi/millennium/package.nix"
       }
     },
     "nix-flatpak": {
@@ -369,22 +339,6 @@
         "owner": "NixOS",
         "repo": "nixpkgs",
         "rev": "0ae2bc1419c3f345984c2629e72e7a631820fa4d",
-        "type": "github"
-      }
-    },
-    "nixpkgs-bun": {
-      "locked": {
-        "lastModified": 1790822859,
-        "narHash": "sha256-69xHQhAeMAD2wDXO7T2pcOZIF9Sga2W+JkmY2a11Ops=",
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "c59305bab2065cfecc4944690d9eedbb56f3a9fa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "c59305bab2065cfecc4944690d9eedbb56f3a9fa",
         "type": "github"
       }
     },
@@ -454,7 +408,7 @@
         "disko": "disko",
         "helium-browser": "helium-browser",
         "home-manager": "home-manager",
-        "millennium": "millennium",
+        "millennium-package": "millennium-package",
         "nix-flatpak": "nix-flatpak",
         "nixpkgs": "nixpkgs_2",
         "nixvirt": "nixvirt",

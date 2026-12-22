@@ -205,6 +205,32 @@ in
           substituteInPlace services/Nmcli.qml services/VPN.qml \
             --replace-fail 'command: ["nmcli", "monitor"]' 'command: ["${pkgs.util-linux}/bin/setpriv", "--pdeathsig", "TERM", "--", "nmcli", "monitor"]'
 
+          # Game mode (utilities panel) applies a list of Hyprland options:
+          # animations, blur, shadows, gaps and rounding off, tearing
+          # allowed. hyena-lt-intel (lowMemory, home/hyprland.nix) has
+          # two more, which are rules rather than options and so can't go
+          # in that list: windows nearly opaque (0.98 instead of the dots'
+          # 0.95), and no gaps around a window alone on its workspace
+          # (the dots keep 20px there). Game mode now adds the same rules,
+          # replacing the dots' ones. Turning it off reloads Hyprland's
+          # config, which puts the dots' rules back; a reload while it's
+          # on applies them again, like its options.
+          substituteInPlace daemons/GameMode.qml \
+            --replace-fail 'Hypr.extras.applyOptions(GlobalConfig.utilities.gameMode.options);' 'Hypr.extras.applyOptions(GlobalConfig.utilities.gameMode.options);
+                  Quickshell.execDetached(["hyprctl", "eval", "hl.window_rule({ match = { fullscreen = false }, opacity = \"0.98 override\" }) hl.workspace_rule({ workspace = \"w[tv1]s[false]\", gaps_out = 0 }) hl.workspace_rule({ workspace = \"f[1]s[false]\", gaps_out = 0 })"]);'
+
+          # The frame around the screen is meant to lose its rounded
+          # corners in game mode too, but upstream asks `GameMode.enabled`,
+          # and GameMode is the daemon's type (daemons/GameMode.qml), not
+          # an object with that property: always undefined, so the frame
+          # stayed rounded. The state is RuntimeState.gameMode, as
+          # elsewhere in the shell. Imported qualified, as in IdleMonitors
+          # above. Still in shell e72df8e (2026-11-15).
+          substituteInPlace modules/drawers/ContentWindow.qml \
+            --replace-fail 'import qs.daemons' 'import qs.daemons
+          import Caelestia.State as State' \
+            --replace-fail '(GameMode.enabled && ' '(State.RuntimeState.gameMode && '
+
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesPopout.qml} modules/bar/popouts/NixosUpdatesPopout.qml

@@ -1,4 +1,4 @@
-{ pkgs, inputs, ... }:
+{ lib, pkgs, inputs, lowMemory, ... }:
 
 # System-wide Flatpak, managed declaratively through nix-flatpak. The apps
 # themselves are declared by the modules that use them
@@ -32,7 +32,13 @@
   # unit runs after multi-user.target, so ordering after it while being
   # WantedBy multi-user.target is a cycle, and systemd breaks it by silently
   # dropping this service from the boot.
-  systemd.services.flatpak-update-on-boot = {
+  #
+  # Not with lowMemory: on 3.5 GiB a download and install during the
+  # login competes with the desktop starting. The daily timer still runs,
+  # and it's Persistent, so the first boot after a missed midnight
+  # updates anyway; only an update published since that day's run waits
+  # for the next one.
+  systemd.services.flatpak-update-on-boot = lib.mkIf (!lowMemory) {
     description = "Update Flatpak apps on boot";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];

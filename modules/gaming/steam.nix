@@ -140,6 +140,15 @@ in
     };
   };
 
+  # MangoHud: an overlay with the frame rate, frame times, and how busy
+  # and how hot the CPU and GPU are, drawn over a game by a Vulkan layer.
+  # Only where asked for: `mangohud %command%` in a Steam game's launch
+  # options (in Steam's own environment too, for that), or
+  # `mangohud <command>` for anything else. Right Shift + F12 hides and
+  # shows it. What it shows is set below (programs.mangohud).
+  programs.steam.extraPackages = [ pkgs.mangohud ];
+  environment.systemPackages = [ pkgs.mangohud ];
+
   # --- Caelestia theme for the Steam client ---
   # The Material theme for Millennium, with its "Matugen" colour option fed
   # from the current caelestia scheme. That option re-reads its colour file
@@ -266,6 +275,32 @@ in
       }
     '';
   in {
+    # What MangoHud's overlay shows (~/.config/MangoHud/MangoHud.conf):
+    # the frame rate and frame time with their graph, which is what
+    # stutter shows up in, then load and temperature for the GPU and CPU,
+    # and how much video memory and RAM are in use. Video memory is the
+    # one to watch on hyena-lt-ryzen-nvidia's 4 GiB card: full, a game
+    # starts moving textures to RAM and hitches. The package itself comes
+    # from the system side, above.
+    programs.mangohud = {
+      enable = true;
+      package = pkgs.mangohud;
+      settings = {
+        fps = true;
+        frametime = true;
+        frame_timing = true;
+        gpu_stats = true;
+        gpu_temp = true;
+        vram = true;
+        cpu_stats = true;
+        cpu_temp = true;
+        ram = true;
+        position = "top-left";
+        font_size = 20;
+        background_alpha = "0.4";
+      };
+    };
+
     # Where Millennium looks for themes.
     xdg.dataFile."Steam/millennium/themes/Material-Theme".source = steamMaterialTheme;
     # Rendered into ~/.local/state/caelestia/theme on every scheme change

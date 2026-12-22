@@ -6,6 +6,14 @@ Modules: `modules/gaming/`. The Steam client's caelestia theme is covered in [th
 
 - Applies automatically to anything launched through Steam. For anything else, add `gamemoderun %command%` to the game's launch options.
 
+## MangoHud (`steam.nix`)
+
+An overlay over the game with the frame rate, the frame times and their graph, the GPU's and CPU's load and temperature, and the video memory and RAM in use.
+
+- Only where you ask for it. For a Steam game, set **Properties → General → Launch Options** to `mangohud %command%`; anything else starts with `mangohud <command>`.
+- **Right Shift + F12** hides and shows it.
+- What it shows is `programs.mangohud.settings` in `steam.nix`.
+
 ## The NVIDIA laptop (`system/gpu.nix`)
 
 - On `hyena-lt-ryzen-nvidia`, everything already runs on the NVIDIA GPU (there's no integrated one): nothing to set per game. On a machine with NVIDIA next to integrated graphics, games run on the integrated GPU unless offloaded: set a Steam game's launch options to `nvidia-offload %command%` (with GameMode too: `nvidia-offload gamemoderun %command%`), and start anything else with `nvidia-offload <command>`. See [machines.md](machines.md#nvidia-hyena-lt-ryzen-nvidia).

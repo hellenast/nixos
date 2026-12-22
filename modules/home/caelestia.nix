@@ -88,6 +88,10 @@ let
     ${pkgs.procps}/bin/pkill -USR1 -x '\.?kitty(-wrapped)?' || true
   '';
 
+  # When the shell's GIFs are hidden (see the patch that uses it): with
+  # lowMemory always, otherwise while game mode is on.
+  gifsOff = if lowMemory then "true" else "CState.RuntimeState.gameMode";
+
   # What game mode does outside Hyprland and the shell, on and off.
   gameModeAppsOn = ''${gtkAnimationsOff}
         Quickshell.execDetached(["${kittyGameMode}", "on"]);'';
@@ -297,6 +301,25 @@ in
           import Caelestia.State as CState
           import qs.components' \
             --replace-fail 'duration: content.animLength' 'duration: CState.RuntimeState.gameMode ? 0 : content.animLength'
+
+          # The power menu's and the media player's GIFs (caelestia-gifs/)
+          # gone in game mode, and always with lowMemory: not loaded at all,
+          # so nothing is decoded or kept in memory for them, rather than
+          # frozen on a frame. The power menu already does without one when
+          # its path is empty; the media player's space stays empty. The
+          # media player also lets go of the beat tracker, which analyses
+          # the audio only to pace its GIF to the music.
+          for f in modules/dashboard/dash/Media.qml modules/session/Content.qml; do
+            substituteInPlace $f \
+              --replace-fail 'import Caelestia.Config' 'import Caelestia.Config
+          import Caelestia.State as CState'
+          done
+          substituteInPlace modules/dashboard/dash/Media.qml \
+            --replace-fail 'source: Paths.absolutePath(Config.paths.mediaGif)' 'source: ${gifsOff} ? "" : Paths.absolutePath(Config.paths.mediaGif)
+                  visible: !(${gifsOff})' \
+            --replace-fail 'service: Audio.beatTracker' 'service: ${gifsOff} ? null : Audio.beatTracker'
+          substituteInPlace modules/session/Content.qml \
+            --replace-fail 'active: Config.paths.sessionGif.trim() !== ""' 'active: !(${gifsOff}) && Config.paths.sessionGif.trim() !== ""'
 
           # Game mode also tells apps to cut their animations, through
           # GTK's animations setting (gtkAnimationsKey above), which they

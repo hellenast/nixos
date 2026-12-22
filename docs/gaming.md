@@ -6,6 +6,12 @@ Modules: `modules/gaming/`. The Steam client's caelestia theme is covered in [th
 
 - Applies automatically to anything launched through Steam. For anything else, add `gamemoderun %command%` to the game's launch options.
 
+## ntsync (`steam.nix`)
+
+- The kernel's `ntsync` module is loaded at boot: Windows' locks and events done by the kernel itself, which Proton uses by itself when `/dev/ntsync` exists (checked with Proton Experimental 11.0; an older Proton that doesn't know it stays on fsync). Nothing to set per game.
+- To check: `ls /dev/ntsync`, and while a game runs, `ls -l /proc/$(pgrep -n wineserver)/fd | grep ntsync`.
+- If a game misbehaves with it, `PROTON_NO_NTSYNC=1 %command%` in its launch options puts that game back on fsync.
+
 ## MangoHud (`steam.nix`)
 
 An overlay over the game with the frame rate, the frame times and their graph, the GPU's and CPU's load and temperature, and the video memory and RAM in use.

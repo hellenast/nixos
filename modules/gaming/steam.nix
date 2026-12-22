@@ -140,6 +140,16 @@ in
     };
   };
 
+  # ntsync: the kernel's own version of Windows' locks and events
+  # (mutexes, semaphores, waiting on several at once), which a Windows
+  # game's threads use all the time. Without it Wine imitates them with
+  # futexes (fsync), close but not exact, and each wait is more work.
+  # Proton uses /dev/ntsync by itself when it's there (checked in
+  # Experimental 11.0's wineserver; PROTON_NO_NTSYNC=1 in a game's launch
+  # options turns it off for that game), and the kernel has had the
+  # module since 6.14, but nothing loads it: it's no device's driver.
+  boot.kernelModules = [ "ntsync" ];
+
   # MangoHud: an overlay with the frame rate, frame times, and how busy
   # and how hot the CPU and GPU are, drawn over a game by a Vulkan layer.
   # Only where asked for: `mangohud %command%` in a Steam game's launch

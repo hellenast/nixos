@@ -7,6 +7,62 @@ let
   # millennium-package input, see flake.nix), built against this system's
   # nixpkgs.
   millennium = pkgs.callPackage inputs.millennium-package { };
+
+  # Steam starts every game under its `reaper` process
+  # (`reaper SteamLaunch AppId=<id> -- <the game>`), and the same way the
+  # install scripts it runs before a game's first launch, with Install=1.
+  # This hands each game's processes to GameMode as Steam starts them, so
+  # every game gets it without `gamemoderun %command%` in its launch
+  # options. The whole tree under reaper is registered, looked at again
+  # every few seconds: a Proton game's .exe only appears after Proton,
+  # its wineserver and a launcher or two, and the nice level GameMode
+  # sets isn't passed on to processes started before it was set.
+  #
+  # GameMode lets go of a process once it exits, and ends when none are
+  # left. A game that asks for GameMode itself (gamemoderun, or linking
+  # libgamemode) is simply refused the second time, which is harmless.
+  steamGamemodeWatcher = pkgs.writeShellApplication {
+    name = "steam-gamemode";
+    runtimeInputs = [ pkgs.procps pkgs.systemd pkgs.coreutils ];
+    text = ''
+      declare -A registered=()
+
+      while true; do
+        declare -A children=()
+        roots=()
+        while read -r pid ppid exe args; do
+          children[$ppid]+=" $pid"
+          if [[ "$exe" == */reaper && "$args" == "SteamLaunch AppId="* \
+                && "$args" != *"Install=1"* ]]; then
+            roots+=("$pid")
+          fi
+        done < <(ps -eo pid=,ppid=,args=)
+
+        # Everything under each reaper, reaper included.
+        queue=("''${roots[@]}")
+        while [ ''${#queue[@]} -gt 0 ]; do
+          pid=''${queue[0]}
+          queue=("''${queue[@]:1}")
+          # shellcheck disable=SC2206 # the list is space-separated pids
+          queue+=(''${children[$pid]:-})
+          [ -n "''${registered[$pid]:-}" ] && continue
+          if busctl --user call com.feralinteractive.GameMode \
+               /com/feralinteractive/GameMode com.feralinteractive.GameMode \
+               RegisterGameByPID ii $$ "$pid" >/dev/null 2>&1; then
+            echo "Registered $pid ($(ps -o comm= -p "$pid" || true))"
+          fi
+          # Tried once, whether it took or not (it may have exited already).
+          registered[$pid]=1
+        done
+
+        # Forget processes that are gone, so a reused pid is tried again.
+        for pid in "''${!registered[@]}"; do
+          kill -0 "$pid" 2>/dev/null || unset "registered[$pid]"
+        done
+        sleep 3
+      done
+    '';
+  };
 in
 {
   programs.steam = {
@@ -55,14 +111,32 @@ in
   };
 
   # GameMode applies performance tweaks (CPU governor, I/O priority,
-  # niceness) while a game runs. Steam uses it automatically; anything else
-  # needs `gamemoderun %command%` in its launch options.
+  # niceness) while a game runs. Steam doesn't turn it on by itself, and
+  # Proton games never ask for it: the watcher above (steamGamemodeWatcher)
+  # does it for every Steam game. Anything outside Steam needs
+  # `gamemoderun <command>`.
   programs.gamemode = {
     enable = true;
     settings = {
       general = {
         renice = 10; # nice level applied to the game process
       };
+    };
+  };
+
+  # The governor and split-lock changes are made as root, through polkit,
+  # which allows them without a password only for the gamemode group.
+  # Outside it, each one was refused ("Not authorized") and skipped.
+  users.users.${username}.extraGroups = [ "gamemode" ];
+
+  # Always running, from login on: it waits for Steam to start a game.
+  systemd.user.services.steam-gamemode = {
+    description = "Turn on GameMode for every game Steam starts";
+    wantedBy = [ "default.target" ];
+    serviceConfig = {
+      ExecStart = "${steamGamemodeWatcher}/bin/steam-gamemode";
+      Restart = "on-failure";
+      RestartSec = 5;
     };
   };
 

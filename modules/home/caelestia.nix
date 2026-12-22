@@ -43,6 +43,11 @@ let
       { id = "statusIcons"; enabled = true; }
       { id = "power"; enabled = true; }
     ];
+    # Only workspaces that have windows (plus the one you're on) in the bar.
+    # Hyprland already removes a workspace once you leave it empty, but the
+    # bar's default (true) always draws a fixed row of numbered slots,
+    # empty or not.
+    bar.workspaces.showUnoccupied = false;
     osd.enableBrightness = isLaptop;
     # Celsius and 24-hour time regardless of locale (both default to Auto,
     # a locale-based guess, which en_US turns into °F and a 12-hour clock).
@@ -355,6 +360,20 @@ in
             | setGif(["paths", "mediaGif"]; "media.gif"; ["general", "mediaGifSpeedAdjustment"]; 120)
           ' "$dest" > "$tmp" \
           && ! ${pkgs.jq}/bin/jq -e --slurpfile new "$tmp" '. == $new[0]' "$dest" > /dev/null; then
+          $DRY_RUN_CMD mv "$tmp" "$dest"
+        fi
+        rm -f "$tmp"
+      fi
+    '';
+
+    # bar.workspaces.showUnoccupied = false (see caelestiaShellSettings) for
+    # shell.json files seeded before it was added. Only when it isn't set
+    # yet, so a later choice in the shell's settings GUI stays.
+    home.activation.caelestiaHideEmptyWorkspaces = lib.hm.dag.entryAfter [ "seedCaelestiaShellConfig" ] ''
+      dest="$HOME/.config/caelestia/shell.json"
+      if [ -f "$dest" ] && ! ${pkgs.jq}/bin/jq -e '.bar.workspaces | has("showUnoccupied")' "$dest" > /dev/null 2>&1; then
+        tmp=$(mktemp "$dest.XXXXXX")
+        if ${pkgs.jq}/bin/jq -c '.bar.workspaces.showUnoccupied = false' "$dest" > "$tmp"; then
           $DRY_RUN_CMD mv "$tmp" "$dest"
         fi
         rm -f "$tmp"

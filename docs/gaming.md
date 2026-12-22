@@ -35,7 +35,7 @@ An overlay over the game with the frame rate, the frame times and their graph, t
 
 ## The shell's game mode (`home/caelestia.nix`)
 
-- The game mode toggle in the shell's utilities panel (or `caelestia shell gameMode toggle`) turns off what the desktop spends on looks: Hyprland's animations, blur, shadows, gaps and rounded corners, and it allows tearing. Here it also makes windows nearly opaque, removes the gaps around a window that's alone on its workspace, and squares the frame around the screen (which upstream means to, and doesn't).
+- The game mode toggle in the shell's utilities panel (or `caelestia shell gameMode toggle`) turns off what the desktop spends on looks: Hyprland's animations, blur, shadows, gaps and rounded corners, and it allows tearing. Here it also makes windows nearly opaque, removes the gaps around a window that's alone on its workspace, squares the frame around the screen (which upstream means to, and doesn't), and turns off the shell's own animations: drawers, popouts and menus open and close at once.
 - Turning it off reloads Hyprland's config, which puts everything back.
 - The shell doesn't remember it: after a deploy that restarts the bar, or a new login, it's off.
 - On `hyena-lt-intel` all of this is on all the time (`lowMemory`, [machines.md](machines.md)).

@@ -231,6 +231,40 @@ in
           import Caelestia.State as State' \
             --replace-fail '(GameMode.enabled && ' '(State.RuntimeState.gameMode && '
 
+          # Game mode turns Hyprland's animations off; this does the same
+          # for the shell's own. Nearly all of them (500+) go through three
+          # shared components, Anim, CAnim and AnchorAnim, whose duration
+          # becomes 0 while it's on: drawers, popouts and the rest still
+          # open and close, just at once. The bar's popouts size
+          # themselves with a length of their own (Wrapper/ClipWrapper),
+          # zeroed the same way. Left alone: the few with a fixed duration
+          # (keyboard-layout popout, the nexus logo, loading spinners),
+          # and the config's duration scale, which the shell would save
+          # to shell.json. Imported as CState: Wrapper.qml uses QtQuick's
+          # State type, which a `State` alias would hide.
+          for f in components/Anim.qml components/AnchorAnim.qml; do
+            substituteInPlace $f \
+              --replace-fail 'import Caelestia.Config' 'import Caelestia.Config
+          import Caelestia.State as CState' \
+              --replace-fail '    duration: {' '    duration: {
+                  if (CState.RuntimeState.gameMode)
+                      return 0;'
+          done
+          substituteInPlace components/CAnim.qml \
+            --replace-fail 'import Caelestia.Config' 'import Caelestia.Config
+          import Caelestia.State as CState' \
+            --replace-fail 'duration: Tokens' 'duration: CState.RuntimeState.gameMode ? 0 : Tokens'
+          substituteInPlace modules/bar/popouts/Wrapper.qml \
+            --replace-fail 'import Caelestia.Config' 'import Caelestia.Config
+          import Caelestia.State as CState' \
+            --replace-fail 'duration: root.animLength' 'duration: CState.RuntimeState.gameMode ? 0 : root.animLength'
+          substituteInPlace modules/bar/popouts/ClipWrapper.qml \
+            --replace-fail 'import Quickshell
+          import qs.components' 'import Quickshell
+          import Caelestia.State as CState
+          import qs.components' \
+            --replace-fail 'duration: content.animLength' 'duration: CState.RuntimeState.gameMode ? 0 : content.animLength'
+
           cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
           cp ${./caelestia-nixos-updates/NixosUpdatesPopout.qml} modules/bar/popouts/NixosUpdatesPopout.qml

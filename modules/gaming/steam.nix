@@ -84,8 +84,32 @@ in
         hash = "sha256-Ss4D+xIvJUKX62QDqpzww4NCicG3ljwMFa5S97QAL8c=";
       }} $out
       ln -sf ${config.xdg.stateHome}/caelestia/theme/steam-material.css $out/css/main/colors/matugen.css
+      ${lib.concatStrings (lib.mapAttrsToList (was: now: ''
+        files=$(grep -rlF -- ${lib.escapeShellArg was} $out) || {
+          echo "steam.nix: the theme no longer has the class ${was} (steamClassRenames)" >&2
+          exit 1
+        }
+        sed -i ${lib.escapeShellArg "s/${was}/${now}/g"} $files
+      '') steamClassRenames)}
       cat ${storeHeaderCss} >> $out/css/main/web/store.css
     '';
+
+    # Steam renamed all its client's CSS classes in its update of 20
+    # December 2026. The theme is written with the old names, and
+    # Millennium turns them into the new ones as it serves the theme, from
+    # a table of its own. A class missing from that table keeps its old
+    # name, matches nothing, and that part of Steam stays stock. These are
+    # the ones found missing, old name to new, replaced in the theme's
+    # files here. The build fails when the theme no longer has an old name,
+    # which is when to look whether its entry is still needed.
+    #
+    # To find a new name: the stock colour or size that shows, searched for
+    # in ~/.local/share/Steam/steamui/css/, gives the class.
+    steamClassRenames = {
+      # The library's right-hand side (home, collections): its background
+      # stayed Steam's blue-grey gradient.
+      "_2gSXCB6PbOlMxslr8hm6dm" = "_4jbG0oe2QO4-";
+    };
 
     # The store's header bar (Browse, Recommendations, ..., search) stayed
     # Steam-blue: the theme only rounds its search form, and its colour

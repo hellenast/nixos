@@ -357,11 +357,22 @@ let
       }
 
       upload() {
-        local part out current gone=() rel
-        if ! remoteHas /my-files; then
-          echo "Not signed in to Proton Drive. Run: proton-drive auth login" >&2
-          return 1
-        fi
+        local part out current gone=() rel tries=0
+        # The timer catches up a missed night the moment the machine boots
+        # or wakes from suspend, when Wi-Fi is often still connecting
+        # (network-online.target was reached at boot and says nothing after
+        # a resume). So Proton gets five minutes to answer before the run
+        # gives up, and then says what the client said.
+        until out=$(proton-drive filesystem list /my-files 2>&1 > /dev/null); do
+          tries=$((tries + 1))
+          if [ "$tries" -ge 20 ]; then
+            echo "$out" >&2
+            echo "Proton Drive not reachable, or not signed in (proton-drive auth login)." >&2
+            return 1
+          fi
+          if [ "$tries" -eq 1 ]; then echo "Proton Drive not answering yet; trying again for up to 5 minutes."; fi
+          sleep 15
+        done
         remoteHas "$remoteParent" || proton-drive filesystem create-folder /my-files ${lib.escapeShellArg remoteFolder} > /dev/null
         remoteHas "$remote" || proton-drive filesystem create-folder "$remoteParent" ${lib.escapeShellArg repoName} > /dev/null
 

@@ -129,6 +129,9 @@ in
   # Outside it, each one was refused ("Not authorized") and skipped.
   users.users.${username}.extraGroups = [ "gamemode" ];
 
+  # The watcher, for its tests to get at (tests/scripts.nix).
+  system.build.steamGamemode = steamGamemodeWatcher;
+
   # Always running, from login on: it waits for Steam to start a game.
   systemd.user.services.steam-gamemode = {
     description = "Turn on GameMode for every game Steam starts";

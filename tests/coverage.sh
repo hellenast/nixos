@@ -24,7 +24,7 @@ src=$work/src
 mkdir -p "$src"
 
 names=()
-for script in "$FRESH_INSTALL" "$TOOL_DEPLOY" "$TOOL_UPDATES" "$TOOL_PULL" "$TOOL_BAR"; do
+for script in "$FRESH_INSTALL" "$TOOL_DEPLOY" "$TOOL_UPDATES" "$TOOL_PULL" "$TOOL_BAR" "$TOOL_GAMEMODE"; do
     name=$(basename "$script")
     name=${name#*-fresh-install.sh}
     name=${name:-fresh-install.sh}
@@ -52,7 +52,7 @@ bats --print-output-on-failure "$tests"
 # The tests ran each script's copy with its PATH and a few paths changed
 # (helpers.bash, `testable`; system.bash, `installer_copy`). The report
 # shows each one as it's installed: the same lines, by number.
-for script in "$TOOL_DEPLOY" "$TOOL_UPDATES" "$TOOL_PULL" "$TOOL_BAR"; do
+for script in "$TOOL_DEPLOY" "$TOOL_UPDATES" "$TOOL_PULL" "$TOOL_BAR" "$TOOL_GAMEMODE"; do
     cp "$script" "$src/$(basename "$script")"
 done
 cp "$FRESH_INSTALL_SOURCE" "$src/fresh-install.sh"

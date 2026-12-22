@@ -1,8 +1,8 @@
 # The scripts' own tests: fresh-install.sh's functions, and `deploy`,
-# `nixos-updates`, `nixos-pull` and `deploy-from-bar` as the desktop's
-# system has them, run against stand-ins for everything they would
-# change (tests/scripts/*.bats; helpers.bash says how). Nothing is built,
-# switched, pulled from GitHub or asked a password.
+# `nixos-updates`, `nixos-pull`, `deploy-from-bar` and `steam-gamemode`
+# as the desktop's system has them, run against stand-ins for everything
+# they would change (tests/scripts/*.bats; helpers.bash says how).
+# Nothing is built, switched, pulled from GitHub or asked a password.
 #
 #   nix build .#checks.x86_64-linux.scripts -L
 #
@@ -56,6 +56,7 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
     TOOL_UPDATES = "${tools.nixosUpdates}/bin/nixos-updates";
     TOOL_PULL = "${tools.nixosPull}/bin/nixos-pull";
     TOOL_BAR = "${tools.deployFromBar}/bin/deploy-from-bar";
+    TOOL_GAMEMODE = "${tools.steamGamemode}/bin/steam-gamemode";
   } // pkgs.lib.optionalAttrs (mutation != null) {
     MUTATION_SAMPLE = toString (mutation.sample or 0);
     MUTATION_SEED = toString (mutation.seed or 1);
@@ -64,7 +65,7 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
     # and its stand-ins: one per core is several times the machine.
     MUTATION_JOBS = toString (mutation.jobs or 2);
     # Which variable points the tests at which script.
-    MUTATION_VARIABLES = "fresh-install.sh@FRESH_INSTALL deploy@TOOL_DEPLOY nixos-updates@TOOL_UPDATES nixos-pull@TOOL_PULL deploy-from-bar@TOOL_BAR";
+    MUTATION_VARIABLES = "fresh-install.sh@FRESH_INSTALL deploy@TOOL_DEPLOY nixos-updates@TOOL_UPDATES nixos-pull@TOOL_PULL deploy-from-bar@TOOL_BAR steam-gamemode@TOOL_GAMEMODE";
   })
   (if mutation != null then ''
     mkdir tools
@@ -72,7 +73,7 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
     cp ${./mutate.py} tools/mutate.py
     python3 tools/mutate.py ${./scripts} $out \
       fresh-install.sh=$FRESH_INSTALL deploy=$TOOL_DEPLOY nixos-updates=$TOOL_UPDATES \
-      nixos-pull=$TOOL_PULL deploy-from-bar=$TOOL_BAR
+      nixos-pull=$TOOL_PULL deploy-from-bar=$TOOL_BAR steam-gamemode=$TOOL_GAMEMODE
   '' else if coverage then ''
     cp ${./coverage.sh} coverage.sh
     cp ${./coverage.py} coverage.py

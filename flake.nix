@@ -128,6 +128,13 @@
     # (specialArgs) and the list of modules. Kept apart from mkHost below so
     # the desktop's boot test (tests/desktop-boot.nix) boots exactly these
     # modules in a VM, with only its own overrides on top.
+    # The scripts with tests (tests/scripts.nix), as the desktop's system
+    # has them: the deploy commands (system/nix.nix) and the watcher that
+    # turns GameMode on for Steam's games (gaming/steam.nix).
+    scriptTools = let
+      build = inputs.self.nixosConfigurations.hyena.config.system.build;
+    in build.deployTools // { inherit (build) steamGamemode; };
+
     hostParts = hostname: let
       # variables.nix (shared: user, locale, cursor) overlaid with the
       # machine's own hosts/<name>/variables.nix (hardware, keyboard,
@@ -234,7 +241,7 @@
       # lines the tests reach (tests/coverage.sh, docs/deploying.md).
       scripts-coverage = import ./tests/scripts.nix {
         pkgs = nixpkgs.legacyPackages.${system};
-        tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
+        tools = scriptTools;
         coverage = true;
       };
 
@@ -244,7 +251,7 @@
       # a sample, or the ones on some lines (docs/deploying.md).
       scripts-mutation = lib.makeOverridable (mutation: import ./tests/scripts.nix {
         pkgs = nixpkgs.legacyPackages.${system};
-        tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
+        tools = scriptTools;
         inherit mutation;
       }) { sample = 0; seed = 1; only = ""; jobs = 2; };
     };
@@ -269,7 +276,7 @@
       # stand-ins for what it would change (tests/scripts.nix).
       scripts = import ./tests/scripts.nix {
         pkgs = nixpkgs.legacyPackages.${system};
-        tools = inputs.self.nixosConfigurations.hyena.config.system.build.deployTools;
+        tools = scriptTools;
       };
     };
   };

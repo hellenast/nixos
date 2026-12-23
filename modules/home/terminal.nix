@@ -2,9 +2,38 @@
 
 # The terminal: kitty, fish (with the caelestia dots' config) and the tools
 # that config uses (starship, eza, zoxide, lazygit), delta for diffs,
-# fastfetch with a custom logo, btop, and direnv for per-project tools.
+# fastfetch with a custom logo, btop, direnv for per-project tools, and
+# comma, with the hint that leads to it when a command isn't installed.
 let
   dots = inputs.caelestia-dots-src;
+
+  # Which nixpkgs package has which command: the nix-index-database
+  # input's weekly index (flake.nix), the small one, which lists only
+  # what's in a package's bin/. Looking a command up in it takes a
+  # twentieth of a second; in the full index, four seconds.
+  nixIndex = import inputs.nix-index-database { inherit pkgs; };
+
+  # What fish runs for a command that doesn't exist (the conf.d file
+  # below). fish's own line first, then, when a package in nixpkgs has a
+  # command of that name, which one and how to run it. A typo gets the one
+  # line, as before.
+  commandNotFound = pkgs.writeShellScript "command-not-found" ''
+    cmd=$1
+    echo "fish: Unknown command: $cmd" >&2
+    case "$cmd" in
+      "" | *[!A-Za-z0-9._+-]*) exit 127 ;;
+    esac
+    mapfile -t packages < <(${nixIndex.nix-index-with-small-db}/bin/nix-locate \
+      --minimal --no-group --type x --type s --whole-name --at-root "/bin/$cmd" 2> /dev/null \
+      | ${pkgs.gnused}/bin/sed 's/\.out$//' | ${pkgs.coreutils}/bin/sort -u)
+    count=''${#packages[@]}
+    if [ "$count" -eq 0 ]; then exit 127; fi
+    shown=$(printf '%s, ' "''${packages[@]:0:3}")
+    shown=''${shown%, }
+    if [ "$count" -gt 3 ]; then shown="$shown and $((count - 3)) more"; fi
+    echo "Not installed. nixpkgs has it in $shown: \`, $cmd\` runs it once, without installing it." >&2
+    exit 127
+  '';
 
   # delta's colours, from the caelestia scheme: a git config file with just
   # a [delta] section, which git includes (programs.git.includes below).
@@ -155,6 +184,12 @@ in
     fish       # login shell (enabled system-wide in system/base.nix)
     starship   # shell prompt, started by the dots' fish config
     fastfetch  # system-info banner, run by the dots' fish greeting
+    # `, command`: runs a command that isn't installed, from the nixpkgs
+    # package that has it, which stays in the store until the next
+    # garbage collection and is never added to the system. With several
+    # packages to choose from, it asks which. The same index as the hint
+    # above.
+    nixIndex.comma-with-db
     btop       # resource monitor, behind the sysmon scratchpad (home/caelestia.nix)
 
     # The dots' fish config uses these (and lazygit, below) when they're
@@ -165,7 +200,7 @@ in
     eza
     # `cd` becomes zoxide's. With a path it's cd as always, and it
     # remembers every folder visited; with a word or two that aren't a path
-    # (`cd nixos`, `cd rag db`) it jumps to the most used folder whose path
+    # (`cd succubi`, `cd rag db`) it jumps to the most used folder whose path
     # matches them. `cdi` picks from the matches.
     zoxide
   ];
@@ -207,6 +242,14 @@ in
     source = "${dots}/fish";
     recursive = true;
   };
+
+  # The hint for a command that isn't installed (commandNotFound, above).
+  # A conf.d file next to the dots' config, as apps/dev.nix's mise.fish is.
+  xdg.configFile."fish/conf.d/command-not-found.fish".text = ''
+    function fish_command_not_found
+        ${commandNotFound} $argv[1]
+    end
+  '';
 
   # direnv: entering a project folder that has an .envrc loads that
   # project's environment into the shell, and leaving it unloads it. With

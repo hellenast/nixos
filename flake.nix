@@ -98,6 +98,16 @@
     # nixpkgs is only there while building.
     ai-memory.url = "github:akitaonrails/ai-memory";
 
+    # A weekly index of which nixpkgs package has which file, ready made:
+    # what tells a command that isn't installed apart from a typo, and
+    # what `, command` (comma) runs one from without installing it
+    # (modules/home/terminal.nix). Building the index here instead would
+    # take most of an hour and several GiB of RAM at every nixpkgs bump.
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Millennium, the Steam client modding framework the caelestia Steam
     # theme runs under (modules/gaming/steam.nix): nixpkgs' recipe for it,
     # that one file, at a fixed nixpkgs commit. Pinned in the URL, not just

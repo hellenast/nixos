@@ -55,6 +55,7 @@ Heroic Games Launcher: the Epic Games, GOG and Amazon Prime Gaming libraries, an
 - MangoHud is a switch in the same place (**Enable MangoHud**). It reads the same settings as in Steam's games, so the overlay starts hidden and **Super+H** shows it.
 - Gamescope has its own tab in a game's settings.
 - Without `steam.nix`, Heroic still works, but those GameMode and MangoHud switches have nothing behind them.
+- Its colours are the caelestia scheme's, as of the last time it was started ([theming.md](theming.md#heroic-gamingheroicnix)).
 
 ## ProtonPlus (`protonplus.nix`)
 

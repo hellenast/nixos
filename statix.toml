@@ -1,0 +1,18 @@
+# statix's settings (tests/lint.nix runs it, as checks.lint).
+#
+# Two of its checks are off, as both ask for a layout this repo doesn't
+# use:
+# - repeated_keys: wants `services.a = ...; services.b = ...;` merged into
+#   one `services = { ... };`. Here each setting stands on its own, under
+#   the comment that explains it.
+# - empty_pattern: wants `_:` for a module that takes no arguments. Here
+#   it's `{ ... }:`, as on every other module.
+disabled = [
+  "repeated_keys",
+  "empty_pattern",
+]
+
+# The files nixos-generate-config writes.
+ignore = [
+  "hosts/*/hardware-configuration.nix",
+]

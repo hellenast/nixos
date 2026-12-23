@@ -1,4 +1,4 @@
-{ pkgs, lib, host }:
+{ pkgs, host }:
 
 # The desktop's boot test: the hyena configuration, booted in a VM, has to
 # get all the way to the caelestia shell on screen, with no failed systemd
@@ -28,7 +28,7 @@ pkgs.testers.runNixOSTest {
   # set up by its config as on the real machine.
   node.pkgsReadOnly = false;
 
-  nodes.machine = { config, lib, pkgs, username, ... }: {
+  nodes.machine = { config, lib, ... }: {
     imports = host.modules;
 
     # --- The VM itself ---

@@ -191,6 +191,16 @@ It runs as a Nix build, like the tests: a mutant is the installer with a line ch
 
 GitHub tries 150 mutants on every run, a different sample each time (the run's number is the seed), so over the runs all of them come up: the score and the survivors are on the run's summary page, and the report is its `scripts-mutation` artifact. Like the coverage, a number to read: survivors don't fail the run.
 
+### The linters
+
+Two linters read every `.nix` file (`tests/lint.nix`): deadnix, for what's declared and never used (an argument in a module's header, a `let` binding an edit left behind), and statix, for code Nix has a plainer way to write. Nothing is evaluated or built, so it takes seconds:
+
+```
+nix build ~/succubi-os#checks.x86_64-linux.lint -L
+```
+
+It prints each finding with its file and line. `statix.toml` turns two of statix's checks off, with the reason for each, and both leave out the `hardware-configuration.nix` files, which `nixos-generate-config` writes. Neither reformats anything: the files stay laid out as typed. GitHub runs it in the same job as the scripts' tests.
+
 ### Random machines
 
 The machines in `hosts/` only ever try three selections of modules, and the installer's picker allows any other. `tests/random-machine.sh` makes up machines the way the installer sets up a new one (through its own functions): it starts from one of the real machines' settings, picks the hardware at random (laptop or not, CPU, GPUs, with or without the age key), tosses a coin for every module the picker offers, keeping the picker's dependencies, and evaluates the whole system, as the installer does before it wipes a disk. Every module is on in about half of the machines and off in the other half, next to a different set of others each time, so over the runs each one gets tried with and without each of the others. It catches a module that only evaluates with another one on, or only on a laptop, or only with the secrets there. Nothing is built: a machine takes about half a minute.

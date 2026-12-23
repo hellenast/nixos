@@ -127,7 +127,7 @@
 
   outputs = { nixpkgs, home-manager, ... } @ inputs: let
     system = "x86_64-linux";
-    lib = nixpkgs.lib;
+    inherit (nixpkgs) lib;
 
     # One configuration per folder in hosts/, named after it. The folder
     # name is also the machine's hostname, so `nixos-rebuild switch --flake
@@ -281,7 +281,6 @@
       # The desktop, booted in a VM, all the way to the caelestia shell on
       # screen, with no failed units (tests/desktop-boot.nix).
       desktop-boot = import ./tests/desktop-boot.nix {
-        inherit lib;
         pkgs = nixpkgs.legacyPackages.${system};
         host = hostParts "hyena";
       };
@@ -296,6 +295,11 @@
         pkgs = nixpkgs.legacyPackages.${system};
         tools = scriptTools;
       };
+
+      # The .nix files, read by two linters (tests/lint.nix): arguments
+      # and bindings nothing uses, and code Nix has a plainer way to
+      # write.
+      lint = import ./tests/lint.nix { pkgs = nixpkgs.legacyPackages.${system}; };
     };
   };
 }

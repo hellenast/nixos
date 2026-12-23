@@ -23,6 +23,7 @@
 #      caelestia shell on screen (tests/desktop-boot.nix).
 #   4. The scripts' tests: the installer and the deploy scripts, against
 #      stand-ins (tests/scripts.nix), and how much of them the tests run.
+#      The same job lints the .nix files first (tests/lint.nix).
 #   5. Random machines: a few made-up machines, each with its hardware
 #      and its modules picked at random, evaluated whole
 #      (tests/random-machine.sh). Different ones every run, so over the
@@ -253,7 +254,13 @@ jobs:
             experimental-features = nix-command flakes
             log-lines = 200
 
+      # Arguments and bindings nothing uses, and code Nix has a plainer
+      # way to write (tests/lint.nix): seconds, with nothing built.
+      - name: Lint the .nix files
+        run: nix build --no-link -L .#checks.x86_64-linux.lint
+
       - name: Run the tests
+        if: ${{ !cancelled() }}
         run: nix build --no-link -L .#checks.x86_64-linux.scripts
 
       # The links Millennium is loaded through: what is taken out of

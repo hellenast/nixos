@@ -1,4 +1,4 @@
-{ config, lib, pkgs, username, hostname, ... }:
+{ config, pkgs, username, hostname, ... }:
 
 # Finding out early that the disk is going bad, instead of when a file
 # won't open: a monthly check of everything stored on it, and a watch on

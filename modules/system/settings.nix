@@ -1,4 +1,4 @@
-{ config, lib, pkgs, hostname, username, userDescription, timeZone, defaultLocale, sshAuthorizedKeys, ... }:
+{ config, pkgs, hostname, username, userDescription, timeZone, defaultLocale, sshAuthorizedKeys, ... }:
 
 # Who uses the machine (user.json: name, time zone, language, the SSH keys
 # let in), changed without editing a file by hand:

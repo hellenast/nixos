@@ -164,7 +164,7 @@ let
   # version 0.0.0 ones and runs every old-format migration over them, which
   # rewrites these. Stating the installed version skips that.
   initialConfig = pkgs.writeText "input-remapper-config.json"
-    (builtins.toJSON { version = package.version; autoload = { }; });
+    (builtins.toJSON { inherit (package) version; autoload = { }; });
 in
 {
   # The app, its daemon, D-Bus and polkit policy.

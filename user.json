@@ -1,0 +1,9 @@
+{
+  "username": "hyena",
+  "userDescription": "Hyena",
+  "timeZone": "America/Sao_Paulo",
+  "defaultLocale": "en_US.UTF-8",
+  "sshAuthorizedKeys": [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeUQOthXZXxpWrYU3YEvR/iqO2MZeP3RT3IymS8XZj2 hyena@hyena"
+  ]
+}

@@ -129,10 +129,23 @@ repo() {
     echo '{ }' >"$dir/flake.nix"
     echo '{ }' >"$dir/flake.lock"
     echo 'echo hello' >"$dir/prepare-usb.sh"
-    cat >"$dir/variables.nix" <<'NIX'
+    cat >"$dir/user.json" <<'JSON'
 {
-  username = "tester";
-  sshAuthorizedKeys = [ "ssh-ed25519 AAAAdesktop tester@desk" ];
+  "username": "tester",
+  "userDescription": "Tester",
+  "timeZone": "Europe/Lisbon",
+  "defaultLocale": "en_US.UTF-8",
+  "sshAuthorizedKeys": [
+    "ssh-ed25519 AAAAdesktop tester@desk"
+  ]
+}
+JSON
+    cat >"$dir/variables.nix" <<'NIX'
+let
+  user = builtins.fromJSON (builtins.readFile ./user.json);
+in
+{
+  inherit (user) username userDescription timeZone defaultLocale sshAuthorizedKeys;
   lowMemory = false;
 }
 NIX
@@ -221,6 +234,12 @@ config() {
     rm -rf "$WORK/repo" "$WORK/config"
     repo "$WORK/repo"
     cp -r "$WORK/repo" "$WORK/config"
+}
+
+# The patched copy with no SSH keys in its user.json.
+no_shared_keys() {
+    jq '.sshAuthorizedKeys = []' "$WORK/config/user.json" >"$WORK/config/user.json.new"
+    mv "$WORK/config/user.json.new" "$WORK/config/user.json"
 }
 
 # The machine's variables.nix in the patched copy.

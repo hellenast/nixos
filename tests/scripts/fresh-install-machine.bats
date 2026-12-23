@@ -24,7 +24,16 @@ detected() { # LAPTOP CPU GPUS CODE
 @test "host_eval: the machine's variables over the shared ones" {
     sys 'HOST=lap; host_eval v.cpu; echo; host_eval "toString (builtins.length v.sshAuthorizedKeys)"'
     [ "$output" = $'intel\n1' ]
-    [ "$(calls '^nix eval' | head -n 1)" = "nix eval --impure --raw --expr let v = import $WORK/config/variables.nix // import $WORK/config/hosts/lap/variables.nix; in v.cpu" ]
+    [ "$(calls '^nix eval' | head -n 1)" = "nix eval --impure --raw --expr let user = $WORK/config/hosts/lap/user.json; v = import $WORK/config/variables.nix // (if builtins.pathExists user then builtins.fromJSON (builtins.readFile user) else { }) // import $WORK/config/hosts/lap/variables.nix; in v.cpu" ]
+}
+
+@test "host_eval: the machine's own user.json over the shared one, and its variables.nix over both" {
+    echo '{ "sshAuthorizedKeys": [ "ssh-ed25519 AAAAone a@b", "ssh-ed25519 AAAAtwo c@d" ] }' >"$WORK/config/hosts/lap/user.json"
+    sys 'HOST=lap; host_eval "toString (builtins.length v.sshAuthorizedKeys)"; HOST=desk; host_eval "toString (builtins.length v.sshAuthorizedKeys)"'
+    [ "$output" = $'2\n1' ]
+    sed -i 's/^  disk = .*/&\n  sshAuthorizedKeys = [ ];/' "$WORK/config/hosts/lap/variables.nix"
+    sys 'HOST=lap; host_eval "toString (builtins.length v.sshAuthorizedKeys)"'
+    [ "$output" = 0 ]
 }
 
 @test "pin_host_key: a new host key, pinned in the machine's variables" {
@@ -37,7 +46,7 @@ detected() { # LAPTOP CPU GPUS CODE
 }
 
 @test "pin_host_key: not on a machine without an SSH server, and said when there's no line to pin it in" {
-    sed -i 's/sshAuthorizedKeys = .*/sshAuthorizedKeys = [ ];/' "$WORK/config/variables.nix"
+    no_shared_keys
     sys 'HOST=lap; pin_host_key; echo "rc=$?"'
     [ "$output" = "rc=0" ]
     [ -z "$(calls '^ssh-keygen')" ]
@@ -207,7 +216,7 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
 }
 
 @test "choose_remote_access: a yes to a new machine keeps it; a key without a comment shown by its start" {
-    sed -i 's/tester@desk//' "$WORK/config/variables.nix"
+    sed -i 's/ tester@desk//' "$WORK/config/user.json"
     ANSWERS='y' sys 'HOST=lap USERNAME=tester NEW_HOST=1; choose_remote_access; echo "SSH_STATUS=$SSH_STATUS"'
     [ "$status" -eq 0 ]
     [ "${lines[-1]}" = 'SSH_STATUS=on, for: ssh-ed25519 AAAAdesktop...' ]
@@ -215,7 +224,7 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
 }
 
 @test "choose_remote_access: nothing to ask on a machine that lets no key in" {
-    sed -i 's/sshAuthorizedKeys = .*/sshAuthorizedKeys = [ ];/' "$WORK/config/variables.nix"
+    no_shared_keys
     ANSWERS='' sys 'HOST=lap USERNAME=tester; choose_remote_access; echo "SSH_STATUS=$SSH_STATUS"'
     [ "$status" -eq 0 ]
     [[ $output != *"Remote access"* ]]

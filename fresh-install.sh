@@ -894,10 +894,10 @@ HOST='' # the machine being installed: its folder in hosts/
 host_file() { printf '%s\n' "$CONFIG_DIR/hosts/$HOST/variables.nix"; }
 
 # host_eval EXPR — prints EXPR (a string), with `v` bound to the machine's
-# variables: variables.nix overlaid with its hosts/<name>/variables.nix,
-# as flake.nix merges them.
+# variables: variables.nix overlaid with its hosts/<name>/user.json, if it
+# has one, and its hosts/<name>/variables.nix, as flake.nix merges them.
 host_eval() {
-    nix eval --impure --raw --expr "let v = import $CONFIG_DIR/variables.nix // import $(host_file); in $1" 2>/dev/null
+    nix eval --impure --raw --expr "let user = $CONFIG_DIR/hosts/$HOST/user.json; v = import $CONFIG_DIR/variables.nix // (if builtins.pathExists user then builtins.fromJSON (builtins.readFile user) else { }) // import $(host_file); in $1" 2>/dev/null
 }
 
 # set_host_line NAME VALUE — rewrites the machine's one-line `NAME = ...;`
@@ -1173,7 +1173,7 @@ NEW_HOST=0
 SSH_STATUS=''
 
 # choose_remote_access — whether the keys in the machine's
-# sshAuthorizedKeys (the desktop's, from the shared variables.nix) may log
+# sshAuthorizedKeys (the desktop's, from the shared user.json) may log
 # in to it over SSH, as the user and as root (modules/system/ssh.nix). Yes
 # by default for a machine already in hosts/; no for a new one, which may
 # well be someone else's. No (or --no-ssh) empties the machine's own
@@ -1202,7 +1202,7 @@ choose_remote_access() {
 }
 
 # disable_ssh — an empty sshAuthorizedKeys in the machine's own
-# variables.nix (over the shared one's), and no pinned host key, since
+# variables.nix (over the shared user.json's), and no pinned host key, since
 # there's no SSH server to have one.
 disable_ssh() {
     local file last

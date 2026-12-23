@@ -136,11 +136,19 @@
     in build.deployTools // { inherit (build) steamGamemode; };
 
     hostParts = hostname: let
-      # variables.nix (shared: user, locale, cursor) overlaid with the
-      # machine's own hosts/<name>/variables.nix (hardware, keyboard,
-      # monitors, modules left out). Passed to every module as plain
-      # arguments via specialArgs — see docs/machines.md.
-      vars = import ./variables.nix // import ./hosts/${hostname}/variables.nix // { inherit hostname; };
+      # variables.nix (shared: cursor, first wallpaper, and who uses the
+      # machines, which it reads from user.json) overlaid with the
+      # machine's own hosts/<name>/user.json, if it has one (who uses that
+      # machine: the same settings as user.json, and no others), and its
+      # hosts/<name>/variables.nix (hardware, keyboard, monitors, modules
+      # left out). Passed to every module as plain arguments via
+      # specialArgs — see docs/machines.md. fresh-install.sh's host_eval
+      # merges them the same way.
+      hostUser = let file = ./hosts/${hostname}/user.json; in
+        lib.optionalAttrs (builtins.pathExists file) (builtins.intersectAttrs
+          { username = null; userDescription = null; timeZone = null; defaultLocale = null; sshAuthorizedKeys = null; }
+          (builtins.fromJSON (builtins.readFile file)));
+      vars = import ./variables.nix // hostUser // import ./hosts/${hostname}/variables.nix // { inherit hostname; };
       args = { inherit inputs; } // removeAttrs vars [ "disabledModules" ];
 
       # The machine's disabledModules as paths: the files under modules/

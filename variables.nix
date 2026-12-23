@@ -1,3 +1,11 @@
+let
+  # Who uses these machines: user.json, next to this file. JSON rather than
+  # Nix, so that a tool can write it. A machine with a user.json of its own
+  # in its hosts/<name>/ folder uses that one's values instead (flake.nix):
+  # that's where someone else's machine says who they are, without
+  # touching this file. See docs/machines.md.
+  user = builtins.fromJSON (builtins.readFile ./user.json);
+in
 {
   # Settings shared by every machine. What differs between them (laptop or
   # not, GPUs, disk, keyboard, monitors, modules left out) is in each one's
@@ -5,17 +13,21 @@
   # hostname is the folder's name. flake.nix merges the two and threads the
   # result into every module as specialArgs — see docs/machines.md.
 
-  # --- Identity ---
-  # Login username and its human-readable description
-  # (users.users.*.description).
-  username = "hyena";
-  userDescription = "Hyena";
-
-  # --- Time / locale ---
-  # See `timedatectl list-timezones` for valid timeZone values, and
-  # `localectl list-locales` for defaultLocale.
-  timeZone = "America/Sao_Paulo";
-  defaultLocale = "en_US.UTF-8";
+  # --- From user.json ---
+  # - username: the login name. Chosen when installing; changing it on an
+  #   installed machine would leave the home folder and everything in it
+  #   behind under the old name.
+  # - userDescription: the name shown for it (users.users.*.description).
+  # - timeZone: as `timedatectl list-timezones` lists them.
+  # - defaultLocale: the language and formats, as `localectl list-locales`
+  #   lists them.
+  # - sshAuthorizedKeys: public keys that may log in to a machine over SSH,
+  #   as the user and as root (system/ssh.nix). Mine holds the desktop's,
+  #   which is the master machine: the contents of its
+  #   ~/.ssh/id_ed25519.pub; the same key is in server/variables.nix and
+  #   pi/variables.nix. The desktop's own variables.nix empties this, so
+  #   nothing logs in to it.
+  inherit (user) username userDescription timeZone defaultLocale sshAuthorizedKeys;
 
   # --- Appearance ---
   # Cursor theme, applied both via home-manager (GTK/X11, modules/home/default.nix)
@@ -29,16 +41,6 @@
   # modules/system/backup.nix). Once a wallpaper has been chosen in the
   # shell, this changes nothing.
   defaultWallpaper = "W2.jpg";
-
-  # --- SSH ---
-  # Public keys that may log in to this machine over SSH, as the user and as
-  # root (system/ssh.nix): the desktop's, which is the master machine. The
-  # desktop's own variables.nix empties this, so nothing logs in to it. The
-  # contents of the desktop's ~/.ssh/id_ed25519.pub; the same key is in
-  # server/variables.nix and pi/variables.nix.
-  sshAuthorizedKeys = [
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeUQOthXZXxpWrYU3YEvR/iqO2MZeP3RT3IymS8XZj2 hyena@hyena"
-  ];
 
   # --- Low memory ---
   # For a machine with little RAM (hyena-lt-intel's 3.5 GiB): a bigger zram

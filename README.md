@@ -4,13 +4,14 @@
 
 **SuccubiShell** = NixOS + Hyprland + [caelestia-shell](https://github.com/caelestia-dots/shell) + mods.
 
-This is my personal flake config for it, for three machines — a desktop and two laptops — built to be forkable: what they share (username, locale, cursor theme) lives in `variables.nix`, and what makes each one different (laptop or not, GPUs, keyboard, monitors, modules left out) in its own `hosts/<name>/variables.nix`. It's declarative except for a handful of things that genuinely can't be (accounts, pairing, stateful data), all listed in the docs.
+This is my personal flake config for it, for three machines — a desktop and two laptops — built to be forkable: who uses them (username, time zone, language) lives in `user.json`, what else they share (cursor theme) in `variables.nix`, and what makes each one different (laptop or not, GPUs, keyboard, monitors, modules left out) in its own `hosts/<name>/variables.nix`. It's declarative except for a handful of things that genuinely can't be (accounts, pairing, stateful data), all listed in the docs.
 
 ## Layout
 
 ```
 flake.nix            inputs, and one configuration per machine in hosts/
-variables.nix        what every machine shares: user, locale, cursor
+user.json            who uses the machines: username, name, time zone, language, SSH keys
+variables.nix        what else every machine shares: cursor, first wallpaper
 hosts/<name>/        each machine: its variables.nix and hardware-configuration.nix
 prepare-usb.sh       makes the install stick: installer ISO + this repo + the age key (or, with --vm, two ISOs for a VM; with --folder, the files in a folder)
 prepare-usb.ps1      the same, from Windows

@@ -191,11 +191,22 @@ fake_umount() {
 
 # --- nix ----------------------------------------------------------------
 
-# One line `NAME = VALUE;` of the machine's variables (its own file first,
-# then the shared one): prints VALUE.
+# One line `NAME = VALUE;` of the machine's variables, prints VALUE: from
+# its own variables.nix first, then its own user.json, then the shared
+# variables.nix, then the user.json next to that one. What's in a
+# user.json is written the way Nix would.
 nix_variable() {
-    local line
-    line=$(grep -hE "^[[:space:]]*$1 = .*;[[:space:]]*(#.*)?$" "$host_file" "$shared_file" 2>/dev/null | head -n 1)
+    local line='' file
+    for file in "$host_file" "${host_file%/*}/user.json" "$shared_file" "${shared_file%/*}/user.json"; do
+        [[ -f $file ]] || continue
+        if [[ $file == *.json ]]; then
+            line=$(jq -r --arg name "$1" 'select(has($name)) | .[$name]
+                | "\($name) = \(if type == "array" then "[ \(map(tojson) | join(" ")) ]" else tojson end);"' "$file")
+        else
+            line=$(grep -hE "^[[:space:]]*$1 = .*;[[:space:]]*(#.*)?$" "$file" | head -n 1)
+        fi
+        [[ -z $line ]] || break
+    done
     [[ -n $line ]] || return 1
     line=${line#*= }
     printf '%s\n' "${line%;*}"
@@ -265,7 +276,7 @@ fake_nix() {
         eval*' --file '*) kind=username ;;
         eval*fetchTree*) kind=fetch ;;
         eval*builtins.attrNames*) kind=inputs ;;
-        eval*'let v = import '*) kind=host ;;
+        eval*'; v = import '*) kind=host ;;
         *) echo "fake nix: no answer for: $*" >&2 && return 1 ;;
     esac
     count_call "nix-$kind"
@@ -285,11 +296,11 @@ fake_nix() {
     done
     case $kind in
         host)
-            # "let v = import SHARED // import HOST; in EXPR"
-            expr=${expr#let v = import }
-            nix_host_eval "${expr%% // import *}" "$(sed -E 's/^.* \/\/ import ([^;]*); in .*$/\1/' <<<"$expr")" "${expr#*; in }"
+            # "let user = ...; v = import SHARED // (...) // import HOST; in EXPR"
+            expr=${expr#*; v = import }
+            nix_host_eval "${expr%% // *}" "$(sed -E 's/^.* \/\/ import ([^;]*); in .*$/\1/' <<<"$expr")" "${expr#*; in }"
             ;;
-        username) sed -n 's/^[[:space:]]*username = "\(.*\)";.*$/\1/p' "$file" | grep . | tr -d '\n' ;;
+        username) jq -ej '.username // empty' "${file%/*}/user.json" ;;
         inputs) printf '%s' "${NIX_INPUTS-nixpkgs home-manager}" ;;
         fetch) printf /nix/store/fetched ;;
         toplevel) printf /nix/store/system.drv ;;

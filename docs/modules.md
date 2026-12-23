@@ -7,7 +7,8 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 ## Top level
 
 - **`../flake.nix`** — Inputs: nixpkgs-unstable, home-manager, nix-flatpak, caelestia-shell/cli (with Quickshell from its GitHub mirror, so its author's git server being down doesn't stop every evaluation), the caelestia dots repo (a plain source, not a flake; pieces of it are used directly, some patched), Zen, Helium, NixVirt, sops-nix, disko, bedrock-on-linux and Millennium. Builds one configuration per machine in `hosts/`: merges `variables.nix` with the machine's own, passes the result to every module as `specialArgs`, and leaves out the machine's `disabledModules`.
-- **`../variables.nix`** — What every machine shares: username/description, timezone/locale, cursor theme.
+- **`../user.json`** — Who uses the machines: username/description, timezone/locale, the SSH keys let in. Read by `variables.nix`.
+- **`../variables.nix`** — What else every machine shares: cursor theme, first wallpaper, and the defaults a machine can override.
 - **`../hosts/<name>/variables.nix`** — Each machine's own: laptop or not, CPU, GPUs (+ NVIDIA PRIME bus IDs), install disk, keyboard, monitors, modules left out. See [machines.md](machines.md).
 - **`../hosts/<name>/hardware-configuration.nix`** — Each machine's `nixos-generate-config` output: initrd kernel modules and CPU microcode. **Not portable.** No disk layout — that's `system/disko.nix`. The laptops' are placeholders until `fresh-install.sh` installs them.
 - **`default.nix`** — The list of system modules, with dependencies between them noted. Every machine gets all of them, minus its `disabledModules`.

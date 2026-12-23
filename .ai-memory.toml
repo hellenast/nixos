@@ -3,4 +3,8 @@
 # one: `identity` is the old remote, on purpose. Without it, the new remote
 # would start an empty project and leave the old one behind.
 workspace = "default"
+# Named too, for `ai-memory` run from a terminal here (`ai-memory search`,
+# `read-page`, `call`): it takes the project from this file, not from
+# `identity`, and without the name it looks for one called after the folder.
+project = "hellenast-nixos"
 identity = "github.com/hellenast/nixos"

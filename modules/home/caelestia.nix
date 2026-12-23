@@ -92,6 +92,10 @@ let
   # lowMemory always, otherwise while game mode is on.
   gifsOff = if lowMemory then "true" else "CState.RuntimeState.gameMode";
 
+  # The same condition for the shell's transparency, off wherever blur is
+  # (see the Colours.qml patch below).
+  shellOpaque = gifsOff;
+
   # What game mode does outside Hyprland and the shell, on and off.
   gameModeAppsOn = ''${gtkAnimationsOff}
         Quickshell.execDetached(["${kittyGameMode}", "on"]);'';
@@ -349,6 +353,22 @@ in
             --replace-fail 'service: Audio.beatTracker' 'service: ${gifsOff} ? null : Audio.beatTracker'
           substituteInPlace modules/session/Content.qml \
             --replace-fail 'active: Config.paths.sessionGif.trim() !== ""' 'active: !(${gifsOff}) && Config.paths.sessionGif.trim() !== ""'
+
+          # The shell's own transparency (Wallpaper & style, in its
+          # settings) off in game mode, and always with lowMemory, like
+          # the windows' above. It's made to sit on blur, which is off
+          # there: without it the bar, the panels and the lock screen
+          # show the wallpaper and the windows behind sharply through
+          # their text. The setting itself is left alone, so it's back
+          # as game mode goes off, and its switch in the settings shows
+          # the setting rather than what's in effect, or it would read
+          # off in game mode and turn the setting off when clicked on.
+          substituteInPlace services/Colours.qml \
+            --replace-fail 'import Caelestia.Config' 'import Caelestia.Config
+          import Caelestia.State as CState' \
+            --replace-fail 'readonly property bool enabled: Tokens.transparency.enabled' 'readonly property bool enabled: Tokens.transparency.enabled && !(${shellOpaque})'
+          substituteInPlace modules/nexus/pages/WallpaperAndStyle.qml \
+            --replace-fail 'checked: Colours.transparency.enabled' 'checked: GlobalConfig.appearance.transparency.enabled'
 
           # Game mode also tells apps to cut their animations, through
           # GTK's animations setting (gtkAnimationsKey above), which they

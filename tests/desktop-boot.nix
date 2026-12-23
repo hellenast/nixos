@@ -187,6 +187,44 @@ pkgs.testers.runNixOSTest {
             # starting could fail right after the check otherwise.
             machine.wait_until_succeeds("systemctl list-jobs --no-legend | wc -l | grep -qx 0", timeout=300)
             check_no_failed_units()
+
+        with subtest("the shell's transparency is off in game mode"):
+            # The shell's transparency (Wallpaper & style) is drawn over
+            # blur, which game mode turns off: left on, the bar and the
+            # panels showed what's behind them through their text. A
+            # pixel of the bar's edge tells: its own colour when opaque,
+            # mixed with what's behind when not.
+            def as_user(command: str) -> str:
+                # In sh: the user's own shell is fish.
+                return (f"su ${user} -s /bin/sh -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u ${user}); "
+                        f"export PATH=/etc/profiles/per-user/${user}/bin:$PATH; "
+                        f"export WAYLAND_DISPLAY=$(basename $(ls $XDG_RUNTIME_DIR/wayland-* | grep -v lock | head -n 1)); {command}'")
+
+            def bar_pixel() -> str:
+                return machine.succeed(as_user('${pkgs.grim}/bin/grim -g "2,700 1x1" -t ppm - | tail -c 3 | od -An -tx1')).strip()
+
+            def wait_for_bar_pixel(expected: str, same: bool):
+                def check(_) -> bool:
+                    return (bar_pixel() == expected) == same
+                with machine.nested(f"waiting for the bar's pixel to {'be' if same else 'differ from'} {expected}"):
+                    retry(check, timeout_seconds=60)
+
+            def set_transparency(enabled: str):
+                machine.succeed(as_user(
+                    f"f=$HOME/.config/caelestia/shell.json; ${pkgs.jq}/bin/jq \".appearance.transparency.enabled = {enabled}\" $f > $f.new && mv $f.new $f"))
+
+            opaque = bar_pixel()
+            set_transparency("true")
+            wait_for_bar_pixel(opaque, same=False)
+            machine.screenshot("transparent")
+
+            machine.succeed(as_user("caelestia shell gameMode enable"))
+            wait_for_bar_pixel(opaque, same=True)
+            machine.screenshot("game-mode")
+
+            # And back with game mode off: the setting was left alone.
+            machine.succeed(as_user("caelestia shell gameMode disable"))
+            wait_for_bar_pixel(opaque, same=False)
     except Exception:
         # Where it stopped, for the run's artifacts (check.yml).
         machine.screenshot("failure")

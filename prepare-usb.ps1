@@ -546,6 +546,29 @@ function Get-NixcfgRoot {
     return "$($part.DriveLetter):\"
 }
 
+# Format-Nixcfg PARTITION: FAT32, labelled NIXCFG. Windows lists a new
+# partition before it has made the volume on it, and Format-Volume given
+# such a partition fails ("No MSFT_Volume objects found ... associated with
+# MSFT_Partition"). So this waits for the volume, and formats that.
+function Format-Nixcfg($Part) {
+    $last = 'Windows made no volume on the new partition.'
+    for ($try = 0; $try -lt 60; $try++) {
+        if ($try) {
+            Start-Sleep -Milliseconds 500
+            Update-HostStorageCache -ErrorAction SilentlyContinue
+        }
+        try {
+            $volume = $Part | Get-Volume -ErrorAction Stop
+            if (-not $volume) { continue }
+            $volume | Format-Volume -FileSystem FAT32 -NewFileSystemLabel NIXCFG -Force -Confirm:$false -ErrorAction Stop | Out-Null
+            return
+        } catch {
+            $last = $_.Exception.Message
+        }
+    }
+    Die "Couldn't format NIXCFG: $last The ISO is on the stick, but not the repo: unplug the stick, plug it back in, and run this again."
+}
+
 if ($ConfigOnly) {
     if (-not (Get-NixcfgVolume)) { Die "Disk $Disk ($desc) has no NIXCFG partition; make the stick without -ConfigOnly first." }
     $key = Get-AgeKey
@@ -616,7 +639,7 @@ for ($try = 0; $try -lt 20 -and -not $part; $try++) {
     $part = Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq $startSector * 512 }
 }
 if (-not $part) { Die "Windows doesn't show the new partition. Unplug the stick, plug it back in, and format its last partition as FAT32 named NIXCFG, then run this with -ConfigOnly." }
-$part | Format-Volume -FileSystem FAT32 -NewFileSystemLabel NIXCFG -Force -Confirm:$false | Out-Null
+Format-Nixcfg $part
 
 Step 'Copying the repo'
 $root = Get-NixcfgRoot

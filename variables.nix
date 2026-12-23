@@ -1,6 +1,7 @@
 let
   # Who uses these machines: user.json, next to this file. JSON rather than
-  # Nix, so that a tool can write it. A machine with a user.json of its own
+  # Nix, so that a tool can write it (`succubi-settings`,
+  # modules/system/settings.nix). A machine with a user.json of its own
   # in its hosts/<name>/ folder uses that one's values instead (flake.nix):
   # that's where someone else's machine says who they are, without
   # touching this file. See docs/machines.md.

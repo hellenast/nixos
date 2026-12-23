@@ -91,7 +91,7 @@ export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TI
 # (other modules use options defined in home/caelestia.nix, for one).
 REQUIRED_MODULES=(
     system/disko.nix system/boot.nix system/gpu.nix system/base.nix
-    system/nix.nix system/power.nix
+    system/nix.nix system/settings.nix system/power.nix
     desktop/session.nix desktop/caelestia.nix
     home/caelestia.nix home/hyprland.nix home/terminal.nix
 )

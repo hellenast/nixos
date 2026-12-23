@@ -18,6 +18,8 @@
     ./system/hardware.nix
     ./system/base.nix
     ./system/nix.nix
+    # Needs system/nix.nix: its menu's Deploy runs `deploy`.
+    ./system/settings.nix
     ./system/memory.nix
     ./system/scheduler.nix
     ./system/power.nix

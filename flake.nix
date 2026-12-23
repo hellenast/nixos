@@ -133,7 +133,7 @@
     # turns GameMode on for Steam's games (gaming/steam.nix).
     scriptTools = let
       build = inputs.self.nixosConfigurations.hyena.config.system.build;
-    in build.deployTools // { inherit (build) steamGamemode; };
+    in build.deployTools // { inherit (build) steamGamemode succubiSettings; };
 
     hostParts = hostname: let
       # variables.nix (shared: cursor, first wallpaper, and who uses the

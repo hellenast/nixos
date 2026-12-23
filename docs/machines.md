@@ -18,6 +18,27 @@ The repo describes several machines, one folder each in `hosts/`. A folder's nam
 
 Both variables files reach every module as plain arguments (`specialArgs`), like `isLaptop` or `gpus` in a module's `{ ... }:` header. Every machine has to set every variable in the table below; a missing one fails the build with "called without required argument".
 
+## Changing who uses a machine
+
+`succubi-settings` (`modules/system/settings.nix`) changes the name, time zone, language and SSH keys without opening a file:
+
+```sh
+succubi-settings                              # a menu
+succubi-settings show                         # what's saved, and what isn't deployed yet
+succubi-settings name "Maria Silva"
+succubi-settings timezone Europe/Lisbon       # `succubi-settings timezones` lists them
+succubi-settings locale pt_BR                 # `succubi-settings locales` lists them
+succubi-settings ssh-key add 'ssh-ed25519 AAAA... me@laptop'
+succubi-settings ssh-key remove 1             # the first key `show` lists
+```
+
+- Each value is checked first: a time zone or language that doesn't exist is refused, with the ones close to what was typed.
+- It saves into `~/nixos/hosts/<this machine>/user.json`, so only this machine changes, and nothing is committed: on someone else's machine the file stays out of what they pull from me. `--all` (`succubi-settings --all timezone ...`) saves into the shared `user.json` instead, for every machine without a value of its own.
+- Nothing changes on the machine until the next `deploy`; `show` says what's waiting for one. A new language reaches the desktop at the next login.
+- The username isn't offered: the home folder and everything in it are named after it, so it's chosen once, when installing.
+- A setting the machine's `variables.nix` sets itself (the desktop's empty `sshAuthorizedKeys`) is changed there.
+- To go back to the shared values, delete the machine's `user.json`.
+
 ## The machine's variables
 
 | Variable | What it does |

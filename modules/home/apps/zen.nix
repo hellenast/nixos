@@ -258,4 +258,15 @@ in
       exec ${config.programs.zen-browser.finalPackage}/bin/zen-beta "$@"
     ''))
   ];
+
+  # Super+W, the dots' browser key, runs `firefox`, which isn't installed:
+  # the key did nothing. Bound again, to Zen, through the `zen-beta`
+  # above. Appended to home/hyprland.nix's hypr-user.lua (`text` merges
+  # as lines).
+  xdg.configFile."caelestia/hypr-user.lua".text = lib.mkAfter ''
+
+    -- The browser: Zen instead of the dots' firefox (home/apps/zen.nix).
+    hl.unbind("SUPER + W")
+    hl.bind("SUPER + W", hl.dsp.exec_cmd("zen-beta"))
+  '';
 }

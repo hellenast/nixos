@@ -199,6 +199,23 @@ in
     hl.unbind("SUPER + T")
     hl.bind("SUPER + T", hl.dsp.exec_cmd("kitty"))
 
+    -- The volume mixer: the dots' Ctrl+Alt+V runs pwvucontrol by name,
+    -- which nothing here puts on the PATH. Bound again, to the one in
+    -- the Nix store.
+    hl.unbind("CTRL + ALT + V")
+    hl.bind("CTRL + ALT + V", hl.dsp.exec_cmd("${pkgs.pwvucontrol}/bin/pwvucontrol"))
+
+    -- The colour picker (Super+Shift+C), the same way: the dots run
+    -- hyprpicker by name. -a copies the colour picked.
+    hl.unbind("SUPER + SHIFT + C")
+    hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("${pkgs.hyprpicker}/bin/hyprpicker -a"))
+
+    -- The dots' Ctrl+Shift+Alt+V types the newest clipboard entry with
+    -- ydotool, which needs its daemon and access to /dev/uinput; neither
+    -- is set up here, so the key did nothing but keep apps from seeing
+    -- it. Unbound: Super+V picks from the clipboard's history instead.
+    hl.unbind("CTRL + SHIFT + ALT + V")
+
     -- kitty is deliberately not tagged "+opaque" (see home/terminal.nix).
     -- Drawing isn't tagged "+float" either: only the screenshot-annotation
     -- window should float, and a class rule can't tell it apart, so

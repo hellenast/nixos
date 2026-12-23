@@ -75,7 +75,7 @@ After the first deploy on a new machine, log out and back in once: group members
 
 ### Moving from `~/nixos`
 
-The repo was called `nixos`, and machines installed back then have it in `~/nixos`. Every command here (`deploy`, `succubi-pull`, `succubi-updates`, `succubi-settings`, `deploy-laptops`, `update-flake.sh`) looks in `~/succubi-os` first and in `~/nixos` when that doesn't exist (`modules/system/repo-dir.nix`), so such a machine goes on working as it is. To move it, whenever suits:
+The repo was called `nixos`, and machines installed back then have it in `~/nixos`. Every command here (`deploy`, `succubi-pull`, `succubi-updates`, `succubi-settings`, `deploy-laptops`, `update-flake.sh`) looks in `~/succubi-os` first and in `~/nixos` when that doesn't exist (`modules/system/repo-dir.nix`), so such a machine goes on working as it is. To move it, once it has deployed a system from after the rename (a `deploy` from before only knows `~/nixos`, and stops finding the repo the moment the folder moves):
 
 ```
 mv ~/nixos ~/succubi-os

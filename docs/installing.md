@@ -191,12 +191,14 @@ Same result, one step at a time — useful to see or adjust each step, or when t
 4. If you have the old age key, restore it now so secrets decrypt on first boot: `sudo install -D -m 0400 -o root -g root <age-key-file> /mnt/var/lib/sops-nix/key.txt`. If not, add `"system/secrets.nix"` and `"network/protonvpn.nix"` to the machine's `disabledModules` (what `fresh-install.sh` does too) and add them back after the first boot ([Adding the secrets back](#adding-the-secrets-back)).
 5. Install, from a copy of the config without `.git` (what `fresh-install.sh` builds from too: with it, only the files git tracks would be built, and root can be refused a checkout that isn't its own):
    ```
-   sudo mkdir -p /mnt/etc/nixos && sudo cp -r ~/succubi-os/*.nix ~/succubi-os/flake.lock ~/succubi-os/modules ~/succubi-os/hosts ~/succubi-os/secrets /mnt/etc/nixos/
+   cp -r ~/succubi-os /tmp/succubi-os && rm -rf /tmp/succubi-os/.git
+   sudo nixos-install --root /mnt --flake /tmp/succubi-os#<hostname>
    ```
    It asks for a root password — anything works; it's a fallback console login, not what's used day to day (greetd logs straight into Hyprland).
 6. Put the repo in the new home, where `deploy` builds from ([deploying.md](deploying.md)), and hand it to its user:
    ```
-   sudo nixos-install --root /mnt --flake /mnt/etc/nixos#<hostname>
+   sudo mkdir -p /mnt/home/<user> && sudo cp -r ~/succubi-os /mnt/home/<user>/
+   sudo nixos-enter --root /mnt -c 'chown -R <user>: /home/<user> && chmod 700 /home/<user>'
    ```
    A file git doesn't know yet (a new machine's `hosts/<name>/`) needs a `git add` there before the first `deploy`, which builds what git has.
 7. Reboot and remove the USB stick. The firmware boots the plaintext ESP, systemd-boot loads the kernel/initrd, and the initrd asks for the LUKS passphrase before anything else starts.

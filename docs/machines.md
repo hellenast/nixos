@@ -32,9 +32,11 @@ succubi-settings ssh-key add 'ssh-ed25519 AAAA... me@laptop'
 succubi-settings ssh-key remove 1             # the first key `show` lists
 ```
 
+The shell's settings window has the same on its **This computer** page (under System): a field each for the name, the time zone and the language, the SSH keys with one to add, and a Deploy button that says what's saved and not on the machine yet. A field saves when it's left, and a value that's refused says why under it. The page is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-settings/`) that runs `succubi-settings`, so the rules below are the same in both.
+
 - Each value is checked first: a time zone or language that doesn't exist is refused, with the ones close to what was typed.
 - It saves into `~/nixos/hosts/<this machine>/user.json`, so only this machine changes, and nothing is committed: on someone else's machine the file stays out of what they pull from me. `--all` (`succubi-settings --all timezone ...`) saves into the shared `user.json` instead, for every machine without a value of its own.
-- Nothing changes on the machine until the next `deploy`; `show` says what's waiting for one. A new language reaches the desktop at the next login.
+- Nothing changes on the machine until the next `deploy`; `show` says what's waiting for one, and so does the page, whose Deploy button rebuilds even with no commit waiting (`deploy-from-bar --rebuild`). A new language reaches the desktop at the next login.
 - The username isn't offered: the home folder and everything in it are named after it, so it's chosen once, when installing.
 - A setting the machine's `variables.nix` sets itself (the desktop's empty `sshAuthorizedKeys`) is changed there.
 - To go back to the shared values, delete the machine's `user.json`.

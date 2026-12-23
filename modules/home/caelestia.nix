@@ -374,6 +374,31 @@ in
           cp ${./caelestia-system-health/SystemHealth.qml} services/SystemHealth.qml
           cp ${./caelestia-system-health/SystemHealthStatus.qml} modules/bar/components/status/SystemHealthStatus.qml
           cp ${./caelestia-system-health/SystemHealthPopout.qml} modules/bar/popouts/SystemHealthPopout.qml
+
+          # The settings window's "This computer" page (who uses the
+          # machine: name, time zone, language, SSH keys), first under
+          # System. The window finds a page's content by its place in the
+          # list, so both lists get it at the same place.
+          cp ${./caelestia-settings/SuccubiSettings.qml} services/SuccubiSettings.qml
+          cp ${./caelestia-settings/ThisComputerPage.qml} modules/nexus/pages/ThisComputerPage.qml
+          substituteInPlace modules/nexus/PageRegistry.qml \
+            --replace-fail '        // System' '        // System
+                  {
+                      label: "This computer",
+                      icon: "computer",
+                      description: "User, time zone, language, remote access",
+                      category: "system"
+                  },'
+          substituteInPlace modules/nexus/PageCompRegistry.qml \
+            --replace-fail '        // System' '        // System
+                  Component {
+                      // This computer
+                      StackPage {
+                          Component {
+                              ThisComputerPage {}
+                          }
+                      }
+                  },'
           substituteInPlace modules/bar/components/StatusIcons.qml \
             --replace-fail '        }
               }

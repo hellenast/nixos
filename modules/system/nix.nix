@@ -515,9 +515,11 @@ let
     '';
   };
 
-  # `deploy-from-bar`: what the bar popout's Deploy button runs. With only
-  # Drive changes (wallpapers) waiting, just drive-sync. Otherwise `nixos-pull`
-  # (git pull, rewrites on GitHub included), then
+  # `deploy-from-bar`: what the bar popout's Deploy button runs, and, with
+  # --rebuild, the settings window's (home/caelestia-settings). With only
+  # Drive changes (wallpapers) waiting, just drive-sync, unless it's
+  # --rebuild. Otherwise `nixos-pull` (git pull, rewrites on GitHub
+  # included), then
   # `deploy`, which asks for the password through polkit's dialog, since
   # there's no terminal. Says how it went in a notification, sent as
   # SuccubiShell with the system's logo (system/branding.nix); the output goes
@@ -569,8 +571,11 @@ let
       mark true
 
       # Only Drive files waiting (no commit to deploy): no rebuild and no
-      # password, just drive-sync.
-      if [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
+      # password, just drive-sync. Not with --rebuild: the settings
+      # window's Deploy, after a change saved in ~/nixos that no count
+      # shows (succubi-settings, system/settings.nix).
+      if [ "''${1-}" != --rebuild ] \
+        && [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
         && [ "$(jq -r '.dirty // false' "$state/status.json" 2> /dev/null)" = false ] \
         && [ -x /run/current-system/sw/bin/drive-sync ]; then
         rc=0

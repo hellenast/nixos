@@ -100,6 +100,16 @@ recount lock=free
 notify -a SuccubiShell -i succubus Synced from Proton Drive 1 file synced" ]
 }
 
+@test "deploy-from-bar: --rebuild deploys though no commit is waiting" {
+    drive_only
+    run "$bar" --rebuild
+    [ "$status" -eq 0 ]
+    [ "$(order)" = "pull $repo
+deploy switch bar=1 deploying=true
+recount lock=free
+notify -a SuccubiShell -i succubus Deployed This machine runs the latest ~/nixos." ]
+}
+
 @test "deploy-from-bar: a wallpaper sync out of time ends there" {
     drive_only
     DRIVE_RC=124 run "$bar"

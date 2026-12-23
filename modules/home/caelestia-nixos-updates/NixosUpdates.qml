@@ -34,13 +34,15 @@ Singleton {
     readonly property int pending: count + driveChanges
     readonly property bool checking: checkProc.running
 
-    // git pull + deploy; the password is asked by polkit's dialog.
-    function deploy(): void {
+    // git pull + deploy; the password is asked by polkit's dialog. With
+    // rebuild, also when no commit is waiting: a setting saved in ~/nixos
+    // (the settings window's This computer page) is no commit.
+    function deploy(rebuild = false): void {
         if (deploying)
             return;
         requested = true;
         requestTimeout.restart();
-        Quickshell.execDetached(["deploy-from-bar"]);
+        Quickshell.execDetached(rebuild ? ["deploy-from-bar", "--rebuild"] : ["deploy-from-bar"]);
     }
 
     Timer {

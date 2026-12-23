@@ -1,5 +1,5 @@
 diff --git a/pwsp-gui/src/gui/mod.rs b/pwsp-gui/src/gui/mod.rs
-index 77a7991..fa48153 100644
+index 77a7991..5cf33aa 100644
 --- a/pwsp-gui/src/gui/mod.rs
 +++ b/pwsp-gui/src/gui/mod.rs
 @@ -25,7 +25,10 @@ use std::{
@@ -44,7 +44,7 @@ index 77a7991..fa48153 100644
          };
  
          soundpad_gui.app_state.dirs = config.dirs;
-@@ -101,26 +115,63 @@ impl SoundpadGui {
+@@ -101,26 +115,69 @@ impl SoundpadGui {
      }
  
      pub fn open_file(&mut self) {
@@ -53,7 +53,9 @@ index 77a7991..fa48153 100644
 -            self.play_file(&path, false);
 -        }
 +        self.spawn_dialog(|| {
-+            let file_dialog = FileDialog::new().add_filter("Audio File", &SUPPORTED_EXTENSIONS);
++            let file_dialog = FileDialog::new()
++                .set_title("Play a sound file")
++                .add_filter("Audio File", &SUPPORTED_EXTENSIONS);
 +            DialogResult::File(file_dialog.pick_file())
 +        });
      }
@@ -67,7 +69,11 @@ index 77a7991..fa48153 100644
 -                    self.app_state.dirs.push(path);
 -                    changed = true;
 -                }
-+        self.spawn_dialog(|| DialogResult::Dirs(FileDialog::new().pick_folders()));
++        // The picker only takes folders, and nothing in it says so without a title.
++        self.spawn_dialog(|| {
++            let file_dialog = FileDialog::new().set_title("Add a folder of sounds");
++            DialogResult::Dirs(file_dialog.pick_folders())
++        });
 +    }
 +
 +    /// Opens a file dialog without blocking the UI. One at a time: a click while a dialog
@@ -123,7 +129,7 @@ index 77a7991..fa48153 100644
          }
      }
  
-@@ -461,6 +512,56 @@ pub async fn run() -> Result<()> {
+@@ -461,6 +518,56 @@ pub async fn run() -> Result<()> {
  mod tests {
      use super::*;
  
@@ -180,7 +186,7 @@ index 77a7991..fa48153 100644
      #[test]
      fn test_get_filtered_files() {
          let mut gui = SoundpadGui {
-@@ -468,6 +569,7 @@ mod tests {
+@@ -468,6 +575,7 @@ mod tests {
              config: GuiConfig::default(),
              audio_player_state: AudioPlayerState::default(),
              audio_player_state_shared: Arc::new(Mutex::new(AudioPlayerState::default())),

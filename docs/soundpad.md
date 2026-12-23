@@ -12,7 +12,7 @@ It's three programs:
 
 Nothing to install or switch on. After the first deploy with this module, log out and back in once, or run `systemctl --user start pwsp-daemon`: a deploy doesn't start a new session service by itself.
 
-1. Put sound files in `~/Music/PWSP`, the folder the window starts with. More folders are added with the **+** in its left panel. MP3, WAV, FLAC, Ogg, Opus and M4A all play.
+1. Put sound files in `~/Music/PWSP`, the folder the window starts with. More folders are added with the **+** in its left panel: it takes a folder, not files, so go into the folder and press **Open** with nothing selected (the files in it can't be picked). MP3, WAV, FLAC, Ogg, Opus and M4A all play.
 2. In the app that should hear the sounds (Discord, a game), pick **PWSP Virtual Mic** as the microphone.
 3. For your voice to go through the same microphone, pick your real one in the window's settings (the gear), or with `pwsp-cli set input <name>` (`pwsp-cli get inputs` lists them). The daemon then feeds it into the virtual microphone along with the sounds. Without this, the app hears only the sounds.
 

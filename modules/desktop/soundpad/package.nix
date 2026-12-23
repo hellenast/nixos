@@ -38,6 +38,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
   # that draws it, so it froze for as long as a picker was open, and
   # Hyprland put its "Application Not Responding" box over the picker.
   # They run on a thread of their own now; the patch has tests for it.
+  #
+  # It also gives the pickers titles. "+" takes a folder, not files, and
+  # the picker had nothing to say so: the files in it just can't be
+  # selected.
   patches = [ ./file-dialogs.patch ];
 
   cargoHash = "sha256-7J8U92KiC89UzxPs3GJ71nxKBkPtN6tHqJ4GCW6ZYog=";

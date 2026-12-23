@@ -134,6 +134,7 @@ A restore of the age key (`/var/lib/sops-nix/key.txt`) is what lets a fresh inst
 ## Limits
 
 - It's one copy, online. A backup on a second disk at home would make it two.
+- The cloud server isn't in it. Once the Beeper bridges move there, their data is backed up only by the copy brought back by hand ([beeper-bridges.md](beeper-bridges.md#moving-over-from-the-desktop)).
 - Proton's client is new (0.9 in October 2026) and its commands may still change. If an update breaks the upload, the snapshots on this disk are unaffected and the upload catches up once it's fixed.
 - The repository on this disk takes about as much space as the backup itself.
 - The monthly check reads the repository on this disk, not the copy on the Drive. Each night's upload compares the two by file name and uploads whatever is missing there, but nothing reads the Drive's files back.

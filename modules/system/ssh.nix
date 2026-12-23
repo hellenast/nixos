@@ -12,7 +12,7 @@
 # also open on the home Wi-Fi only (network/home-network.nix). The key
 # logs in both as the user, for a shell, and as root, so the desktop can
 # also deploy to the machine the way it does to the Pi:
-#   nixos-rebuild switch --flake path:$HOME/nixos#<name> --target-host root@<name>
+#   nixos-rebuild switch --flake path:$HOME/succubi-os#<name> --target-host root@<name>
 #
 # The desktop (empty list) gets `deploy-laptops` instead, below.
 #
@@ -20,6 +20,9 @@
 # its hosts/<name>/variables.nix: the desktop only accepts a machine whose
 # key is that one, whatever its address or the name it claims.
 let
+  # Sets $repo, this repo's folder, and $where, as messages name it.
+  repoDir = import ./repo-dir.nix;
+
   # sshHostKey of every machine in hosts/ that has one, as "type key"
   # (without the comment).
   hostsDir = ../../hosts;
@@ -34,7 +37,7 @@ let
     (lib.mapAttrsToList (name: key: "${name},${name}.local ${key}\n") hostKeys));
 
   # `deploy-laptops [name...]`: updates the other machines in hosts/ (all of
-  # them, or the ones named): `git pull` in their ~/nixos, then the pulled
+  # them, or the ones named): `git pull` in their ~/succubi-os, then the pulled
   # commit's system is built here, copied over and switched to as root,
   # through the same key, with no password asked. A laptop with little
   # memory (hyena-lt-intel) never builds a big system itself. It's the
@@ -46,14 +49,15 @@ let
     name = "deploy-laptops";
     runtimeInputs = [ config.nix.package pkgs.git pkgs.openssh pkgs.iproute2 pkgs.coreutils pkgs.gnused pkgs.getent ];
     text = ''
-      repo="$HOME/nixos"
+      ${repoDir.find}
+      ${repoDir.name}
       user="${username}"
       self=$(cat /proc/sys/kernel/hostname)
 
       case "''${1:-}" in
         -h|--help)
           echo "Usage: deploy-laptops [machine...]"
-          echo "git pull on the other machines in ~/nixos/hosts (default: all of them),"
+          echo "git pull on the other machines in $where/hosts (default: all of them),"
           echo "then their system built here, copied over and switched to."
           exit 0
           ;;
@@ -85,6 +89,35 @@ let
         -o UserKnownHostsFile=${knownHostsFile} -o GlobalKnownHostsFile=/dev/null)
       tmp=$(mktemp -d)
       trap 'rm -rf "$tmp"' EXIT
+
+      # What's asked of a laptop's own checkout, as its user. Sent as a
+      # script for /bin/sh to read, not as a command line: that one goes
+      # to the user's login shell, which is fish, and fish has no
+      # `if ...; then`. The checkout is found as system/repo-dir.nix finds
+      # it, since a laptop may still have it as ~/nixos; and a laptop on
+      # a system from before `succubi-pull` pulls with what it has: that
+      # command under its old name, or plain git from before either.
+      cat > "$tmp/on-laptop" <<'EOF'
+      ${repoDir.find}
+      bin=/run/current-system/sw/bin
+      case "$1" in
+        pull)
+          for pull in succubi-pull nixos-pull; do
+            if [ -x "$bin/$pull" ]; then exec "$bin/$pull" "$repo"; fi
+          done
+          exec git -C "$repo" pull --ff-only
+          ;;
+        rev) exec git -C "$repo" rev-parse HEAD ;;
+        changes) exec git -C "$repo" status --porcelain --untracked-files=no ;;
+        drive-sync)
+          if [ -x "$bin/drive-sync" ]; then exec timeout 15m "$bin/drive-sync"; fi
+          ;;
+      esac
+      EOF
+      # on_laptop WHAT: one of the above, on the machine in $addr.
+      on_laptop() {
+        ssh "''${to[@]}" "$user@$addr" /bin/sh -s "$1" < "$tmp/on-laptop"
+      }
 
       failed=()
       pinned=()
@@ -162,27 +195,30 @@ let
         to=("''${ssh_opts[@]}" -o "HostKeyAlias=$machine")
         export NIX_SSHOPTS="''${to[*]}"
 
-        # nixos-pull (system/nix.nix) copes with GitHub's history being
-        # rewritten; a laptop still on a system from before it existed
-        # pulls the old way.
-        if ! ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/nixos-pull ]; then /run/current-system/sw/bin/nixos-pull; else git -C ~/nixos pull --ff-only; fi'; then
+        # succubi-pull (system/nix.nix) copes with GitHub's history being
+        # rewritten.
+        if ! on_laptop pull; then
           echo "Pulling failed there (local commits that conflict with GitHub's?); skipped."
           failed+=("$machine")
           continue
         fi
-        rev=$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos rev-parse HEAD')
+        if ! rev=$(on_laptop rev) || [ -z "$rev" ]; then
+          echo "Couldn't read which commit its checkout is on; skipped."
+          failed+=("$machine")
+          continue
+        fi
 
         # What's built here is that commit and nothing else. Its own
         # `deploy` also builds uncommitted changes to tracked files, and
         # switching it to the bare commit would quietly take those out of
         # the running system.
-        if ! changes=$(ssh "''${to[@]}" "$user@$addr" 'git -C ~/nixos status --porcelain --untracked-files=no'); then
-          echo "Couldn't check its ~/nixos for uncommitted changes; skipped."
+        if ! changes=$(on_laptop changes); then
+          echo "Couldn't check its checkout for uncommitted changes; skipped."
           failed+=("$machine")
           continue
         fi
         if [ -n "$changes" ]; then
-          echo "Its ~/nixos has uncommitted changes, which a build here would leave out; skipped."
+          echo "Its checkout has uncommitted changes, which a build here would leave out; skipped."
           echo "Commit or discard them there, or run its own deploy."
           failed+=("$machine")
           continue
@@ -237,11 +273,11 @@ let
           # Its wallpapers follow their Proton Drive folder (drive-sync,
           # system/backup.nix), on laptops that have the command and are
           # signed in.
-          ssh "''${to[@]}" "$user@$addr" 'if [ -x /run/current-system/sw/bin/drive-sync ]; then timeout 15m /run/current-system/sw/bin/drive-sync; fi' || true
+          on_laptop drive-sync || true
           # Its bar's count follows, Drive files included, before this
           # machine counts as done: starting the service waits for it, for
           # 3 minutes at most, as the Drive sync above gets 15.
-          ssh "''${to[@]}" "$user@$addr" 'timeout 3m systemctl --user start nixos-updates.service' 2> /dev/null || true
+          ssh "''${to[@]}" "$user@$addr" 'timeout 3m systemctl --user start succubi-updates.service' 2> /dev/null || true
         else
           echo "Switching $machine failed."
           failed+=("$machine")

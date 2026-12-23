@@ -111,6 +111,31 @@ let
   shellGifsDir = "${config.xdg.dataHome}/caelestia/gifs";
   legacyShellGifsDir = "${config.home.homeDirectory}/Pictures/GIFs";
 
+  # caelestia-cli, patched. Its Thunar style (templates/thunar.css, rendered
+  # into ~/.config/gtk-3.0 and gtk-4.0) has the file view and the sidebar
+  # start invisible and fade in through an animation; with GTK's
+  # animations off (game mode, lowMemory: gtkAnimationsKey below) GTK
+  # skips animations, so they never appeared: an empty Thunar. Visible by
+  # default instead, and the animation fades in from invisible (`both`
+  # holds that first frame through its delay), so with animations on it
+  # looks the same. The shell's with-cli package takes this one too, since
+  # the shell runs its own copy on wallpaper changes. Added to the
+  # package's own patchPhase, which replaces the default one, so a
+  # postPatch would never run.
+  caelestiaCli = inputs.caelestia-shell.inputs.caelestia-cli.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+    patchPhase = (old.patchPhase or "") + ''
+
+      substituteInPlace src/caelestia/data/templates/thunar.css \
+        --replace-fail '    opacity: 0;
+      ' "" \
+        --replace-fail 'ease forwards;' 'ease both;' \
+        --replace-fail '@keyframes fading {' '@keyframes fading {
+          from {
+              opacity: 0;
+          }'
+    '';
+  });
+
   # A Python interpreter that can import caelestia-cli's own modules (its
   # site-packages plus dependencies, the same set its wrapper loads), so
   # renderCaelestiaTemplates can call the CLI's real rendering code.
@@ -140,6 +165,8 @@ in
     programs.caelestia = {
       enable = true;
       cli.enable = true;
+      # Patched (caelestiaCli above); the shell's own copy too (package).
+      cli.package = caelestiaCli;
 
       # The module would run the shell as a systemd user service tied to
       # graphical-session.target, but that target never activates here
@@ -199,7 +226,9 @@ in
       # what it shows). Dimmed when all is well, the error colour when
       # something needs doing; hovering lists each check, with Check now
       # and Back up now buttons. The QML is in ./caelestia-system-health.
-      package = inputs.caelestia-shell.packages.${pkgs.stdenv.hostPlatform.system}.with-cli.overrideAttrs (old: {
+      package = (inputs.caelestia-shell.packages.${pkgs.stdenv.hostPlatform.system}.with-cli.override {
+        caelestia-cli = caelestiaCli;
+      }).overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           substituteInPlace daemons/IdleMonitors.qml \
             --replace-fail 'import Caelestia.Services' 'import Caelestia.Services
@@ -567,6 +596,25 @@ in
       if [ -f "${config.xdg.stateHome}/caelestia/scheme.json" ]; then
         $DRY_RUN_CMD ${caelestiaCliPython} -c 'from caelestia.utils.scheme import get_scheme; from caelestia.utils.theme import apply_user_templates; s = get_scheme(); apply_user_templates(s.colours, s.mode)' \
           || echo "renderCaelestiaTemplates: rendering failed; templates render on the next scheme change instead" >&2
+      fi
+    '';
+
+    # Thunar's style is rendered by the CLI only on a scheme change too, so
+    # a fix to its template (caelestiaCli above) would wait for the next
+    # wallpaper. Rendered here the same way the CLI does, into the GTK
+    # folders that already have one (none when the CLI's GTK theming is
+    # off).
+    home.activation.renderCaelestiaThunarStyle = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      if [ -f "${config.xdg.stateHome}/caelestia/scheme.json" ]; then
+        $DRY_RUN_CMD ${caelestiaCliPython} -c '
+      from caelestia.utils import theme
+      from caelestia.utils.scheme import get_scheme
+      css = theme.gen_replace(get_scheme().colours, theme.templates_dir / "thunar.css", hash=True)
+      for version in ("gtk-3.0", "gtk-4.0"):
+          dest = theme.config_dir / version / "thunar.css"
+          if dest.exists():
+              theme.atomic_write(dest, css)
+      ' || echo "renderCaelestiaThunarStyle: rendering failed; Thunar's style renders on the next scheme change instead" >&2
       fi
     '';
 

@@ -434,26 +434,21 @@ origin() {
     ln -s /nix/store/x "$T/stick/nixos/result"
     ln -s /nix/store/y "$T/stick/nixos/result-man"
     cp "$T/age-key.txt" "$T/stick/nixos/key.txt"
-    sys 'SOURCE_DIR=$T/stick/nixos SOURCE_DESC="the stick"; copy_source; echo "USERNAME=$USERNAME"'
+    sys 'SOURCE_DIR=$T/stick/nixos SOURCE_DESC="the stick"; copy_source'
     [ "$status" -eq 0 ]
     [[ $output == *"Left key.txt out of the copy"* ]]
-    [[ $output == *"Using the stick (user tester), copied to $WORK."* ]]
-    [ "${lines[-1]}" = 'USERNAME=tester' ]
+    [ "${lines[-1]}" = "    Using the stick, copied to $WORK." ]
     [ -d "$WORK/repo/.git" ] && [ ! -e "$WORK/config/.git" ]
     [ ! -e "$WORK/repo/result" ] && [ ! -e "$WORK/repo/result-man" ] && [ ! -e "$WORK/config/key.txt" ]
     [ -f "$WORK/config/hosts/desk/variables.nix" ]
 }
 
-@test "copy_source: a copy with no flake.lock is said, one with no username stops" {
+@test "copy_source: a copy with no flake.lock is said" {
     repo "$T/stick/nixos"
     rm "$T/stick/nixos/flake.lock"
     sys 'SOURCE_DIR=$T/stick/nixos SOURCE_DESC="the stick"; copy_source'
     [ "$status" -eq 0 ]
     [[ $output == *"This copy has no flake.lock: every input gets locked to its latest version."* ]]
-    fails nix-username 1
-    sys 'SOURCE_DIR=$T/stick/nixos SOURCE_DESC="the stick"; copy_source'
-    [ "$status" -eq 1 ]
-    [[ $output == *"Couldn't read username from variables.nix."* ]]
 }
 
 @test "fix_modes: on an ISO without git, it's fetched to ask for the modes" {

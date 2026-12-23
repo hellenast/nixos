@@ -27,10 +27,10 @@ install_run() {
     FAKE_TTY=1 PATH="$STUBS:$PATH" run bash "$INSTALLER" "$@" <<<"${ANSWERS-}"
 }
 
-# What's typed in a plain install of `desk`: not a laptop; remote access
-# kept; Enter through the module picker's five groups; the password, twice; the same for
-# root; YES; reboot.
-plain=$'\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
+# What's typed in a plain install of `desk`: installed for the user in
+# user.json; not a laptop; remote access kept; Enter through the module
+# picker's five groups; the password, twice; the same for root; YES; reboot.
+plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
 
 @test "a whole install: from the stick to the reboot" {
     mkdir "$T/stick/personal-secrets"
@@ -40,7 +40,9 @@ plain=$'\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [ "$status" -eq 0 ]
     [[ $output == *"Fresh NixOS install."* ]]
     [[ $output == *"Online."* ]]
-    [[ $output == *"Using $T/stick/nixos (user tester), copied to $W."* ]]
+    [[ $output == *"Using $T/stick/nixos, copied to $W."* ]]
+    [[ $output == *"    Username   tester"* ]]
+    [ ! -e "$TARGET/home/tester/nixos/hosts/desk/user.json" ]
     [[ $output == *"Found it: $T/age-key.txt"* ]]
     [[ $output == *"Found on the stick, in personal-secrets/: env."* ]]
     [[ $output == *"hosts/desk/hardware-configuration.nix: generated for this machine."* ]]
@@ -64,12 +66,28 @@ plain=$'\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [ ! -e "$W/age-key.txt" ]
 }
 
+@test "a whole install: for someone else: their username on the passwords, the home and the machine's own user.json" {
+    # No to "is that who it's for", then the four of them; the rest as plain.
+    INSTALLED_USER=maria ANSWERS=$'n\nmaria\nMaria Silva\nAmerica/Sao_Paulo\npt_BR\n'${plain#$'\n'} \
+        install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
+    [ "$status" -eq 0 ]
+    [[ $output == *"hosts/desk/user.json: maria (Maria Silva), America/Sao_Paulo, pt_BR.UTF-8."* ]]
+    [[ $output == *"log in to the machine, as maria and as root,"* ]]
+    [[ $output == *"User      maria"* ]]
+    [[ $output == *"Set for maria and root."* ]]
+    [ "$(cat "$T/chpasswd")" = $'maria:hash-of-secret\nroot:hash-of-secret' ]
+    [ "$(jq -c . "$TARGET/home/maria/nixos/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
+    # The shared one is as it came.
+    cmp "$T/stick/nixos/user.json" "$TARGET/home/maria/nixos/user.json"
+    [ ! -e "$TARGET/home/tester" ]
+}
+
 @test "a whole install: no key, a different root password, modules changed after a failed evaluation" {
     fails nix-toplevel 1
     # ... the passwords: one for the user, no to "the same for root", one
     # for root. The evaluation fails: yes to changing the modules, Enter
     # through the groups again. Then YES, and no reboot.
-    ANSWERS=$'\n\n\n\n\n\n\n\nuser-pw\nuser-pw\nn\nroot-pw\nroot-pw\n\n\n\n\n\n\nYES\nn\n' \
+    ANSWERS=$'\n\n\n\n\n\n\n\n\nuser-pw\nuser-pw\nn\nroot-pw\nroot-pw\n\n\n\n\n\n\nYES\nn\n' \
         install_run --host desk --disk "$D/vda" "$T/stick"
     [ "$status" -eq 0 ]
     [[ $output == *"Installing without system/secrets.nix and the modules that need it."* ]]
@@ -83,14 +101,14 @@ plain=$'\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
 
 @test "a whole install: a configuration that doesn't evaluate can be given up on, with nothing written" {
     fails nix-toplevel 1
-    ANSWERS=$'\n\n\n\n\n\n\nsecret\nsecret\n\nn\n' install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
+    ANSWERS=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nn\n' install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
     [ "$status" -eq 1 ]
     [[ $output == *"Aborted: the configuration doesn't evaluate. The patched copy is in $W/config."* ]]
     [ -z "$(calls '^(nix run|nixos-install)')" ]
 }
 
 @test "a dry run: every question and check, then it stops before the disk" {
-    FAKE_EUID=1000 TMPDIR=$T ANSWERS=$'\n\n\n\n\n\n\n\n' install_run --dry-run --host desk --age-key "$T/age-key.txt" "$T/stick"
+    FAKE_EUID=1000 TMPDIR=$T ANSWERS=$'\n\n\n\n\n\n\n\n\n' install_run --dry-run --host desk --age-key "$T/age-key.txt" "$T/stick"
     [ "$status" -eq 0 ]
     [[ $output == *"Dry run: it stops before touching any disk."* ]]
     [[ $output == *"It evaluates"* ]]

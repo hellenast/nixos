@@ -15,7 +15,10 @@
 #      chosen copy goes to RAM, so the stick can come out after.
 #   3. Asks which machine in hosts/ this is, suggesting the one whose
 #      hardware matches (laptop or not, CPU, GPUs) — or sets up a new one,
-#      starting from a copy of another. Asks whether it's a laptop, and
+#      starting from a copy of another. Shows who it would be installed for
+#      (user.json: username, name, time zone, language) and asks whether
+#      that's right; if not, asks for each, and they become the machine's
+#      own hosts/<name>/user.json. Asks whether it's a laptop, and
 #      brings the machine's cpu, vendor (a laptop's maker), gpus and NVIDIA
 #      PRIME bus IDs in line with what's actually there. Then asks whether
 #      the keys in sshAuthorizedKeys (the desktop's) may log in to it over
@@ -882,8 +885,7 @@ copy_source() {
     if [[ ! -f $CONFIG_DIR/flake.lock ]]; then
         warn "This copy has no flake.lock: every input gets locked to its latest version."
     fi
-    USERNAME=$(nix eval --raw --file "$CONFIG_DIR/variables.nix" username) || die "Couldn't read username from variables.nix."
-    ok "Using $SOURCE_DESC (user $USERNAME), copied to $WORK."
+    ok "Using $SOURCE_DESC, copied to $WORK."
 }
 
 # --- The machine ---
@@ -1100,6 +1102,121 @@ pick_host() {
     template=${hosts[choice - 1]}
     new_host "$name" "$template"
     HOST=$name
+}
+
+# --- Who uses it ---
+
+# Who the machine is installed for, as its files say (read_user).
+USERNAME='' FULL_NAME='' TIME_ZONE='' LOCALE=''
+
+# zones — every time zone's name, from the ISO's own list; nothing on an
+# ISO without one. The same list `succubi-settings` checks against
+# (modules/system/settings.nix).
+zones() { awk '$1 == "Z" { print $2 } $1 == "L" { print $3 }' /etc/zoneinfo/tzdata.zi 2>/dev/null | LC_ALL=C sort -u || true; }
+
+# locales — every language glibc can be built for, as "pt_BR.UTF-8": it
+# has a file for each, next to the libc this very script runs on. Nothing
+# where those can't be found.
+locales() {
+    local libc
+    libc=$(grep -m 1 -o '/[^ ]*/lib/libc\.so\.6$' /proc/self/maps 2>/dev/null) || return 0
+    find "${libc%/lib/libc.so.6}/share/i18n/locales" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null \
+        | grep -xE '[a-z]{2,3}_[A-Z]{2}' | sed 's/$/.UTF-8/' | LC_ALL=C sort || true
+}
+
+# near LIST WORD — up to 8 of LIST's lines with WORD in them, in one line.
+near() { grep -iF -- "$2" <<<"$1" | head -n 8 | paste -sd' ' - || true; }
+
+# read_user — USERNAME, FULL_NAME, TIME_ZONE and LOCALE as the machine's
+# files have them now.
+read_user() {
+    local -a values=()
+    mapfile -t values < <(host_eval 'builtins.concatStringsSep "\n" [ v.username v.userDescription v.timeZone v.defaultLocale ]')
+    ((${#values[@]} == 4)) || die "Couldn't read who uses $HOST (username, userDescription, timeZone, defaultLocale) from user.json."
+    USERNAME=${values[0]} FULL_NAME=${values[1]} TIME_ZONE=${values[2]} LOCALE=${values[3]}
+}
+
+# Shows who the machine would be installed for (the shared user.json's
+# user, unless the machine has a user.json of its own) and asks whether
+# that's right: yes by default for a machine already in hosts/, no for a
+# new one, which may well be someone else's. On a no it asks for each of
+# the four, and they become the machine's own hosts/<name>/user.json: only
+# this machine changes, in a file the repo's owner never touches. Once
+# installed, `succubi-settings` changes all but the username.
+choose_user() {
+    local answer=y username name zone locale list close file merged
+    step "Who uses this machine"
+    read_user
+    printf '    %-10s %s\n' Username "$USERNAME" Name "$FULL_NAME" "Time zone" "$TIME_ZONE" Language "$LOCALE"
+    if ((NEW_HOST)); then answer=n; fi
+    if confirm "Is that who it's for?" "$answer"; then return 0; fi
+
+    info "Enter keeps what's in the brackets."
+    while true; do
+        username=$(ask "Username (lowercase letters, digits, - and _)" "$USERNAME")
+        if [[ ! $username =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+            warn "A username starts with a lowercase letter and has only lowercase letters, digits, - and _ (32 at most)."
+        elif [[ $username == root ]]; then
+            warn "root is the administrator's account; pick another."
+        else
+            break
+        fi
+    done
+    while true; do
+        name=$(ask "Full name" "$FULL_NAME")
+        if [[ -z $name || ${#name} -gt 100 || $name == *[:[:cntrl:]]* ]]; then
+            warn "A name of 1 to 100 characters, without a colon."
+        else
+            break
+        fi
+    done
+    list=$(zones)
+    while true; do
+        zone=$(ask "Time zone (as in America/Sao_Paulo)" "$TIME_ZONE")
+        if [[ -n $list ]]; then
+            if grep -qxF -- "$zone" <<<"$list"; then break; fi
+            close=$(near "$list" "$(tr ' ' _ <<<"${zone##*/}")")
+            warn "'$zone' isn't a time zone.${close:+ Close to it: $close}"
+        elif [[ $zone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then
+            break
+        else
+            warn "A time zone is written like America/Sao_Paulo."
+        fi
+    done
+    list=$(locales)
+    while true; do
+        locale=$(ask "Language (as in pt_BR or en_US)" "$LOCALE")
+        # "pt_BR" for "pt_BR.UTF-8".
+        if [[ $locale != *.* ]]; then locale+=.UTF-8; fi
+        if [[ -n $list ]]; then
+            if grep -qxF -- "$locale" <<<"$list"; then break; fi
+            close=$(near "$list" "${locale%%.*}")
+            warn "'$locale' isn't a language this can install.${close:+ Close to it: $close}"
+        elif [[ $locale =~ ^[a-z]{2,3}_[A-Z]{2}\.UTF-8$ ]]; then
+            break
+        else
+            warn "A language is written like pt_BR: the language, then the country."
+        fi
+    done
+
+    # JSON by hand (the ISO may have no jq): the name is the only one that
+    # can hold a quote or a backslash.
+    file=$CONFIG_DIR/hosts/$HOST/user.json
+    merged=${name//\\/\\\\}
+    printf '{\n  "username": "%s",\n  "userDescription": "%s",\n  "timeZone": "%s",\n  "defaultLocale": "%s"\n}\n' \
+        "$username" "${merged//\"/\\\"}" "$zone" "$locale" >"$WORK/user.json"
+    if [[ -f $file ]]; then
+        # What else the machine's file says (its own sshAuthorizedKeys) stays.
+        merged=$(nix eval --impure --json --expr "builtins.fromJSON (builtins.readFile $file) // builtins.fromJSON (builtins.readFile $WORK/user.json)" 2>/dev/null) \
+            || die "Couldn't add them to hosts/$HOST/user.json; put them there by hand (they're in $WORK/user.json)."
+        printf '%s\n' "$merged" >"$WORK/user.json"
+    fi
+    mv "$WORK/user.json" "$file"
+    read_user
+    if [[ "$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE" != "$username|$name|$zone|$locale" ]]; then
+        warn "hosts/$HOST/variables.nix sets some of these itself, and what it says is what's installed."
+    fi
+    ok "hosts/$HOST/user.json: $USERNAME ($FULL_NAME), $TIME_ZONE, $LOCALE."
 }
 
 # Asks whether it's a laptop, and brings the machine's cpu, vendor, gpus and
@@ -2408,6 +2525,7 @@ main() {
     find_repo
     copy_source
     choose_host
+    choose_user
     check_machine
     choose_remote_access
     use_host_keymap

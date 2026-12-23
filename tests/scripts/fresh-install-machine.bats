@@ -178,6 +178,190 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
     [ "$(head -n 2 "$WORK/config/hosts/new-box/variables.nix")" = $'# new-box: set up by fresh-install.sh, from desk\'s settings.\n{' ]
 }
 
+# --- choose_user --------------------------------------------------------------
+
+own=hosts/desk/user.json
+user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
+
+@test "choose_user: who it's for is shown, and Enter keeps it on a machine already in hosts/" {
+    ANSWERS='' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [[ $output == *"==> Who uses this machine"* ]]
+    [[ $output == *"    Username   tester
+    Name       Tester
+    Time zone  Europe/Lisbon
+    Language   en_US.UTF-8"* ]]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|en_US.UTF-8' ]
+    [ ! -e "$WORK/config/$own" ]
+}
+
+@test "choose_user: a no asks for each, and they become the machine's own user.json" {
+    ANSWERS=$'n\nmaria\nMaria Silva\nAmerica/Sao_Paulo\npt_BR.UTF-8' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [[ $output == *"Enter keeps what's in the brackets."* ]]
+    [ "$(cat "$WORK/config/$own")" = '{
+  "username": "maria",
+  "userDescription": "Maria Silva",
+  "timeZone": "America/Sao_Paulo",
+  "defaultLocale": "pt_BR.UTF-8"
+}' ]
+    [ "${lines[-2]}" = "    hosts/desk/user.json: maria (Maria Silva), America/Sao_Paulo, pt_BR.UTF-8." ]
+    [ "${lines[-1]}" = 'USER=maria|Maria Silva|America/Sao_Paulo|pt_BR.UTF-8' ]
+    [[ $output != *"!!"* ]]
+    # The shared file is the owner's, and stays as it came; nothing is left behind.
+    [ "$(jq -r .username "$WORK/config/user.json")" = tester ]
+    [ ! -e "$WORK/user.json" ]
+}
+
+@test "choose_user: a new machine is asked by default; a yes keeps the shared user" {
+    ANSWERS=$'\nmaria\nMaria\nAsia/Tokyo\nde_DE' sys "HOST=desk NEW_HOST=1; choose_user; $user"
+    [ "${lines[-1]}" = 'USER=maria|Maria|Asia/Tokyo|de_DE.UTF-8' ]
+    rm "$WORK/config/$own"
+    ANSWERS='y' sys "HOST=desk NEW_HOST=1; choose_user; $user"
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|en_US.UTF-8' ]
+    [ ! -e "$WORK/config/$own" ]
+}
+
+@test "choose_user: Enter at each keeps what's there, written down for this machine" {
+    ANSWERS=$'n\n\n\n\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "$(jq -c . "$WORK/config/$own")" = '{"username":"tester","userDescription":"Tester","timeZone":"Europe/Lisbon","defaultLocale":"en_US.UTF-8"}' ]
+}
+
+@test "choose_user: a username that isn't one is asked again" {
+    ANSWERS=$'n\nMaria\n1maria\nma ria\nma.ria\nroot\n'"$(printf 'a%.0s' {1..33})"$'\n_m-1\n\n\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'A username starts with a lowercase letter' <<<"$output")" -eq 5 ]
+    [ "$(grep -c "root is the administrator's account" <<<"$output")" -eq 1 ]
+    [ "${lines[-1]}" = 'USER=_m-1|Tester|Europe/Lisbon|en_US.UTF-8' ]
+}
+
+@test "choose_user: 32 characters is as long as a username gets" {
+    name=$(printf 'a%.0s' {1..32})
+    ANSWERS=$'n\n'"$name"$'\n\n\n' sys "HOST=desk; choose_user; $user"
+    [ "${lines[-1]}" = "USER=$name|Tester|Europe/Lisbon|en_US.UTF-8" ]
+    [[ $output != *"A username starts"* ]]
+}
+
+@test "choose_user: a name can't be empty, too long, or have a colon or a tab" {
+    jq '.userDescription = ""' "$WORK/config/user.json" >"$T/user.json" && mv "$T/user.json" "$WORK/config/user.json"
+    ANSWERS=$'n\n\n\na:b\na\tb\n'"$(printf 'x%.0s' {1..101})"$'\n'"$(printf 'x%.0s' {1..100})"$'\n\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'A name of 1 to 100 characters, without a colon.' <<<"$output")" -eq 4 ]
+    [ "$(jq -r '.userDescription | length' "$WORK/config/$own")" = 100 ]
+}
+
+@test "choose_user: a name with quotes, a backslash and accents is still JSON" {
+    ANSWERS=$'n\n\nJoão "Jão" d\'Ávila \\ Souza\n\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .userDescription "$WORK/config/$own")" = 'João "Jão" d'"'"'Ávila \ Souza' ]
+    [ "${lines[-1]}" = 'USER=tester|João "Jão" d'"'"'Ávila \ Souza|Europe/Lisbon|en_US.UTF-8' ]
+    [[ $output != *"!!"* ]]
+}
+
+@test "choose_user: a time zone that isn't one is asked again, with the ones close to it" {
+    ANSWERS=$'n\n\n\nLisbon\nbrasil/sao paulo\nMars/Olympus\nEurope/Lisbo\nBrazil/East\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [[ $output == *"!!  'Lisbon' isn't a time zone. Close to it: Europe/Lisbon"* ]]
+    [[ $output == *"!!  'brasil/sao paulo' isn't a time zone. Close to it: America/Sao_Paulo"* ]]
+    [[ $output == *"!!  'Mars/Olympus' isn't a time zone."$'\n'* ]]
+    [[ $output == *"!!  'Europe/Lisbo' isn't a time zone. Close to it: Europe/Lisbon"* ]]
+    # An older name for a zone is one too.
+    [ "${lines[-1]}" = 'USER=tester|Tester|Brazil/East|en_US.UTF-8' ]
+}
+
+@test "choose_user: at most 8 close ones" {
+    printf 'Z Zone/Town%s 0 - UTC\n' {1..12} >>"$ROOTFS/etc/zoneinfo/tzdata.zi"
+    ANSWERS=$'n\n\n\ntown\n\n' sys "HOST=desk; choose_user"
+    [ "$status" -eq 0 ]
+    [ "$(grep "'town' isn't a time zone" <<<"$output" | grep -o 'Zone/Town[0-9]*' | wc -l)" -eq 8 ]
+}
+
+@test "choose_user: an ISO with no list of time zones takes what's written like one" {
+    rm "$ROOTFS/etc/zoneinfo/tzdata.zi"
+    ANSWERS=$'n\n\n\nSao Paulo\n/Europe\nEurope/\nMars/Olympus_Mons/Base-1\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'A time zone is written like America/Sao_Paulo.' <<<"$output")" -eq 3 ]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Mars/Olympus_Mons/Base-1|en_US.UTF-8' ]
+}
+
+@test "choose_user: a language is completed, and one that isn't there is asked again" {
+    ANSWERS=$'n\n\n\n\npt\nportuguese\npt_BR.ISO-8859-1\nca_ES@valencia\nC\npt_BR\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [[ $output == *"!!  'pt.UTF-8' isn't a language this can install. Close to it: pt_BR.UTF-8 pt_PT.UTF-8"* ]]
+    [[ $output == *"!!  'portuguese.UTF-8' isn't a language this can install."$'\n'* ]]
+    [[ $output == *"!!  'pt_BR.ISO-8859-1' isn't a language this can install. Close to it: pt_BR.UTF-8"* ]]
+    [[ $output == *"!!  'ca_ES@valencia.UTF-8' isn't a language this can install."$'\n'* ]]
+    [[ $output == *"!!  'C.UTF-8' isn't a language this can install."$'\n'* ]]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|pt_BR.UTF-8' ]
+}
+
+@test "choose_user: where glibc's languages can't be found, what's written like one is taken" {
+    # No libc among what's loaded; then one with no languages next to it.
+    echo '7ffc-7ffd rw-p 00000000 00:00 0    [stack]' >"$ROOTFS/proc/self/maps"
+    ANSWERS=$'n\n\n\n\nportuguese\npt_br\nPT_BR\nxx_YY.utf8\nxx_YY\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "$(grep -c 'A language is written like pt_BR: the language, then the country.' <<<"$output")" -eq 4 ]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|xx_YY.UTF-8' ]
+
+    rm "$WORK/config/$own" "$ROOTFS/proc/self/maps"
+    ANSWERS=$'n\n\n\n\nxx_YY\n' sys "HOST=desk; choose_user; $user"
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|xx_YY.UTF-8' ]
+
+    rm "$WORK/config/$own"
+    echo "7f00-7f01 r-xp 00000000 00:1b 123    $ROOTFS/nix/store/other/lib/libc.so.6" >"$ROOTFS/proc/self/maps"
+    ANSWERS=$'n\n\n\n\nxx_YY\n' sys "HOST=desk; choose_user; $user"
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|xx_YY.UTF-8' ]
+}
+
+@test "choose_user: a machine with a user.json of its own starts from it, and keeps what else it says" {
+    echo '{ "username": "maria", "timeZone": "Asia/Tokyo", "sshAuthorizedKeys": [ "ssh-ed25519 AAAAhers maria@pc" ] }' >"$WORK/config/$own"
+    ANSWERS='' sys "HOST=desk; choose_user; $user"
+    [ "${lines[-1]}" = 'USER=maria|Tester|Asia/Tokyo|en_US.UTF-8' ]
+    ANSWERS=$'n\n\nMaria\nEurope/Paris\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [ "${lines[-1]}" = 'USER=maria|Maria|Europe/Paris|en_US.UTF-8' ]
+    [ "$(jq -cS . "$WORK/config/$own")" = '{"defaultLocale":"en_US.UTF-8","sshAuthorizedKeys":["ssh-ed25519 AAAAhers maria@pc"],"timeZone":"Europe/Paris","userDescription":"Maria","username":"maria"}' ]
+    [ "$(calls '^nix eval --impure --json')" = "nix eval --impure --json --expr builtins.fromJSON (builtins.readFile $WORK/config/$own) // builtins.fromJSON (builtins.readFile $WORK/user.json)" ]
+    [ ! -e "$WORK/user.json" ]
+}
+
+@test "choose_user: answers that can't be added to the machine's file are left to do by hand" {
+    echo '{ "sshAuthorizedKeys": [ ] }' >"$WORK/config/$own"
+    fails nix-merge 1
+    ANSWERS=$'n\nmaria\n\n\n' sys "HOST=desk; choose_user"
+    [ "$status" -eq 1 ]
+    [ "${lines[-1]}" = "!!  Couldn't add them to hosts/desk/user.json; put them there by hand (they're in $WORK/user.json)." ]
+    [ "$(cat "$WORK/config/$own")" = '{ "sshAuthorizedKeys": [ ] }' ]
+    [ "$(jq -r .username "$WORK/user.json")" = maria ]
+}
+
+@test "choose_user: what the machine's variables.nix sets itself is what's installed, and said" {
+    sed -i 's/^  disk = .*/&\n  timeZone = "Etc\/UTC";/' "$WORK/config/hosts/desk/variables.nix"
+    ANSWERS=$'n\nmaria\n\nAsia/Tokyo\n' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [[ $output == *"!!  hosts/desk/variables.nix sets some of these itself, and what it says is what's installed."* ]]
+    [ "${lines[-2]}" = "    hosts/desk/user.json: maria (Tester), Etc/UTC, en_US.UTF-8." ]
+    [ "${lines[-1]}" = 'USER=maria|Tester|Etc/UTC|en_US.UTF-8' ]
+}
+
+@test "choose_user: each of the four is checked against what was typed" {
+    local line
+    for line in 'username = "other"' 'userDescription = "Other"' 'defaultLocale = "de_DE.UTF-8"'; do
+        config
+        sed -i "s/^  disk = .*/&\n  $line;/" "$WORK/config/hosts/desk/variables.nix"
+        ANSWERS=$'n\nmaria\nMaria\nAsia/Tokyo\npt_BR' sys "HOST=desk; choose_user"
+        [[ $output == *"sets some of these itself"* ]]
+    done
+}
+
+@test "choose_user: a user.json without one of the four stops it" {
+    jq 'del(.timeZone)' "$WORK/config/user.json" >"$T/user.json" && mv "$T/user.json" "$WORK/config/user.json"
+    ANSWERS='' sys "HOST=desk; choose_user"
+    [ "$status" -eq 1 ]
+    [ "${lines[-1]}" = "!!  Couldn't read who uses desk (username, userDescription, timeZone, defaultLocale) from user.json." ]
+}
+
 # --- choose_remote_access ---------------------------------------------------
 
 @test "choose_remote_access: a machine already in hosts/ keeps it by default" {

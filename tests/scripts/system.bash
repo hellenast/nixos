@@ -19,7 +19,8 @@ installer_copy() {
     if [[ -n ${COVERAGE_SRC-} ]]; then copy=$COVERAGE_SRC/fresh-install.sh; fi
     # shellcheck disable=SC2016 # ${ROOTFS-} and the rest go into the copy as they are
     sed -E \
-        -e 's#/proc/(meminfo|swaps|net/dev|cpuinfo)#${ROOTFS-}/proc/\1#g' \
+        -e 's#/proc/(meminfo|swaps|net/dev|cpuinfo|self/maps)#${ROOTFS-}/proc/\1#g' \
+        -e 's# /etc/zoneinfo/# ${ROOTFS-}/etc/zoneinfo/#' \
         -e 's#/sys/#${ROOTFS-}/sys/#g' \
         -e 's#/dev/disk/by-#${ROOTFS-}/dev/disk/by-#g' \
         -e 's#"/dev/\$#"${ROOTFS-}/dev/$#g' \
@@ -47,18 +48,35 @@ FAKES=(
 )
 
 # A desktop with 32 GB of RAM and an AMD CPU, booted in UEFI mode, online,
-# with nothing mounted and no disks until the test says ($T/disks).
+# with nothing mounted and no disks until the test says ($T/disks). Its
+# ISO knows a few time zones, and its glibc (the one /proc/self/maps says
+# is loaded) a few languages.
 fake_machine() {
     local name
     export ROOTFS=$T/rootfs FAKE_EUID=0 REAL_PATH=$PATH
     export TARGET=$ROOTFS/mnt WORK=$T/work
-    mkdir -p "$ROOTFS"/{proc/net,sys/firmware/efi,sys/class/power_supply,sys/class/dmi/id,sys/class/drm,sys/class/block} \
+    mkdir -p "$ROOTFS"/{proc/net,proc/self,etc/zoneinfo,nix/store/glibc/share/i18n/locales,sys/firmware/efi,sys/class/power_supply,sys/class/dmi/id,sys/class/drm,sys/class/block} \
         "$ROOTFS"/{sys/bus/pci/devices,dev/disk/by-id,dev/disk/by-path,etc/NetworkManager/system-connections,root,run,mnt} \
         "$T"/{fail,out,hook,devices} "$WORK"
     printf 'MemTotal:       33554432 kB\nMemAvailable:   12288000 kB\n' >"$ROOTFS/proc/meminfo"
     printf 'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n' >"$ROOTFS/proc/swaps"
     printf 'Inter-|   Receive\n face |bytes    packets\n    lo: 999 9\n  eth0: 2097152 10\n' >"$ROOTFS/proc/net/dev"
     printf 'processor\t: 0\nvendor_id\t: AuthenticAMD\n' >"$ROOTFS/proc/cpuinfo"
+    cat >"$ROOTFS/etc/zoneinfo/tzdata.zi" <<'ZONES'
+# version 2026a
+R A 1963 o - D 15 0 1 S
+Z America/Sao_Paulo -3:6:28 - LMT 1914
+-3 B -03/-02
+Z Europe/Lisbon -0:36:45 - LMT 1884
+Z Europe/Paris 0:9:21 - LMT 1891 Mar 16
+Z Asia/Tokyo 9:18:59 - LMT 1887 D 31 15u
+Z Etc/UTC 0 - UTC
+L America/Sao_Paulo Brazil/East
+L Etc/UTC UTC
+ZONES
+    printf '55d0-55d1 r--p 00000000 00:1b 100    /bin/grep\n7f00-7f01 r-xp 00000000 00:1b 123    %s/nix/store/glibc/lib/libc.so.6\n7ffc-7ffd rw-p 00000000 00:00 0    [stack]\n' \
+        "$ROOTFS" >"$ROOTFS/proc/self/maps"
+    touch "$ROOTFS"/nix/store/glibc/share/i18n/locales/{en_US,pt_BR,pt_PT,de_DE,ca_ES@valencia,C,POSIX,i18n,translit_combining}
     echo 3 >"$ROOTFS/sys/class/dmi/id/chassis_type"
     echo 'Some Maker' >"$ROOTFS/sys/class/dmi/id/sys_vendor"
     : >"$T/disks"

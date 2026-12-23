@@ -20,7 +20,7 @@ Both variables files reach every module as plain arguments (`specialArgs`), like
 
 ## Changing who uses a machine
 
-`succubi-settings` (`modules/system/settings.nix`) changes the name, time zone, language and SSH keys without opening a file:
+`fresh-install.sh` asks who the machine is for when installing it ([installing.md](installing.md#the-easy-way-fresh-installsh)). Afterwards, `succubi-settings` (`modules/system/settings.nix`) changes the name, time zone, language and SSH keys without opening a file:
 
 ```sh
 succubi-settings                              # a menu

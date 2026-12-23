@@ -214,8 +214,8 @@ nix_variable() {
 nix_string() {
     local value
     value=$(nix_variable "$1") || return 1
-    value=${value#\"}
-    printf '%s\n' "${value%\"}"
+    # The same string in Nix and in JSON (a name with a quote in it).
+    jq -r . <<<"$value"
 }
 nix_list() { nix_variable "$1" | grep -oE '"[^"]*"' | tr -d '"' || true; }
 
@@ -254,6 +254,9 @@ nix_host_eval() {
                 "$(nix_string cpu)" "$(nix_list gpus | paste -sd' ' -)" "$(nix_string keyboardLayout)" \
                 "${variant:+ $variant}" "${model:+ ($model)}"
             ;;
+        'builtins.concatStringsSep "\n" [ v.username v.userDescription v.timeZone v.defaultLocale ]')
+            nix_string username && nix_string userDescription && nix_string timeZone && nix_string defaultLocale
+            ;;
         v.keyboardLayout*)
             variant=$(nix_string keyboardVariant || true)
             printf '%s%s' "$(nix_string keyboardLayout)" "${variant:+ $variant}"
@@ -263,17 +266,18 @@ nix_host_eval() {
 }
 
 # nix, for what the installer asks of it. Each kind of call has its own
-# name for $T/fail and $T/hook: nix-username, nix-inputs, nix-fetch,
-# nix-toplevel (the evaluation), nix-age, nix-disko, nix-git.
+# name for $T/fail and $T/hook: nix-host (a machine's variables), nix-merge
+# (one JSON file over another), nix-inputs, nix-fetch, nix-toplevel (the
+# evaluation), nix-age, nix-disko, nix-git.
 fake_nix() {
-    local expr='' file='' kind arg
+    local expr='' kind arg
     local -a args=("$@")
     case "$1 $*" in
         run*'#disko'*) kind=disko ;;
         run*'nixpkgs#git'*) kind=git ;;
         build*'nixpkgs#age'*) kind=age ;;
         eval*nixosConfigurations*) kind=toplevel ;;
-        eval*' --file '*) kind=username ;;
+        eval*') // builtins.fromJSON (builtins.readFile '*) kind=merge ;;
         eval*fetchTree*) kind=fetch ;;
         eval*builtins.attrNames*) kind=inputs ;;
         eval*'; v = import '*) kind=host ;;
@@ -289,10 +293,7 @@ fake_nix() {
     while (($#)); do
         arg=$1
         shift
-        case $arg in
-            --expr) expr=$1 ;;
-            --file) file=$1 ;;
-        esac
+        if [[ $arg == --expr ]]; then expr=$1; fi
     done
     case $kind in
         host)
@@ -300,7 +301,11 @@ fake_nix() {
             expr=${expr#*; v = import }
             nix_host_eval "${expr%% // *}" "$(sed -E 's/^.* \/\/ import ([^;]*); in .*$/\1/' <<<"$expr")" "${expr#*; in }"
             ;;
-        username) jq -ej '.username // empty' "${file%/*}/user.json" ;;
+        merge)
+            # "builtins.fromJSON (builtins.readFile A) // builtins.fromJSON (builtins.readFile B)"
+            expr=${expr#'builtins.fromJSON (builtins.readFile '}
+            jq -cSs '.[0] + .[1]' "${expr%%) // *}" "$(sed -E 's/^.*readFile ([^)]*)\)$/\1/' <<<"$expr")"
+            ;;
         inputs) printf '%s' "${NIX_INPUTS-nixpkgs home-manager}" ;;
         fetch) printf /nix/store/fetched ;;
         toplevel) printf /nix/store/system.drv ;;

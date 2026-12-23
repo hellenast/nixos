@@ -33,7 +33,7 @@ It asks which USB drive to use (or takes it as an argument, e.g. `/dev/sdb`), th
 3. Copies the repo there as it is now (working tree and `.git`, uncommitted changes included), with the age key from `/var/lib/sops-nix/key.txt` next to `flake.nix` (`--key FILE` takes it from elsewhere: a system that isn't this config doesn't have that file). Anyone holding the stick can read the key, so keep it safe; `--no-key` leaves it off.
 4. Makes an empty `personal-secrets/` folder next to it, for the tokens of whoever the machine is for (below).
 
-After changing the repo, `sudo bash prepare-usb.sh --config-only` refreshes just `NIXCFG` — no new ISO needed, since the ISO runs the `fresh-install.sh` it finds there. `--iso FILE` writes another ISO instead of building one, such as NixOS's own (see below for how to start the install from it). On a Linux that isn't NixOS it needs a few common tools — `sfdisk`, `mkfs.vfat`, `curl` — and names the package of any that's missing.
+After changing the repo, `sudo bash prepare-usb.sh --config-only` refreshes just `NIXCFG` — no new ISO needed, since the ISO runs the `fresh-install.sh` it finds there. The repo is in `succubi-os/` there; a stick from when that folder was `nixos/` gets it renamed by the same refresh (until then, it's `/mnt/nixos/fresh-install.sh` in the commands below). `--iso FILE` writes another ISO instead of building one, such as NixOS's own (see below for how to start the install from it). On a Linux that isn't NixOS it needs a few common tools — `sfdisk`, `mkfs.vfat`, `curl` — and names the package of any that's missing.
 
 ### From Windows: `prepare-usb.ps1`
 
@@ -61,13 +61,13 @@ bash ~/succubi-os/prepare-usb.sh --folder ~/succubi-os-install
 powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\succubi-os-install
 ```
 
-The folder gets the installer ISO (built or downloaded, as for a stick), `nixos/` (the repo with the age key; `sudo` only to read it, as for a VM) and `personal-secrets/`. The folder can't be inside the repo. Then:
+The folder gets the installer ISO (built or downloaded, as for a stick), `succubi-os/` (the repo with the age key; `sudo` only to read it, as for a VM) and `personal-secrets/`. The folder can't be inside the repo. Then:
 
 1. Write the ISO to a stick with any tool that writes ISOs: `dd`, GNOME Disks, balenaEtcher, Rufus (in DD mode).
-2. Copy `nixos/` and `personal-secrets/` to the top of a second stick, FAT32 or exFAT, labelled `NIXCFG`.
-3. Boot the first stick with both plugged in, and start the install as from a prepared stick: `sudo fresh-install` with the repo's ISO, `sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh` with NixOS's own (the second stick isn't held by the ISO, so a plain mount works).
+2. Copy `succubi-os/` and `personal-secrets/` to the top of a second stick, FAT32 or exFAT, labelled `NIXCFG`.
+3. Boot the first stick with both plugged in, and start the install as from a prepared stick: `sudo fresh-install` with the repo's ISO, `sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh` with NixOS's own (the second stick isn't held by the ISO, so a plain mount works).
 
-The label is what the `fresh-install` command and the mount look for; `fresh-install.sh` itself searches every stick whatever its label. `--config-only` (`-ConfigOnly`) refreshes just `nixos/` in the folder.
+The label is what the `fresh-install` command and the mount look for; `fresh-install.sh` itself searches every stick whatever its label. `--config-only` (`-ConfigOnly`) refreshes just `succubi-os/` in the folder.
 
 **Tokens from the system being replaced.** The install erases the disk, and with it the tokens that only exist there (a private npm registry's, GitHub's, ...). While the old system still runs, plug the stick in and fill the two files in `NIXCFG`'s `personal-secrets/` folder: `npmrc`, a copy of `~/.npmrc`, and `env`, one `KEY=value` per line (its `README.txt` has where to look for them). The install carries them into the new home, and `secrets init` there encrypts them after the first login ([secrets.md](secrets.md#your-own-secrets-homesecretsnix)). They stay on the stick in plain text until you empty the two files again; `--config-only` keeps what's in them.
 
@@ -81,11 +81,11 @@ sudo fresh-install
 
 That finds the stick's `NIXCFG` partition and runs the `fresh-install.sh` on it (or, on a stick without one, the copy built into the ISO); options go through, e.g. `sudo fresh-install --dry-run`.
 
-**From a stock NixOS ISO** (the one `prepare-usb.sh` downloads without Nix, and `prepare-usb.ps1` always) — best avoided on machines with little RAM: the repo's ISO carries disko and every tool the partitioning uses, while a stock one downloads them into its RAM-backed store at that step (hundreds of MiB, compiler included), and can run out of space there. There's no `fresh-install` command either: mount the stick with the repo and run the script from it. With the repo on a separate stick, that's `sudo mount /dev/sdX1 /mnt && sudo bash /mnt/nixos/fresh-install.sh`. With it on a partition of the stick the ISO itself booted from, a plain mount fails with "Can't open blockdev" — the running ISO holds the stick's whole disk — so it has to go through a loop device over the disk, at the partition's offset. The first line does that for whichever partition is labelled `NIXCFG` (both scripts print it at the end, too):
+**From a stock NixOS ISO** (the one `prepare-usb.sh` downloads without Nix, and `prepare-usb.ps1` always) — best avoided on machines with little RAM: the repo's ISO carries disko and every tool the partitioning uses, while a stock one downloads them into its RAM-backed store at that step (hundreds of MiB, compiler included), and can run out of space there. There's no `fresh-install` command either: mount the stick with the repo and run the script from it. With the repo on a separate stick, that's `sudo mount /dev/sdX1 /mnt && sudo bash /mnt/succubi-os/fresh-install.sh`. With it on a partition of the stick the ISO itself booted from, a plain mount fails with "Can't open blockdev" — the running ISO holds the stick's whole disk — so it has to go through a loop device over the disk, at the partition's offset. The first line does that for whichever partition is labelled `NIXCFG` (both scripts print it at the end, too):
 
 ```
 sudo bash -c 'p=$(blkid -L NIXCFG); n=${p##*/}; d=$(basename $(readlink -f /sys/class/block/$n/..)); mount -o ro,loop,offset=$((512 * $(cat /sys/class/block/$n/start))) /dev/$d /mnt'
-sudo bash /mnt/nixos/fresh-install.sh
+sudo bash /mnt/succubi-os/fresh-install.sh
 ```
 
 (The script's own search of the sticks, and the `fresh-install` command, do that by themselves.)
@@ -164,7 +164,7 @@ The VM needs:
 Then, with the repo's ISO, `sudo fresh-install`, as on a machine. With NixOS's own, the disc mounts like any other:
 
 ```
-sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh
+sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh
 ```
 
 `fresh-install.sh` searches discs labelled `NIXCFG` along with the sticks, and leaves the CD drives out of the disks it offers to install on. A virtio disk has no `/dev/disk/by-id` link unless the VM gives it a serial number; it says so and uses the `by-path` one.
@@ -189,15 +189,16 @@ Same result, one step at a time — useful to see or adjust each step, or when t
    ```
    It asks for the LUKS passphrase twice — pick one you're happy typing on every boot. On a machine with a non-US `consoleKeyMap` (the laptops' `br-abnt2`), run `sudo loadkeys <that keymap>` first: the initrd reads the passphrase with it (`modules/system/base.nix`), and the passwords typed later should match too.
 4. If you have the old age key, restore it now so secrets decrypt on first boot: `sudo install -D -m 0400 -o root -g root <age-key-file> /mnt/var/lib/sops-nix/key.txt`. If not, add `"system/secrets.nix"` and `"network/protonvpn.nix"` to the machine's `disabledModules` (what `fresh-install.sh` does too) and add them back after the first boot ([Adding the secrets back](#adding-the-secrets-back)).
-5. Copy the config into place — the normal deploy copy ([deploying.md](deploying.md)), rooted at `/mnt`:
+5. Install, from a copy of the config without `.git` (what `fresh-install.sh` builds from too: with it, only the files git tracks would be built, and root can be refused a checkout that isn't its own):
    ```
    sudo mkdir -p /mnt/etc/nixos && sudo cp -r ~/succubi-os/*.nix ~/succubi-os/flake.lock ~/succubi-os/modules ~/succubi-os/hosts ~/succubi-os/secrets /mnt/etc/nixos/
    ```
-6. Install:
+   It asks for a root password — anything works; it's a fallback console login, not what's used day to day (greetd logs straight into Hyprland).
+6. Put the repo in the new home, where `deploy` builds from ([deploying.md](deploying.md)), and hand it to its user:
    ```
    sudo nixos-install --root /mnt --flake /mnt/etc/nixos#<hostname>
    ```
-   It asks for a root password — anything works; it's a fallback console login, not what's used day to day (greetd logs straight into Hyprland).
+   A file git doesn't know yet (a new machine's `hosts/<name>/`) needs a `git add` there before the first `deploy`, which builds what git has.
 7. Reboot and remove the USB stick. The firmware boots the plaintext ESP, systemd-boot loads the kernel/initrd, and the initrd asks for the LUKS passphrase before anything else starts.
 8. Restore the backups, as after the easy way (including the Waydroid order).
 

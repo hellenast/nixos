@@ -590,10 +590,10 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
 # --- Someone's own tokens -------------------------------------------------------
 
 @test "find_personal_secrets: the stick's personal-secrets/, taken to RAM without Windows line endings" {
-    mkdir -p "$T/stick/nixos" "$T/stick/personal-secrets"
+    mkdir -p "$T/stick/succubi-os" "$T/stick/personal-secrets"
     printf 'TOKEN=abc\r\n' >"$T/stick/personal-secrets/env"
     printf '  \n\n' >"$T/stick/personal-secrets/npmrc"
-    sys 'SOURCE_DIR=$T/stick/nixos; find_personal_secrets; echo "DIR=$PERSONAL_DIR FOUND=$PERSONAL_FOUND"'
+    sys 'SOURCE_DIR=$T/stick/succubi-os; find_personal_secrets; echo "DIR=$PERSONAL_DIR FOUND=$PERSONAL_FOUND"'
     [[ $output == *"Found on the stick, in personal-secrets/: env."* ]]
     [ "${lines[-1]}" = "DIR=$WORK/personal-secrets FOUND=env" ]
     [ "$(cat "$WORK/personal-secrets/env")" = 'TOKEN=abc' ]
@@ -602,16 +602,16 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
 }
 
 @test "find_personal_secrets: both files; none; no folder at all" {
-    mkdir -p "$T/stick/nixos" "$T/stick/personal-secrets"
+    mkdir -p "$T/stick/succubi-os" "$T/stick/personal-secrets"
     echo 'TOKEN=abc' >"$T/stick/personal-secrets/env"
     echo '//registry/:_authToken=x' >"$T/stick/personal-secrets/npmrc"
-    sys 'SOURCE_DIR=$T/stick/nixos; find_personal_secrets; echo "FOUND=$PERSONAL_FOUND"'
+    sys 'SOURCE_DIR=$T/stick/succubi-os; find_personal_secrets; echo "FOUND=$PERSONAL_FOUND"'
     [ "${lines[-1]}" = 'FOUND=env, npmrc' ]
     : >"$T/stick/personal-secrets/env"
     : >"$T/stick/personal-secrets/npmrc"
-    sys 'SOURCE_DIR=$T/stick/nixos; find_personal_secrets; echo "DIR=[$PERSONAL_DIR] FOUND=[$PERSONAL_FOUND]"'
+    sys 'SOURCE_DIR=$T/stick/succubi-os; find_personal_secrets; echo "DIR=[$PERSONAL_DIR] FOUND=[$PERSONAL_FOUND]"'
     [ "$output" = 'DIR=[] FOUND=[]' ]
-    sys 'SOURCE_DIR=$T/elsewhere/nixos; find_personal_secrets; echo "DIR=[$PERSONAL_DIR]"'
+    sys 'SOURCE_DIR=$T/elsewhere/succubi-os; find_personal_secrets; echo "DIR=[$PERSONAL_DIR]"'
     [ "$output" = 'DIR=[]' ]
 }
 

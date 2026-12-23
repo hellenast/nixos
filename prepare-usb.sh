@@ -15,10 +15,10 @@
 # For a virtual machine, --vm DIR writes no stick: it puts the installer ISO
 # and nixcfg.iso, a disc with what NIXCFG would hold, in DIR, to attach to
 # the VM as two CD/DVD drives. And --folder DIR writes no stick either: it
-# puts the installer ISO, and NIXCFG's nixos/ and personal-secrets/ as plain
-# folders, in DIR, to put on sticks by other means (any tool that writes an
-# ISO, and a stick labelled NIXCFG for the folders). For both, root is only
-# needed to read the age key.
+# puts the installer ISO, and NIXCFG's succubi-os/ and personal-secrets/ as
+# plain folders, in DIR, to put on sticks by other means (any tool that
+# writes an ISO, and a stick labelled NIXCFG for the folders). For both, root
+# is only needed to read the age key.
 #
 # Usage: sudo bash prepare-usb.sh [OPTIONS] [DEVICE]
 #        sudo bash prepare-usb.sh --vm DIR [OPTIONS]
@@ -31,7 +31,8 @@
 #   --key FILE     the age key to put on it (default: /var/lib/sops-nix/key.txt)
 #   --no-key       leave the age key off
 #   --config-only  only refresh NIXCFG (repo and key) on a stick made before,
-#                  with --vm, only nixcfg.iso, and with --folder, only nixos/
+#                  with --vm, only nixcfg.iso, and with --folder, only
+#                  succubi-os/
 #
 # prepare-usb.ps1 does the same from Windows.
 set -euo pipefail
@@ -182,27 +183,40 @@ download_iso() {
 
 # --- What NIXCFG holds ---
 
-# fill_config DIR [SECRETS] — the repo in DIR/nixos, with the age key, and
-# a personal-secrets/ folder: DIR's own, or a copy of SECRETS.
+# fill_config DIR [SECRETS] — the repo in DIR/succubi-os, with the age key,
+# and a personal-secrets/ folder: DIR's own, or a copy of SECRETS.
 fill_config() {
-    local dest=$1 secrets=${2-$1/personal-secrets} entry
+    local dest=$1 secrets=${2-$1/personal-secrets} entry old=$1/nixos
+    # A stick or a folder made while the copy was still called nixos/ has
+    # it under that name. Left there, fresh-install.sh would find two
+    # copies and ask which: it takes the new name, or goes when a copy
+    # under the new one is there too. Only a copy of the repo, and never
+    # the repo this runs from.
+    if [[ -f $old/fresh-install.sh && -f $old/flake.nix && ! $old -ef $REPO ]]; then
+        if [[ -e $dest/succubi-os ]]; then
+            rm -rf "$old"
+        else
+            mv "$old" "$dest"/succubi-os
+        fi
+        echo "    nixos/, the copy's folder under its old name, is succubi-os/ now."
+    fi
     # FAT keeps no permissions or symlinks: no `result` links (and no modes;
     # fresh-install.sh restores them from git). A refresh leaves no stale
     # files behind.
     if command -v rsync >/dev/null; then
-        rsync -rt --delete --exclude /result --exclude '/result-*' "$REPO"/ "$dest"/nixos/
+        rsync -rt --delete --exclude /result --exclude '/result-*' "$REPO"/ "$dest"/succubi-os/
     else
-        rm -rf "$dest"/nixos
-        mkdir -p "$dest"/nixos
+        rm -rf "$dest"/succubi-os
+        mkdir -p "$dest"/succubi-os
         for entry in "$REPO"/* "$REPO"/.[!.]*; do
             case ${entry##*/} in result | result-*) continue ;; esac
-            if [[ -e $entry ]]; then cp -r --no-preserve=mode,ownership "$entry" "$dest"/nixos/; fi
+            if [[ -e $entry ]]; then cp -r --no-preserve=mode,ownership "$entry" "$dest"/succubi-os/; fi
         done
     fi
     if ((WITH_KEY)); then
         if [[ -f $KEY ]]; then
-            cp "$KEY" "$dest"/nixos/key.txt
-            echo "    Age key copied (nixos/key.txt): keep it safe, anyone holding it can read the secrets."
+            cp "$KEY" "$dest"/succubi-os/key.txt
+            echo "    Age key copied (succubi-os/key.txt): keep it safe, anyone holding it can read the secrets."
         else
             warn "No $KEY here, so it goes without the age key (--key FILE gives one)."
         fi
@@ -212,14 +226,14 @@ fill_config() {
         rm -rf "$dest"/personal-secrets
         cp -r "$secrets" "$dest"/personal-secrets
     fi
-    echo "    $(du -sh "$dest"/nixos | cut -f1) of config."
+    echo "    $(du -sh "$dest"/succubi-os | cut -f1) of config."
 }
 
 # personal_secrets DIR — where the tokens of whoever the machine is for get
 # collected, by hand, before the old system goes: fresh-install.sh carries
-# them into the new home, for `secrets init` there. Next to nixos/, not in
-# it: a refresh never deletes them, and they never become part of ~/succubi-os.
-# What's already in them is kept.
+# them into the new home, for `secrets init` there. Next to succubi-os/, not
+# in it: a refresh never deletes them, and they never become part of
+# ~/succubi-os. What's already in them is kept.
 personal_secrets() {
     local dir=$1 name filled=''
     mkdir -p "$dir"
@@ -324,7 +338,7 @@ prepare_vm() {
     if [[ $iso_name == succubios-installer* ]]; then
         echo "  sudo fresh-install"
     else
-        echo "  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh"
+        echo "  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh"
     fi
     echo "After changing the repo: bash $0 --vm $VM_DIR --config-only"
 }
@@ -336,8 +350,8 @@ prepare_folder() {
     iso_into "$FOLDER"
     echo "==> Copying the repo"
     fill_config "$FOLDER"
-    if [[ -f $FOLDER/nixos/key.txt ]]; then chmod 600 "$FOLDER"/nixos/key.txt; fi
-    if [[ -n $OWNER ]]; then chown -R "$OWNER": "$FOLDER"/nixos "$FOLDER"/personal-secrets; fi
+    if [[ -f $FOLDER/succubi-os/key.txt ]]; then chmod 600 "$FOLDER"/succubi-os/key.txt; fi
+    if [[ -n $OWNER ]]; then chown -R "$OWNER": "$FOLDER"/succubi-os "$FOLDER"/personal-secrets; fi
 
     echo
     ls -lh "$FOLDER"
@@ -345,13 +359,13 @@ prepare_folder() {
     echo "Done. To install from it:"
     echo "  1. Write ${ISO_NAME:-the installer ISO} to a stick, with any tool that"
     echo "     writes ISOs: dd, GNOME Disks, balenaEtcher, Rufus (in DD mode)."
-    echo "  2. Copy nixos/ and personal-secrets/ to the top of a second stick, FAT32 or exFAT,"
-    echo "     labelled NIXCFG$( [[ -f $FOLDER/nixos/key.txt ]] && echo ' (nixos/key.txt is the age key: keep it safe)')."
+    echo "  2. Copy succubi-os/ and personal-secrets/ to the top of a second stick, FAT32 or exFAT,"
+    echo "     labelled NIXCFG$( [[ -f $FOLDER/succubi-os/key.txt ]] && echo ' (succubi-os/key.txt is the age key: keep it safe)')."
     echo "  3. Boot the first stick (UEFI) with both plugged in, then run:"
     if [[ $ISO_NAME == succubios-installer* ]]; then
         echo "       sudo fresh-install"
     else
-        echo "       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh"
+        echo "       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh"
     fi
     echo "After changing the repo: bash $0 --folder $FOLDER --config-only"
 }
@@ -498,5 +512,5 @@ else
     # disk while running, so NIXCFG only mounts through a loop device over
     # that disk, at the partition's offset.
     echo "  sudo bash -c 'p=\$(blkid -L NIXCFG); n=\${p##*/}; d=\$(basename \$(readlink -f /sys/class/block/\$n/..)); mount -o ro,loop,offset=\$((512 * \$(cat /sys/class/block/\$n/start))) /dev/\$d /mnt'"
-    echo "  sudo bash /mnt/nixos/fresh-install.sh"
+    echo "  sudo bash /mnt/succubi-os/fresh-install.sh"
 fi

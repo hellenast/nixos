@@ -26,13 +26,13 @@ usual_disks() {
 }
 
 # The repo as a git repository "on the internet": git takes
-# https://example.org/nixos.git from a folder here.
+# https://example.org/succubi-os.git from a folder here.
 origin() {
     repo "$T/origin"
     git -C "$T/origin" init --quiet
     git -C "$T/origin" add -A
     git -C "$T/origin" commit --quiet -m first
-    git config --global "url.file://$T/origin.insteadOf" https://example.org/nixos.git
+    git config --global "url.file://$T/origin.insteadOf" https://example.org/succubi-os.git
 }
 
 # --- What it shows of a disk ----------------------------------------------
@@ -241,21 +241,21 @@ origin() {
 # --- Searching the drives -----------------------------------------------------
 
 @test "search_dir: the copies of the repo and the age keys, each named by where it is" {
-    repo "$T/stick/nixos"
-    repo "$T/stick/old/nixos"
+    repo "$T/stick/succubi-os"
+    repo "$T/stick/old/succubi-os"
     mkdir -p "$T/stick/half" && echo '{ }' >"$T/stick/half/flake.nix"
     cp "$T/age-key.txt" "$T/stick/key.txt"
-    sys 'search_dir "$T/stick" "/dev/sdb1 \"STICK\""; search_dir "$T/stick/nixos"
+    sys 'search_dir "$T/stick" "/dev/sdb1 \"STICK\""; search_dir "$T/stick/succubi-os"
          for c in "${CANDIDATES[@]}" "${KEY_FILES[@]}"; do echo "${c//$SEP/ | }"; done | LC_ALL=C sort'
     # (Sorted: the order they're found in is the filesystem's.)
     [ "${lines[0]}" = "$T/stick/key.txt | /dev/sdb1 \"STICK\" → /key.txt" ]
-    [ "${lines[1]}" = "$T/stick/nixos | /dev/sdb1 \"STICK\" → /nixos" ]
-    [ "${lines[2]}" = "$T/stick/old/nixos | /dev/sdb1 \"STICK\" → /old/nixos" ]
+    [ "${lines[1]}" = "$T/stick/old/succubi-os | /dev/sdb1 \"STICK\" → /old/succubi-os" ]
+    [ "${lines[2]}" = "$T/stick/succubi-os | /dev/sdb1 \"STICK\" → /succubi-os" ]
     [ "${#lines[@]}" -eq 3 ]
 }
 
 @test "scan_devices usb: the sticks' filesystems, mounted read-only; not discs, swap or the ISO's own" {
-    repo "$T/devices/sdb1/nixos"
+    repo "$T/devices/sdb1/succubi-os"
     disk /dev/nvme0n1 disk '' 931G 1 '' nvme 0 0 '' '' '' ''
     disk /dev/nvme0n1p1 part /dev/nvme0n1 931G 1 '' '' 0 0 ext4 'root' '' ''
     disk /dev/sdb disk '' 8G 1 '' usb 1 1 '' '' '' ''
@@ -269,12 +269,12 @@ origin() {
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = '    Searching /dev/sdb1 "MY STICK" (vfat)' ]
     [ "${lines[1]}" = '    Skipped /dev/sdb3 "BROKEN": couldn'"'"'t mount its ntfs filesystem.' ]
-    [ "${lines[2]}" = "$T/scan/sdb1/nixos | /dev/sdb1 \"MY STICK\" → /nixos" ]
+    [ "${lines[2]}" = "$T/scan/sdb1/succubi-os | /dev/sdb1 \"MY STICK\" → /succubi-os" ]
     [ "${#lines[@]}" -eq 3 ]
 }
 
 @test "scan_devices usb: a virtual machine's NIXCFG disc counts, and a stick already mounted is searched where it is" {
-    repo "$T/media/stick/nixos"
+    repo "$T/media/stick/succubi-os"
     disk /dev/sr1 rom '' 1G 1 '' sata 1 1 iso9660 'NIXCFG' '' ''
     disk /dev/sdb disk '' 8G 1 '' usb 1 1 vfat 'S' "$T/media/stick" ''
     sys 'SCAN_ROOT=$T/scan; scan_devices usb; echo "found=${#CANDIDATES[@]}"'
@@ -315,9 +315,9 @@ origin() {
 
 @test "clone_repo: a git URL is cloned and searched" {
     origin
-    sys 'clone_repo https://example.org/nixos.git; echo "${CANDIDATES[0]//$SEP/ | }"'
+    sys 'clone_repo https://example.org/succubi-os.git; echo "${CANDIDATES[0]//$SEP/ | }"'
     [ "$status" -eq 0 ]
-    [ "${lines[-1]}" = "$WORK/clone | https://example.org/nixos.git → /" ]
+    [ "${lines[-1]}" = "$WORK/clone | https://example.org/succubi-os.git → /" ]
 }
 
 @test "clone_repo: a URL that can't be cloned stops the install" {
@@ -369,16 +369,16 @@ origin() {
 # --- find_repo ------------------------------------------------------------------
 
 @test "find_repo: a folder given as SOURCE, and the disk it's on" {
-    repo "$T/stick/nixos"
+    repo "$T/stick/succubi-os"
     echo "$T/stick|/dev/mapper/crypt[/sub]|btrfs|rw|rw" >"$T/mounts"
     disk /dev/sdb disk '' 8G 1 '' usb 1 1 '' '' '' ''
     disk /dev/sdb1 part /dev/sdb 8G 1 '' '' '' '' crypto_LUKS '' '' ''
     disk /dev/mapper/crypt crypt /dev/sdb1 8G 1 '' '' '' '' btrfs '' '' ''
     sys 'SOURCE_ARG=$T/stick; find_repo; echo "DIR=$SOURCE_DIR DESC=$SOURCE_DESC DISK=$SOURCE_DISK"'
     [ "$status" -eq 0 ]
-    [[ $output == *" 1) $T/stick/nixos"* ]]
+    [[ $output == *" 1) $T/stick/succubi-os"* ]]
     [[ $output == *"machines: desk, lap; no git history"* ]]
-    [ "${lines[-1]}" = "DIR=$T/stick/nixos DESC=$T/stick/nixos DISK=/dev/sdb" ]
+    [ "${lines[-1]}" = "DIR=$T/stick/succubi-os DESC=$T/stick/succubi-os DISK=/dev/sdb" ]
 }
 
 @test "find_repo: a SOURCE that isn't a folder, or has no copy in it, stops" {
@@ -393,20 +393,20 @@ origin() {
 
 @test "find_repo: a git URL as SOURCE is cloned" {
     origin
-    sys 'SOURCE_ARG=https://example.org/nixos.git; find_repo; echo "DIR=$SOURCE_DIR DISK=[$SOURCE_DISK]"'
+    sys 'SOURCE_ARG=https://example.org/succubi-os.git; find_repo; echo "DIR=$SOURCE_DIR DISK=[$SOURCE_DISK]"'
     [ "$status" -eq 0 ]
     [ "${lines[-1]}" = "DIR=$WORK/clone DISK=[]" ]
 }
 
 @test "find_repo: no SOURCE: the sticks first, then the other drives" {
-    repo "$T/devices/nvme0n1p1/home/me/nixos"
+    repo "$T/devices/nvme0n1p1/home/me/succubi-os"
     disk /dev/nvme0n1 disk '' 931G 1 '' nvme 0 0 '' '' '' ''
     disk /dev/nvme0n1p1 part /dev/nvme0n1 931G 1 '' '' '' '' ext4 '' '' ''
     disk /dev/sdb disk '' 8G 1 '' usb 1 1 vfat 'EMPTY' '' ''
     sys 'SCAN_ROOT=$T/scan; find_repo; echo "DESC=$SOURCE_DESC"'
     [ "$status" -eq 0 ]
     [[ $output == *"Nothing on USB sticks; trying the other drives."* ]]
-    [ "${lines[-1]}" = 'DESC=/dev/nvme0n1p1 → /home/me/nixos' ]
+    [ "${lines[-1]}" = 'DESC=/dev/nvme0n1p1 → /home/me/succubi-os' ]
 }
 
 @test "find_repo: with several copies it asks which, suggesting the newest" {
@@ -427,14 +427,14 @@ origin() {
 # --- The copy it installs from ----------------------------------------------------
 
 @test "copy_source: the whole copy for ~/succubi-os, and one without .git to build" {
-    repo "$T/stick/nixos"
-    git -C "$T/stick/nixos" init --quiet
-    git -C "$T/stick/nixos" add -A
-    git -C "$T/stick/nixos" commit --quiet -m first
-    ln -s /nix/store/x "$T/stick/nixos/result"
-    ln -s /nix/store/y "$T/stick/nixos/result-man"
-    cp "$T/age-key.txt" "$T/stick/nixos/key.txt"
-    sys 'SOURCE_DIR=$T/stick/nixos SOURCE_DESC="the stick"; copy_source'
+    repo "$T/stick/succubi-os"
+    git -C "$T/stick/succubi-os" init --quiet
+    git -C "$T/stick/succubi-os" add -A
+    git -C "$T/stick/succubi-os" commit --quiet -m first
+    ln -s /nix/store/x "$T/stick/succubi-os/result"
+    ln -s /nix/store/y "$T/stick/succubi-os/result-man"
+    cp "$T/age-key.txt" "$T/stick/succubi-os/key.txt"
+    sys 'SOURCE_DIR=$T/stick/succubi-os SOURCE_DESC="the stick"; copy_source'
     [ "$status" -eq 0 ]
     [[ $output == *"Left key.txt out of the copy"* ]]
     [ "${lines[-1]}" = "    Using the stick, copied to $WORK." ]
@@ -444,9 +444,9 @@ origin() {
 }
 
 @test "copy_source: a copy with no flake.lock is said" {
-    repo "$T/stick/nixos"
-    rm "$T/stick/nixos/flake.lock"
-    sys 'SOURCE_DIR=$T/stick/nixos SOURCE_DESC="the stick"; copy_source'
+    repo "$T/stick/succubi-os"
+    rm "$T/stick/succubi-os/flake.lock"
+    sys 'SOURCE_DIR=$T/stick/succubi-os SOURCE_DESC="the stick"; copy_source'
     [ "$status" -eq 0 ]
     [[ $output == *"This copy has no flake.lock: every input gets locked to its latest version."* ]]
 }

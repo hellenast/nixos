@@ -10,7 +10,7 @@ setup() {
     common_setup
     fake_machine
     D=$ROOTFS/dev
-    repo "$T/stick/nixos"
+    repo "$T/stick/succubi-os"
     disk "$D/vda" disk '' 500G 500000000000 'Virtual disk' virtio 0 0 '' '' '' ''
     ln -s "$D/vda" "$D/disk/by-id/virtio-DISK1"
     cat >"$T/out/nixos-generate-config" <<'NIX'
@@ -40,7 +40,7 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [ "$status" -eq 0 ]
     [[ $output == *"Fresh SuccubiOS install."* ]]
     [[ $output == *"Online."* ]]
-    [[ $output == *"Using $T/stick/nixos, copied to $W."* ]]
+    [[ $output == *"Using $T/stick/succubi-os, copied to $W."* ]]
     [[ $output == *"    Username   tester"* ]]
     [ ! -e "$TARGET/home/tester/succubi-os/hosts/desk/user.json" ]
     [[ $output == *"Found it: $T/age-key.txt"* ]]
@@ -78,7 +78,7 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [ "$(cat "$T/chpasswd")" = $'maria:hash-of-secret\nroot:hash-of-secret' ]
     [ "$(jq -c . "$TARGET/home/maria/succubi-os/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
     # The shared one is as it came.
-    cmp "$T/stick/nixos/user.json" "$TARGET/home/maria/succubi-os/user.json"
+    cmp "$T/stick/succubi-os/user.json" "$TARGET/home/maria/succubi-os/user.json"
     [ ! -e "$TARGET/home/tester" ]
 }
 

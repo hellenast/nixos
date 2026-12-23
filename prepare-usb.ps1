@@ -21,9 +21,9 @@ what NIXCFG would hold, in DIR, to attach to a VM (Hyper-V, VirtualBox,
 VMware) as two CD/DVD drives.
 
 -Folder DIR writes no stick either: it puts the installer ISO, and NIXCFG's
-nixos and personal-secrets as plain folders, in DIR, to put on sticks by other
-means (Rufus or balenaEtcher for the ISO, a stick labelled NIXCFG for the
-folders).
+succubi-os and personal-secrets as plain folders, in DIR, to put on sticks by
+other means (Rufus or balenaEtcher for the ISO, a stick labelled NIXCFG for
+the folders).
 
 Run it from this repo's folder (a git clone or the downloaded zip), in
 PowerShell; it asks for administrator rights when it needs them:
@@ -45,8 +45,7 @@ The age key (key.txt) to put on it. Default: asks; Enter goes without.
 Leave the age key off, without asking.
 .PARAMETER ConfigOnly
 Only refresh NIXCFG (repo and key) on a stick made before; with -Folder, only
-the nixos folder; with -VM,
-only nixcfg.iso.
+the succubi-os folder; with -VM, only nixcfg.iso.
 #>
 [CmdletBinding()]
 param(
@@ -347,23 +346,35 @@ function Get-AgeKey {
     return (Resolve-Path $path).Path
 }
 
-# Fill-Config DEST SECRETS: the repo in DEST\nixos, with the age key, and a
-# personal-secrets folder: SECRETS, kept as it is, or created.
+# Fill-Config DEST SECRETS: the repo in DEST\succubi-os, with the age key,
+# and a personal-secrets folder: SECRETS, kept as it is, or created.
 function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
-    $nixos = Join-Path $Dest 'nixos'
+    $copy = Join-Path $Dest 'succubi-os'
+    # A stick or a folder made while the copy was still called nixos has it
+    # under that name. Left there, fresh-install.sh would find two copies
+    # and ask which: it takes the new name, or goes when a copy under the
+    # new one is there too. Only a copy of the repo, and never the repo this
+    # runs from.
+    $old = Join-Path $Dest 'nixos'
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $isRepo = [IO.Path]::GetFullPath($old).TrimEnd($sep) -eq [IO.Path]::GetFullPath($Repo).TrimEnd($sep)
+    if (-not $isRepo -and (Test-Path -PathType Leaf (Join-Path $old 'fresh-install.sh')) -and (Test-Path -PathType Leaf (Join-Path $old 'flake.nix'))) {
+        if (Test-Path $copy) { Remove-Item -Recurse -Force $old } else { Rename-Item $old 'succubi-os' }
+        Write-Host '    nixos, the copy''s folder under its old name, is succubi-os now.'
+    }
     # FAT keeps no symlinks: no `result` links. /MIR: a refresh leaves no
     # stale files. /A-:SH: .git and the like visible, for the disc's sake.
-    $null = & robocopy $Repo $nixos /MIR /COPY:DT /DCOPY:T /A-:SH /FFT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP `
+    $null = & robocopy $Repo $copy /MIR /COPY:DT /DCOPY:T /A-:SH /FFT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP `
         /XD (Join-Path $Repo 'result') /XF result 'result-*'
-    if ($LASTEXITCODE -ge 8) { Die "Copying the repo to $nixos failed (robocopy exit $LASTEXITCODE)." }
+    if ($LASTEXITCODE -ge 8) { Die "Copying the repo to $copy failed (robocopy exit $LASTEXITCODE)." }
 
     # Git for Windows checks files out with CRLF line endings by default,
     # and bash can't run a script that has them: back to LF, for every text
     # file (one without NUL bytes) but those in .git.
-    $script = [IO.File]::ReadAllBytes((Join-Path $nixos 'fresh-install.sh'))
+    $script = [IO.File]::ReadAllBytes((Join-Path $copy 'fresh-install.sh'))
     if ([Text.Encoding]::ASCII.GetString($script).Contains("`r`n")) {
         Step 'Converting line endings back to LF (the clone has CRLF ones)'
-        Get-ChildItem -Recurse -File -Force $nixos | Where-Object { $_.FullName -notlike "*\.git\*" } | ForEach-Object {
+        Get-ChildItem -Recurse -File -Force $copy | Where-Object { $_.FullName -notlike "*\.git\*" } | ForEach-Object {
             $bytes = [IO.File]::ReadAllBytes($_.FullName)
             if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return }
             $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes) # byte-for-byte
@@ -374,8 +385,8 @@ function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
     }
 
     if ($Key) {
-        Copy-Item -Force $Key (Join-Path $nixos 'key.txt')
-        Write-Host '    Age key copied (nixos\key.txt): keep it safe, anyone holding it can read the secrets.'
+        Copy-Item -Force $Key (Join-Path $copy 'key.txt')
+        Write-Host '    Age key copied (succubi-os\key.txt): keep it safe, anyone holding it can read the secrets.'
     }
 
     # Where the tokens of whoever the machine is for get collected before
@@ -393,7 +404,7 @@ function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
     if ($Secrets -ne $target) {
         $null = & robocopy $Secrets $target /MIR /NFL /NDL /NJH /NJS /NP
     }
-    $size = (Get-ChildItem -Recurse -File -Force $nixos | Measure-Object -Sum Length).Sum
+    $size = (Get-ChildItem -Recurse -File -Force $copy | Measure-Object -Sum Length).Sum
     Write-Host ('    {0:N1} MiB of config.' -f ($size / 1MB))
 }
 
@@ -442,14 +453,14 @@ if ($Folder) {
     Write-Host 'Done. To install from it:'
     Write-Host "  1. Write $isoName to a stick, with any tool that writes ISOs:"
     Write-Host '     Rufus (in DD mode) or balenaEtcher.'
-    Write-Host '  2. Copy nixos and personal-secrets to the top of a second stick, FAT32 or exFAT,'
+    Write-Host '  2. Copy succubi-os and personal-secrets to the top of a second stick, FAT32 or exFAT,'
     Write-Host '     labelled NIXCFG (Format... in Explorer, Volume label).'
-    if ($key) { Write-Host '     nixos\key.txt is the age key: keep it safe.' }
+    if ($key) { Write-Host '     succubi-os\key.txt is the age key: keep it safe.' }
     Write-Host '  3. Boot the first stick (UEFI) with both plugged in, then run:'
     if ($isoName -like 'succubios-installer*') {
         Write-Host '       sudo fresh-install'
     } else {
-        Write-Host '       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh'
+        Write-Host '       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh'
     }
     Write-Host "After changing the repo: prepare-usb.ps1 -Folder $Folder -ConfigOnly"
     exit 0
@@ -486,7 +497,7 @@ if ($VM) {
     if ($isoName -like 'succubios-installer*') {
         Write-Host '  sudo fresh-install'
     } else {
-        Write-Host '  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh'
+        Write-Host '  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh'
     }
     Write-Host "After changing the repo: prepare-usb.ps1 -VM $VM -ConfigOnly"
     Write-Host 'nixcfg.iso holds the age key: delete it once the VM is installed.'
@@ -630,7 +641,7 @@ if ((Split-Path -Leaf $isoPath) -like 'succubios-installer*') {
     # offset.
     Write-Host 'Or offline, from the stick itself:'
     Write-Host '  sudo bash -c ''p=$(blkid -L NIXCFG); n=${p##*/}; d=$(basename $(readlink -f /sys/class/block/$n/..)); mount -o ro,loop,offset=$((512 * $(cat /sys/class/block/$n/start))) /dev/$d /mnt'''
-    Write-Host '  sudo bash /mnt/nixos/fresh-install.sh'
+    Write-Host '  sudo bash /mnt/succubi-os/fresh-install.sh'
 }
 Write-Host '(docs/installing.md has the rest.) Eject the stick before unplugging it.'
 if ($script:Elevated) { Read-Host 'Press Enter to close' | Out-Null }

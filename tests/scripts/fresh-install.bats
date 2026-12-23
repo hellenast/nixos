@@ -153,8 +153,8 @@ keys_found() {
 }
 
 @test "search_dir: finds key files (plain, UTF-16, post-quantum) and repo copies" {
-    mkdir -p "$d/nixos/modules" "$d/nixos/hosts" "$d/keys"
-    touch "$d/nixos/flake.nix" "$d/nixos/variables.nix" "$d/nixos/modules/default.nix"
+    mkdir -p "$d/succubi-os/modules" "$d/succubi-os/hosts" "$d/keys"
+    touch "$d/succubi-os/flake.nix" "$d/succubi-os/variables.nix" "$d/succubi-os/modules/default.nix"
     fake_key >"$d/keys/key.txt"
     fake_key | iconv -t UTF-16 >"$d/keys/win-key.txt"
     fake_pq_key >"$d/keys/pq-key.txt"
@@ -166,7 +166,7 @@ keys_found() {
     [ "$output" = "key $d/keys/key.txt
 key $d/keys/pq-key.txt
 key $d/keys/win-key.txt
-repo $d/nixos" ]
+repo $d/succubi-os" ]
 }
 
 # --- fix_modes -------------------------------------------------------

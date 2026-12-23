@@ -1,7 +1,8 @@
 # The scripts' own tests: fresh-install.sh's functions, and `deploy`,
 # `succubi-updates`, `succubi-pull`, `deploy-from-bar`, `steam-gamemode` and
 # `succubi-settings` as the desktop's system has them, run against stand-ins for everything
-# they would change (tests/scripts/*.bats; helpers.bash says how).
+# they would change (tests/scripts/*.bats; helpers.bash says how). And
+# prepare-usb.sh writing to a folder, which changes nothing else.
 # Nothing is built, switched, pulled from GitHub or asked a password.
 #
 #   nix build .#checks.x86_64-linux.scripts -L
@@ -38,6 +39,8 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       zstd
     ] ++ pkgs.lib.optionals (coverage || mutation != null) [ python3 ];
     FRESH_INSTALL = ../fresh-install.sh;
+    # Run as it is, with --folder: no stick and no root.
+    PREPARE_USB = ../prepare-usb.sh;
     # What check.yml's build jobs keep between runs with.
     NIX_BUILT_CACHE_SCRIPT = ../.github/scripts/nix-built-cache.sh;
     # What the module picker reads from the repo: the two module lists,

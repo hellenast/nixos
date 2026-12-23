@@ -42,6 +42,7 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 - **`system-monitor.nix`** — Mission Center, a graphical system monitor: CPU, memory, disk, network and GPU graphs, and the running apps and processes; themed by caelestia's GTK theming. Also what its own setup script can't do on NixOS: a `nethogs` allowed to capture packets (per-process network usage) and read access to the CPU's energy counter (CPU power draw).
 - **`flatpak.nix`** — System-wide Flatpak (nix-flatpak) with Flathub, daily auto-updates plus an update on every boot (not with `lowMemory`). Apps are declared by the modules that use them.
 - **`macropad.nix`** — The 12-key, 2-knob macro pad (USB `514c:8850`): what each key and knob does on each of its three profiles (Dubbing AI soundboard, app launcher, desktop controls) as Hyprland binds that only apply to the pad, the key layout written to the pad itself, the helper that presses Dubbing AI's keybinds inside the VM and lets a sound be heard on the host while it plays, an open-source configurator app ("Macro Pad") with the `macropad` command, and the udev rule that lets them open the pad. See [macropad.md](macropad.md).
+- **`soundpad.nix`** — PipeWire Soundpad (PWSP), a soundboard: sound files played into a virtual microphone of its own and on the speakers, from its window or from `pwsp-cli` in a key bind, with its daemon running for the session. Built here from source, since it isn't in nixpkgs. See [soundpad.md](soundpad.md).
 
 ## `apps/`
 

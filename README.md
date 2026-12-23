@@ -55,6 +55,7 @@ docs/
   - [Gaming](docs/gaming.md) — Steam/GameMode, MangoHud, Heroic, ProtonPlus, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR, Niflheim
   - [VMs and containers](docs/virtualisation.md) — Windows VM / Dubbing AI, Waydroid
   - [Macro pad](docs/macropad.md) — soundboard, app and desktop profiles, flashing the pad
+  - [Soundboard](docs/soundpad.md) — PipeWire Soundpad: sounds into a virtual microphone, from its window or a key
 
 ## Deploying
 

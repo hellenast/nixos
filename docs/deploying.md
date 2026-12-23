@@ -244,6 +244,7 @@ Two settings on GitHub make this work (Settings > Actions > General): **"Allow G
 - CaelestiaZen (`modules/home/apps/zen.nix`)
 - Spotube 6 (`modules/home/apps/spotube.nix`)
 - the macro pad's configurator (`modules/desktop/macropad/package.nix`)
+- PipeWire Soundpad (`modules/desktop/soundpad/package.nix`)
 - `huami-token` (`modules/apps/amazfit.nix`)
 - bbctl, the LinkedIn bridge and the Whisper models (`modules/apps/beeper-bridges/`)
 

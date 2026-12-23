@@ -9,6 +9,7 @@ Topic pages:
 - [Gaming](gaming.md) — GameMode, MangoHud, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR headset, installing Niflheim
 - [VMs and containers](virtualisation.md) — Windows VM / Dubbing AI, Waydroid
 - [Macro pad](macropad.md) — writing the layout to the pad, the soundboard keybinds in Dubbing AI
+- [Soundboard](soundpad.md) — the sound files, picking its virtual microphone in the apps
 - [Self-hosted Beeper bridges](beeper-bridges.md) — bridge and transcriber logins, the Oracle VM
 - [Backups](backups.md) — signing in to Proton Drive, keeping a copy of the backup's password
 

@@ -48,6 +48,9 @@
     # profile plays through virtualisation/windows-vm.nix's VM, but the rest
     # works without it.
     ./desktop/macropad.nix
+    # A soundboard of its own, apart from the VM's: sound files into a
+    # virtual microphone. Needs desktop/audio.nix's PipeWire.
+    ./desktop/soundpad.nix
 
     # --- Apps ---
     ./apps/dev.nix

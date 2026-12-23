@@ -127,7 +127,9 @@ machine() {
                switch_module virtualisation/windows-vm.nix 1 quiet; modules_off; echo --
                switch_module virtualisation/audio-routing.nix 0 quiet; modules_off'
     [ "$status" -eq 0 ]
-    [ "$output" = $'desktop/audio.nix\nvirtualisation/windows-vm.nix\nvirtualisation/audio-routing.nix\n--\n--\nvirtualisation/windows-vm.nix\nvirtualisation/audio-routing.nix' ]
+    # The soundboard needs PipeWire too, so it goes off with it, and stays
+    # off when the VM brings PipeWire back: nothing needs the soundboard.
+    [ "$output" = $'desktop/audio.nix\ndesktop/soundpad.nix\nvirtualisation/windows-vm.nix\nvirtualisation/audio-routing.nix\n--\ndesktop/soundpad.nix\n--\ndesktop/soundpad.nix\nvirtualisation/windows-vm.nix\nvirtualisation/audio-routing.nix' ]
 }
 
 @test "switch_module: a required module stays on" {
@@ -238,7 +240,7 @@ machine() {
     [ "$first" = system/branding.nix ]
     # Everything in Desktop session that isn't required, and what needs
     # any of it.
-    for module in desktop/audio.nix desktop/thunar.nix desktop/flatpak.nix desktop/macropad.nix \
+    for module in desktop/audio.nix desktop/thunar.nix desktop/flatpak.nix desktop/macropad.nix desktop/soundpad.nix \
         apps/amazfit.nix gaming/roblox.nix virtualisation/windows-vm.nix virtualisation/audio-routing.nix; do
         grep -qx "$module" <<<"$output"
     done

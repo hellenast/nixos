@@ -44,6 +44,27 @@ An overlay over the game with the frame rate, the frame times and their graph, t
 
 - On `hyena-lt-ryzen-nvidia`, everything already runs on the NVIDIA GPU (there's no integrated one): nothing to set per game. On a machine with NVIDIA next to integrated graphics, games run on the integrated GPU unless offloaded: set a Steam game's launch options to `nvidia-offload %command%` (GameMode comes by itself, above), and start anything else with `nvidia-offload <command>`. See [machines.md](machines.md#nvidia-hyena-lt-ryzen-nvidia).
 
+## Heroic (`heroic.nix`)
+
+Heroic Games Launcher: the Epic Games, GOG and Amazon Prime Gaming libraries, and any other Windows game added by hand (**Add Game**).
+
+- The module installs the launcher only. Signing in to each store (**Log in**, in the sidebar) and installing games happen inside it.
+- Windows games need a Wine or Proton build, and Heroic fetches its own: with none around, its first start downloads one by itself (the latest Proton-CachyOS, as of Heroic 2.22), and **Wine Manager** in the sidebar has the others, GE-Proton among them. They go in `~/.config/heroic/tools`, where ProtonPlus (below) puts Heroic's too. It also offers the builds in Steam's `compatibilitytools.d`; Valve's own Proton only with **Allow using Valve Proton builds to run games** on, in **Settings → Advanced**.
+- Games go in `~/Games/Heroic`, and each one's Wine prefix, with its saves, under `~/Games/Heroic/Prefixes`. The backup keeps the prefixes and Heroic's settings and sign-ins (`~/.config/heroic`), and leaves out the games and the Wine/Proton builds ([backups.md](backups.md)).
+- GameMode isn't on by itself here: `steam-gamemode` only knows the games Steam starts. Turn on **Use GameMode** once, in **Settings → Game Defaults → Other**, and every game installed after that gets it; a game already installed has the same switch in its own settings (the game's page).
+- MangoHud is a switch in the same place (**Enable MangoHud**). It reads the same settings as in Steam's games, so the overlay starts hidden and **Super+H** shows it.
+- Gamescope has its own tab in a game's settings.
+- Without `steam.nix`, Heroic still works, but those GameMode and MangoHud switches have nothing behind them.
+
+## ProtonPlus (`protonplus.nix`)
+
+The Proton and Wine builds from outside Valve (GE-Proton, Proton-CachyOS and others), downloaded and removed from one window, for Steam and for Heroic. It lists the launchers it finds, and what each one has installed.
+
+- Steam's go in `~/.local/share/Steam/compatibilitytools.d`. Steam only reads that folder when it starts: restart it, then choose the build for a game (its **Properties → Compatibility**) or for every game (**Settings → Compatibility**).
+- Heroic's go in `~/.config/heroic/tools`, the folder its own Wine Manager uses, so each shows what the other installed. Heroic lists the ones installed for Steam as well.
+- None of them is part of the system: `deploy` and the weekly input bump don't update one, and a new GE-Proton is a download in ProtonPlus. Each version is a folder of its own, and a game set to one stays on it.
+- The backup leaves them out ([backups.md](backups.md)): they download again.
+
 ## Minecraft Java Edition (`minecraft.nix`)
 
 - `prismlauncher` installs the launcher only. Signing in with a Microsoft account and creating/configuring instances (vanilla or modded, version + mod loader) happen inside it on first use.

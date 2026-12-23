@@ -23,7 +23,7 @@ modules/
   system/            disk, boot, name and logo, GPU, hardware, users, nix (+ the deploy command), the settings command, memory, CPU scheduler, power, disk health, snapshots, SSH between the machines, secrets, backups
   desktop/           Hyprland session, audio, caelestia (system side), Thunar, GNOME Disks, Mission Center, Flatpak, macro pad
   apps/              dev tooling, Claude Code and its shared memory, Amazfit watch, self-hosted Beeper bridges
-  gaming/            Steam (+ Millennium theme), Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR, VRChat avatar tools, Niflheim
+  gaming/            Steam (+ Millennium theme), Heroic, ProtonPlus, Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR, VRChat avatar tools, Niflheim
   virtualisation/    Windows VM + its virtual mic, Waydroid
   network/           ProtonVPN split tunnel, Tor, Tailscale, the laptops' home-network-only ports
   home/              home-manager: caelestia, Hyprland config, terminal, your own secrets, environments, apps
@@ -52,7 +52,7 @@ docs/
   - [Environments](docs/environments.md) — a job's tokens, Claude account and cloud sign-ins, kept to its own folders
   - [ProtonVPN](docs/protonvpn.md) — WireGuard config, per-app VPN
   - [Caelestia theming](docs/theming.md) — Spotube, Vesktop, VSCodium, Zen, Helium, ZapZap, Beeper, qBittorrent, Steam
-  - [Gaming](docs/gaming.md) — Steam/GameMode, MangoHud, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR, Niflheim
+  - [Gaming](docs/gaming.md) — Steam/GameMode, MangoHud, Heroic, ProtonPlus, Minecraft (both editions), Roblox anti-AFK / CrossMacro, Tartarus Pro keys and lighting, trainers, VR, Niflheim
   - [VMs and containers](docs/virtualisation.md) — Windows VM / Dubbing AI, Waydroid
   - [Macro pad](docs/macropad.md) — soundboard, app and desktop profiles, flashing the pad
 

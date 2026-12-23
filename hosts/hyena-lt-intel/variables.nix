@@ -61,6 +61,7 @@
     "virtualisation/audio-routing.nix"  # the Windows VM's virtual mic
     "apps/beeper-bridges.nix"           # runs on one machine only: the desktop, then the cloud server
     "network/tailscale.nix"             # the Ragnarok test server's network: the desktop only
+    "gaming/heroic.nix"                 # the Epic, GOG and Amazon libraries: not on this laptop (ProtonPlus stays, for Steam)
     "gaming/vrchat-avatars.nix"         # Unity Hub, Blender, ALCOM: avatars are made on the desktop
     "gaming/vr.nix"                     # ALVR needs a GPU that can render VR
     "gaming/crossmacro.nix"             # macros and the Roblox anti-AFK toggle: the desktop only

@@ -81,6 +81,10 @@ let
     drive_c/windows
     drive_c/Program Files
     drive_c/Program Files (x86)
+    ${home}/Games/Heroic/*
+    !${home}/Games/Heroic/Prefixes
+    ${home}/.config/heroic/tools
+    ${home}/.config/heroic/images-cache
     ${home}/.local/share/umu
     ${home}/.local/share/bottles/umu
     ${home}/.local/share/bottles/runners

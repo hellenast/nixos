@@ -62,6 +62,13 @@
 
     # --- Gaming ---
     ./gaming/steam.nix
+    # The Epic, GOG and Amazon libraries. Its GameMode and MangoHud
+    # switches use what gaming/steam.nix sets up, but Heroic itself works
+    # without it.
+    ./gaming/heroic.nix
+    # Proton and Wine builds for those two: only useful with
+    # gaming/steam.nix or gaming/heroic.nix.
+    ./gaming/protonplus.nix
     ./gaming/minecraft.nix
     ./gaming/roblox.nix
     # Its anti-AFK toggle is for Roblox (gaming/roblox.nix), but CrossMacro

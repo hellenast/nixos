@@ -54,6 +54,8 @@ What each file does. Paths are relative to `modules/`. System modules are listed
 ## `gaming/`
 
 - **`steam.nix`** — Steam with Millennium injected (client modding), Remote Play/dedicated-server firewall rules (the desktop only; the laptops open discovery at home), a gamescope session, gamescope, GameMode (for every game Steam starts, through the `steam-gamemode` user service), the kernel's ntsync module (for Proton), MangoHud (an overlay with the frame rate and the GPU's and CPU's load, in every game Steam starts, shown and hidden with Super+H) — and the caelestia-themed Material skin for the Steam client (the home-manager half). `millennium-links.nix` is the shell it runs on every Steam launch to keep Millennium's links in the older client's folders right.
+- **`heroic.nix`** — Heroic Games Launcher, for the Epic Games, GOG and Amazon Prime Gaming libraries, with GameMode, MangoHud and gamescope in its environment for the switches in a game's settings. Wine and Proton are its own to download.
+- **`protonplus.nix`** — ProtonPlus, which downloads and removes the Proton and Wine builds from outside Valve (GE-Proton, Proton-CachyOS...) for Steam and for Heroic.
 - **`minecraft.nix`** — Prism Launcher (Java Edition) and bedrock-on-linux (Bedrock Edition: the Windows GDK build under Proton).
 - **`roblox.nix`** — Sober (Roblox) from Flathub, with its audio on PipeWire directly and the frame rate cap raised from 60 to 165 FPS.
 - **`crossmacro.nix`** — CrossMacro, a GUI macro recorder/player and autoclicker that works on Wayland (its input daemon, uinput, polkit rules, `crossmacro` group), plus a Roblox anti-AFK toggle on Super+Alt+A that presses Space every 2 minutes while Roblox is focused.

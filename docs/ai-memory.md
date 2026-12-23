@@ -26,7 +26,7 @@ Only the personal Claude config (`~/.claude`) is wired up. An environment's Clau
 
 ## How the memory is organised
 
-- **Per project**: a git checkout is a project, named after its `origin` remote, so `~/nixos` is the same project on every machine. This repo's `.ai-memory.toml` keeps it under the name it had on GitHub before it was renamed, `hellenast/nixos`, where its memory already is. A folder that isn't a checkout is named after the folder.
+- **Per project**: a git checkout is a project, named after its `origin` remote, so `~/nixos` is the same project on every machine. This repo's `.ai-memory.toml` keeps it under the name it had on GitHub before it was renamed, where its memory already is. A folder that isn't a checkout is named after the folder.
 - **The profile**: preferences that hold in every project (commit authorship, words that never go in a public repo, the shell being fish...). It's shown to Claude at the start of every session.
 - Memory ages: pages nobody uses fade from search results over time, more slowly the more they're used. Pages saved as pinned never fade, and nothing is ever deleted outright.
 - No LLM is configured on the server, so it uses no API key and costs nothing. Session write-ups are built without one: a bit more literal than an LLM's summary would be.

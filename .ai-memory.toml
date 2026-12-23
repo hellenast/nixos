@@ -1,6 +1,6 @@
 # ai-memory (docs/ai-memory.md) files a checkout under its `origin` remote.
-# This repo was github.com/hellenast/nixos before it was renamed, and its
-# memory is filed under that: without this, the new remote would start an
-# empty project and leave the old one behind.
+# This repo had another name on GitHub, and its memory is filed under that
+# one: `identity` is the old remote, on purpose. Without it, the new remote
+# would start an empty project and leave the old one behind.
 workspace = "default"
 identity = "github.com/hellenast/nixos"

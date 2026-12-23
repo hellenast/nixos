@@ -68,6 +68,9 @@ $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest crawls with it
 Set-StrictMode -Version 2
 
 $Repo = $PSScriptRoot
+# Where NixOS's own ISO fetches fresh-install.sh from, for the short way to
+# start the install the end of this script shows. A fork changes this.
+$ScriptUrl = 'https://raw.githubusercontent.com/hellenast/nixos/main/fresh-install.sh'
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
 $MaxConfigMiB = 31 * 1024 # Windows formats FAT32 up to 32 GB
@@ -83,6 +86,18 @@ function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cya
 if (-not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like the repo (no flake.nix)." }
 if ($VM -and $Folder) { Die '-VM and -Folder are two different things: pick one.' }
 if (($VM -or $Folder) -and $Disk -ge 0) { Die '-VM and -Folder write no stick: leave out -Disk.' }
+
+# Files given relative to the folder the script was started in, made
+# absolute now: the elevated copy below starts in another folder
+# (System32), where they'd point at nothing.
+foreach ($name in 'Iso', 'AgeKey') {
+    $value = Get-Variable -Name $name -ValueOnly
+    if (-not $value) { continue }
+    if (-not (Test-Path -LiteralPath $value -PathType Leaf)) { Die "-${name}: no file at $value." }
+    $full = (Resolve-Path -LiteralPath $value).Path
+    Set-Variable -Name $name -Value $full
+    $PSBoundParameters[$name] = $full
+}
 
 # --- Administrator rights (writing a whole disk takes them) ---
 
@@ -599,13 +614,21 @@ if ([NixcfgDisk]::HashDisk($Disk, 512, $count) -ne [NixcfgDisk]::HashFile($isoPa
 Write-Host '    Written correctly.'
 
 Write-Host ''
-Write-Host 'Done. Boot the machine from the stick (UEFI), then run:'
 if ((Split-Path -Leaf $isoPath) -like 'nixos-hyena-installer*') {
+    Write-Host 'Done. Boot the machine from the stick (UEFI), then run:'
     Write-Host '  sudo fresh-install'
 } else {
-    # NixOS's own ISO has no fresh-install command, and holds the stick's
-    # whole disk while running, so NIXCFG only mounts through a loop device
-    # over that disk, at the partition's offset.
+    # NixOS's own ISO has no fresh-install command. The short way: fetch
+    # the script, which searches the sticks and finds NIXCFG by itself.
+    Write-Host 'Done. Boot the machine from the stick (UEFI). Online (a network cable, or nmtui'
+    Write-Host 'for Wi-Fi), fetch the installer script and run it; it finds this stick by itself:'
+    Write-Host '  sudo loadkeys br-abnt2    (first, only on an ABNT2 keyboard: the console starts in US)'
+    Write-Host "  curl -LO $ScriptUrl"
+    Write-Host '  sudo bash fresh-install.sh'
+    # Offline: the ISO holds the stick's whole disk while running, so NIXCFG
+    # only mounts through a loop device over that disk, at the partition's
+    # offset.
+    Write-Host 'Or offline, from the stick itself:'
     Write-Host '  sudo bash -c ''p=$(blkid -L NIXCFG); n=${p##*/}; d=$(basename $(readlink -f /sys/class/block/$n/..)); mount -o ro,loop,offset=$((512 * $(cat /sys/class/block/$n/start))) /dev/$d /mnt'''
     Write-Host '  sudo bash /mnt/nixos/fresh-install.sh'
 }

@@ -70,7 +70,7 @@ Set-StrictMode -Version 2
 $Repo = $PSScriptRoot
 # Where NixOS's own ISO fetches fresh-install.sh from, for the short way to
 # start the install the end of this script shows. A fork changes this.
-$ScriptUrl = 'https://raw.githubusercontent.com/hellenast/nixos/main/fresh-install.sh'
+$ScriptUrl = 'https://raw.githubusercontent.com/hellenast/succubi-os/main/fresh-install.sh'
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
 $MaxConfigMiB = 31 * 1024 # Windows formats FAT32 up to 32 GB

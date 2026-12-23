@@ -93,7 +93,7 @@ sudo bash /mnt/nixos/fresh-install.sh
 Shorter to type, with the machine online: fetch the script from GitHub and let it find the stick by itself. It's the same search, so the copy on the stick (with its edits) is the one installed; only the script comes from `main`, so push first.
 
 ```
-curl -LO https://raw.githubusercontent.com/hellenast/nixos/main/fresh-install.sh
+curl -LO https://raw.githubusercontent.com/hellenast/succubi-os/main/fresh-install.sh
 sudo bash fresh-install.sh
 ```
 

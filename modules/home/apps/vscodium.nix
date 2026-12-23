@@ -12,7 +12,7 @@ let
   # folder (vscode-with-extensions): the theme extension below has to write
   # inside its own.
   extensions = with pkgs.vscode-extensions; [
-    jnoortheen.nix-ide     # Nix syntax, formatting and errors for this repo
+    jnoortheen.nix-ide     # Nix syntax, and errors and completion through nixd (settings, below)
     anthropic.claude-code  # Claude Code's panel in the editor
 
     vue.volar                       # Vue
@@ -58,7 +58,20 @@ let
     # wouldn't run here. Only the extension uses this one: Java for
     # projects comes from mise (apps/dev.nix).
     "sonarlint.ls.javaHome" = pkgs.jre_headless.home;
+
+    # Nix IDE with nixd behind it: errors as they're typed, what an option
+    # or a package is on hover, completion, go to definition. Without a
+    # language server the extension only colours the syntax. nixd
+    # evaluates nixpkgs to answer, a gigabyte or so of RAM while a .nix
+    # file is open, which is why it's in this block.
+    "nix.enableLanguageServer" = true;
+    "nix.serverPath" = "${pkgs.nixd}/bin/nixd";
   } // {
+    # The dots format every file on save, and for Nix that would be nixd
+    # reflowing the whole file in nixfmt's style at the first save. This
+    # repo's .nix files are laid out by hand: they're left as typed.
+    "[nix]"."editor.formatOnSave" = false;
+
     # The Biome extension adds its site to the domains JSON schemas may be
     # downloaded from (for biome.json's) when it isn't listed, by writing
     # to this file. It can't, the file being read-only in the nix store,

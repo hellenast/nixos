@@ -14,7 +14,11 @@ Nothing to install or switch on. After the first deploy with this module, log ou
 
 1. Put sound files in `~/Music/PWSP`, the folder the window starts with. More folders are added with the **+** in its left panel: it takes a folder, not files, so go into the folder and press **Open** with nothing selected (the files in it can't be picked). MP3, WAV, FLAC, Ogg, Opus and M4A all play.
 2. In the app that should hear the sounds (Discord, a game), pick **PWSP Virtual Mic** as the microphone.
-3. For your voice to go through the same microphone, pick your real one in the window's settings (the gear), or with `pwsp-cli set input <name>` (`pwsp-cli get inputs` lists them). The daemon then feeds it into the virtual microphone along with the sounds. Without this, the app hears only the sounds.
+3. For your voice to go through the same microphone, pick your real one in the window's settings (the gear, **Select microphone**), and tick **Always remember microphone** so it's still picked after the daemon restarts. The daemon then feeds it into the virtual microphone along with the sounds. Without this, the app hears only the sounds.
+
+With the Windows VM's voice changer ([virtualisation.md](virtualisation.md)), the microphone to pick in PWSP is **DubbingAI_Mic**, and the one to pick in the app is still **PWSP Virtual Mic**: the changed voice, the VM's soundboard and PWSP's sounds then all arrive together. An app left on DubbingAI_Mic hears everything but PWSP's sounds.
+
+Never connect PWSP Virtual Mic back into the microphone PWSP listens to (a loopback into `dubbingai_sink`, say): the sound goes round in a circle and howls.
 
 The default microphone isn't changed: apps that just use "the default" keep the one they had.
 

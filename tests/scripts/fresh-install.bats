@@ -371,6 +371,11 @@ NIX
     [ "$output" = "1 0 1 one /dev/sdz $T/key.txt $d/src /" ]
 }
 
+@test "parse_args: --no-ssh" {
+    inst 'parse_args --no-ssh; echo "$NO_SSH"'
+    [ "$output" = 1 ]
+}
+
 @test "parse_args: a git URL as the source is left alone" {
     inst 'parse_args https://example.org/repo.git; echo "$SOURCE_ARG"'
     [ "$output" = https://example.org/repo.git ]

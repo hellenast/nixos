@@ -226,8 +226,9 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "show_summary: everything that was decided" {
     sys "AGE_KEY=x AGE_KEY_FROM='the stick → /key.txt' RECIPIENTS=age1x; $summary
          DISK=/dev/vda DISK_DESC='500G disk, virtio' DISK_HEALTH=passed DISK_ID=/dev/disk/by-id/virtio-1
-         PERSONAL_FOUND=env HW_STATUS='matches this machine' NOTES=('a note'); show_summary"
+         PERSONAL_FOUND=env HW_STATUS='matches this machine' SSH_STATUS='off: no SSH server' NOTES=('a note'); show_summary"
     [ "$status" -eq 0 ]
+    [[ $output == *"SSH       off: no SSH server"* ]]
     [[ $output == *"Config    the stick"* ]]
     [[ $output == *"Machine   desk: desktop, amd CPU, GPUs: amd, keyboard: us intl"* ]]
     [[ $output == *"User      tester"* ]]

@@ -47,7 +47,8 @@ It asks for administrator rights, lists the USB drives, and makes the same stick
 
 - `NIXCFG` stops at 31 GiB, the largest FAT32 partition Windows formats. The rest of a bigger stick stays unused.
 - A clone made by Git for Windows has Windows line endings (`CRLF`) unless told otherwise, and bash can't run scripts that have them: the copy on the stick gets Unix ones back. (`.gitattributes` keeps new clones Unix-style.)
-- `-Iso FILE` writes another ISO, such as the repo's own built on a Linux machine; `-ConfigOnly` refreshes `NIXCFG` on a stick made before.
+- `-Iso FILE` writes another ISO, such as the repo's own built on a Linux machine (a relative path is fine: it's made absolute before the script starts again as administrator); `-ConfigOnly` refreshes `NIXCFG` on a stick made before.
+- With NixOS's own ISO, what it prints at the end leads with the short way below (fetch `fresh-install.sh` with `curl`, a `loadkeys` first on an ABNT2 keyboard), and the loop-device mount for installing offline. A fork changes `$ScriptUrl` at the top of the script to its own repo.
 
 `Get-Help .\prepare-usb.ps1 -Detailed` lists the options.
 
@@ -89,18 +90,28 @@ sudo bash /mnt/nixos/fresh-install.sh
 
 (The script's own search of the sticks, and the `fresh-install` command, do that by themselves.)
 
+Shorter to type, with the machine online: fetch the script from GitHub and let it find the stick by itself. It's the same search, so the copy on the stick (with its edits) is the one installed; only the script comes from `main`, so push first.
+
+```
+curl -LO https://raw.githubusercontent.com/hellenast/nixos/main/fresh-install.sh
+sudo bash fresh-install.sh
+```
+
+On a non-US keyboard, `sudo loadkeys <keymap>` first (`br-abnt2` for ABNT2): the ISO's console starts in US, where `/` and `:` are elsewhere.
+
 It asks everything up front and writes nothing to any disk until you type YES:
 
 1. **Network.** Checks it's online, and offers to join a Wi-Fi network if not (through NetworkManager, which the installer ISO has; `nmtui` works too).
 2. **The config.** Mounts every USB stick read-only and searches it for this repo, then the other drives if no stick has it. With more than one copy, it shows each one's last commit (or last change) and asks which. The copy goes to RAM, so the stick can come out afterwards.
 3. **The machine.** Lists the machines in `hosts/` ([machines.md](machines.md)) and suggests the one matching the hardware it finds (laptop or not, CPU, GPUs) — or sets up a new one from a copy of another. It asks whether this is a laptop, and brings the machine's `cpu`, `vendor` (a laptop's maker), `gpus` and NVIDIA bus IDs in line with the hardware.
-4. **The keyboard.** On a machine with a non-US keyboard (the laptops' ABNT2), it switches the ISO's console to that keymap, so the passwords and passphrase typed next are the ones the installed system expects. (It can't from a graphical ISO's terminal; then it says to switch the desktop's layout by hand.)
-5. **The age key.** Checks every key it came across against the one `secrets/secrets.yaml` is encrypted for, and keeps the match. None: it asks for a path, or goes on without the secrets. It also picks up the tokens collected in the stick's `personal-secrets/` folder, and says which it found.
-6. **The disk.** Lists every disk with its size, model and current partitions, marks the machine's current `disk`, and asks which to install on. Disks in use, like the live ISO's own stick, can't be picked. The choice becomes the machine's `disk`, as its `/dev/disk/by-id` path.
-7. **Hardware.** Runs `nixos-generate-config` for the machine's `hardware-configuration.nix`: written straight away for a new machine or a placeholder (the laptops before their first install), and otherwise, if it differs, after showing the diff and asking.
-8. **Modules.** Lists every module in `modules/default.nix` and `modules/home/default.nix`, with its description from [modules.md](modules.md), one group at a time (System, Desktop session, Apps, …) so the list fits on small screens, to toggle by number (`b` goes back a group, Enter moves on), starting from what the machine has. Dependencies follow along (leaving out `gaming/steam` leaves out `gaming/vr` too, for instance), and the core ones — boot, disk, GPU, power, the desktop itself — are always installed. The result goes into the machine's `disabledModules`.
-9. **Passwords** for your user and root (the same, by default).
-10. **Evaluation.** Evaluates the whole configuration, so a module combination that doesn't work shows up before anything is wiped.
+4. **Remote access.** On a machine whose `sshAuthorizedKeys` lists any key (every machine but the desktop, by default: the desktop's key, from the shared `variables.nix`), it names the keys and asks whether they may log in over SSH, as the user and as root ([modules.md](modules.md), `system/ssh.nix`). Yes by default for a machine already in `hosts/`, which `deploy-laptops` needs; no for a new one, which may be someone else's. No (or `--no-ssh`) sets the machine's own `sshAuthorizedKeys = [ ];`, so it runs no SSH server.
+5. **The keyboard.** On a machine with a non-US keyboard (the laptops' ABNT2), it switches the ISO's console to that keymap, so the passwords and passphrase typed next are the ones the installed system expects. (It can't from a graphical ISO's terminal; then it says to switch the desktop's layout by hand.)
+6. **The age key.** Checks every key it came across against the one `secrets/secrets.yaml` is encrypted for, and keeps the match. None: it asks for a path, or goes on without the secrets. It also picks up the tokens collected in the stick's `personal-secrets/` folder, and says which it found.
+7. **The disk.** Lists every disk with its size, model and current partitions, marks the machine's current `disk`, and asks which to install on. Disks in use, like the live ISO's own stick, can't be picked. The choice becomes the machine's `disk`, as its `/dev/disk/by-id` path.
+8. **Hardware.** Runs `nixos-generate-config` for the machine's `hardware-configuration.nix`: written straight away for a new machine or a placeholder (the laptops before their first install), and otherwise, if it differs, after showing the diff and asking.
+9. **Modules.** Lists every module in `modules/default.nix` and `modules/home/default.nix`, with its description from [modules.md](modules.md), one group at a time (System, Desktop session, Apps, …) so the list fits on small screens, to toggle by number (`b` goes back a group, Enter moves on), starting from what the machine has. Dependencies follow along (leaving out `gaming/steam` leaves out `gaming/vr` too, for instance), and the core ones — boot, disk, GPU, power, the desktop itself — are always installed. The result goes into the machine's `disabledModules`.
+10. **Passwords** for your user and root (the same, by default).
+11. **Evaluation.** Evaluates the whole configuration, so a module combination that doesn't work shows up before anything is wiped.
 
 Then a summary, and it asks you to type YES. From there, the only thing left to type is the LUKS passphrase: disko partitions, encrypts and mounts the disk, asking for it twice — pick one you're happy typing on every boot. Then it installs the age key, runs `nixos-install` — several GiB of downloads plus a few packages built from source (the caelestia shell, quickshell, Millennium), so on a laptop allow an hour or more; Nix's status line keeps moving, Alt+F2 opens another console to look around, and on machines with under 16 GB of RAM it builds fewer things at once — sets the passwords, and:
 
@@ -122,7 +133,7 @@ bash installer/build-for.sh ADDRESS
 
 That logs in to the live ISO as `nixos` (give that user a password there first: `passwd`, on another console), fetches the config the installer patched for the machine, builds its system, and copies it into the new disk's store; what the public cache has, the machine being installed downloads by itself. The waiting installer notices and carries on: it only has to put the system in place. For the desktop that's a minute or two of building, since the compiled packages are already there. It can be started early: it waits for the disk to be ready.
 
-`sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--host`, `--disk` and `--age-key` answer those questions up front; `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe); and a path or git URL instead of searching the sticks.
+`sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--host`, `--disk` and `--age-key` answer those questions up front, and `--no-ssh` the remote access one (no); `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe); and a path or git URL instead of searching the sticks.
 
 After the first boot, restore `/home` and (if kept) the Windows VM disk and Waydroid's data. For Waydroid, the order matters: run `sudo waydroid init -s GAPPS` first so `/var/lib/waydroid` exists, stop it (`sudo systemctl stop waydroid-container`), then put the backed-up `data` directory into `/var/lib/waydroid/` before starting a session. That's what brings apps and accounts back instead of a blank Android.
 

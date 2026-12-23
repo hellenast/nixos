@@ -225,6 +225,7 @@ nix_host_eval() {
         v.disk) printf '%s' "$(nix_string disk)" ;;
         'toString (builtins.sort builtins.lessThan v.gpus)') nix_list gpus | sort | paste -sd' ' - | tr -d '\n' ;;
         'toString (builtins.length v.sshAuthorizedKeys)') nix_list sshAuthorizedKeys | grep -c . || true ;;
+        'builtins.concatStringsSep "\n" v.sshAuthorizedKeys') nix_list sshAuthorizedKeys ;;
         'toString (map (m: m.output) v.monitors)')
             nix_variable monitors | grep -oE 'output = "[^"]*"' | cut -d'"' -f2 | paste -sd' ' - | tr -d '\n'
             ;;

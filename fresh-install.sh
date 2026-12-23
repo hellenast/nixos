@@ -17,7 +17,10 @@
 #      hardware matches (laptop or not, CPU, GPUs) — or sets up a new one,
 #      starting from a copy of another. Asks whether it's a laptop, and
 #      brings the machine's cpu, vendor (a laptop's maker), gpus and NVIDIA
-#      PRIME bus IDs in line with what's actually there.
+#      PRIME bus IDs in line with what's actually there. Then asks whether
+#      the keys in sshAuthorizedKeys (the desktop's) may log in to it over
+#      SSH: kept for a machine already in hosts/, off by default for a new
+#      one; off empties its sshAuthorizedKeys, so it runs no SSH server.
 #   4. Switches the ISO's keyboard to the machine's keymap (the laptops'
 #      ABNT2), so passwords typed here are the ones it'll expect.
 #   5. Checks the age keys against the recipient in secrets/secrets.yaml. A
@@ -338,7 +341,7 @@ disk_health() {
 
 # --- Setup and preflight ---
 
-DRY_RUN=0 RESUME=0 ELSEWHERE=0 HOST_ARG='' DISK_ARG='' AGE_KEY_ARG='' SOURCE_ARG=''
+DRY_RUN=0 RESUME=0 ELSEWHERE=0 NO_SSH=0 HOST_ARG='' DISK_ARG='' AGE_KEY_ARG='' SOURCE_ARG=''
 
 usage() {
     cat <<'EOF'
@@ -355,6 +358,8 @@ Options:
   --host NAME       install hosts/NAME instead of asking which machine this is
   --disk DEVICE     install on DEVICE (e.g. /dev/nvme0n1) instead of asking
   --age-key FILE    use this age private key instead of searching for one
+  --no-ssh          no remote access: nothing logs in to the machine over SSH
+                    (its sshAuthorizedKeys emptied), instead of asking
   --resume          carry on with an install that stopped after the disk was
                     set up (nixos-install failed or was interrupted), in the
                     same live session: no questions, no wipe
@@ -377,6 +382,7 @@ parse_args() {
             --dry-run) DRY_RUN=1 ;;
             --resume) RESUME=1 ;;
             --build-elsewhere) ELSEWHERE=1 ;;
+            --no-ssh) NO_SSH=1 ;;
             --host)
                 HOST_ARG=${2-}
                 [[ -n $HOST_ARG ]] || die "--host needs a machine name (a folder in hosts/)."
@@ -1024,6 +1030,7 @@ new_host() {
         { skip = 0; print }
     ' "$CONFIG_DIR/hosts/$template/variables.nix" >"$CONFIG_DIR/hosts/$name/variables.nix"
     ok "hosts/$name: new, starting from $template's settings."
+    NEW_HOST=1
 }
 
 # list_hosts [REPO] — the machines in hosts/, sorted (a glob would put
@@ -1158,6 +1165,64 @@ check_machine() {
             warn "No PCI address found for:$missing. Set gpuBusIds in hosts/$HOST/variables.nix by hand (lspci -D)."
         fi
     fi
+}
+
+# Set by new_host: this install made the machine's folder in hosts/.
+NEW_HOST=0
+# The summary's line about it.
+SSH_STATUS=''
+
+# choose_remote_access — whether the keys in the machine's
+# sshAuthorizedKeys (the desktop's, from the shared variables.nix) may log
+# in to it over SSH, as the user and as root (modules/system/ssh.nix). Yes
+# by default for a machine already in hosts/; no for a new one, which may
+# well be someone else's. No (or --no-ssh) empties the machine's own
+# sshAuthorizedKeys, so it runs no SSH server at all.
+choose_remote_access() {
+    local count keys names answer=y
+    count=$(host_eval 'toString (builtins.length v.sshAuthorizedKeys)') || count=0
+    if [[ $count == 0 ]]; then
+        SSH_STATUS='off (sshAuthorizedKeys is empty)'
+        return 0
+    fi
+    keys=$(host_eval 'builtins.concatStringsSep "\n" v.sshAuthorizedKeys') || keys=''
+    # Each key by its comment ("hyena@hyena"), or its start if it has none.
+    names=$(awk 'NF { print ($3 != "" ? $3 : $1 " " substr($2, 1, 16) "...") }' <<<"$keys" | paste -sd, - | sed 's/,/, /g')
+    step "Remote access"
+    info "hosts/$HOST lets these SSH keys log in to the machine, as $USERNAME and as root,"
+    info "with no password: ${names:-$count key(s)}."
+    info "That's for helping from afar, and for the desktop's deploy-laptops."
+    if ((NEW_HOST)); then answer=n; fi
+    if ((!NO_SSH)) && confirm "Allow remote access over SSH?" "$answer"; then
+        SSH_STATUS="on, for: $names"
+        return 0
+    fi
+    disable_ssh
+    SSH_STATUS='off: no SSH server'
+}
+
+# disable_ssh — an empty sshAuthorizedKeys in the machine's own
+# variables.nix (over the shared one's), and no pinned host key, since
+# there's no SSH server to have one.
+disable_ssh() {
+    local file last
+    file=$(host_file)
+    if grep -qE '^[[:space:]]*sshAuthorizedKeys = .*;[[:space:]]*$' "$file"; then
+        set_host_line sshAuthorizedKeys '[ ]'
+    elif grep -qE '^[[:space:]]*sshAuthorizedKeys =' "$file"; then
+        die "hosts/$HOST/variables.nix sets sshAuthorizedKeys over several lines; make it [ ] there by hand."
+    else
+        last=$(grep -n '^}[[:space:]]*$' "$file" | tail -n 1 | cut -d: -f1)
+        [[ -n $last ]] || die "hosts/$HOST/variables.nix has no closing '}' line to add sshAuthorizedKeys before; set it there by hand."
+        awk -v last="$last" 'NR == last {
+            print ""
+            print "  # No remote access (fresh-install.sh): nothing logs in to this"
+            print "  # machine over SSH, so it runs no SSH server (system/ssh.nix)."
+            print "  sshAuthorizedKeys = [ ];"
+        } { print }' "$file" >"$file.new" && mv "$file.new" "$file"
+    fi
+    if grep -qE '^[[:space:]]*sshHostKey = .*;[[:space:]]*$' "$file"; then set_host_line sshHostKey null; fi
+    ok "hosts/$HOST: sshAuthorizedKeys = [ ]: no remote access, no SSH server."
 }
 
 # Passwords typed from here on have to be the ones the installed system
@@ -1900,6 +1965,7 @@ show_summary() {
     printf '    %-9s %s\n' "Age key" "$key"
     if [[ -n $PERSONAL_FOUND ]]; then printf '    %-9s %s\n' Tokens "$PERSONAL_FOUND, from the stick, for \`secrets init\`"; fi
     printf '    %-9s %s\n' \
+        SSH "${SSH_STATUS:-unchanged}" \
         Hardware "$HW_STATUS" \
         Modules "$(module_changes)"
     for note in "${NOTES[@]}"; do warn "$note"; done
@@ -2343,6 +2409,7 @@ main() {
     copy_source
     choose_host
     check_machine
+    choose_remote_access
     use_host_keymap
     find_age_key
     find_personal_secrets

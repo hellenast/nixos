@@ -169,6 +169,66 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
     [ "$(head -n 2 "$WORK/config/hosts/new-box/variables.nix")" = $'# new-box: set up by fresh-install.sh, from desk\'s settings.\n{' ]
 }
 
+# --- choose_remote_access ---------------------------------------------------
+
+@test "choose_remote_access: a machine already in hosts/ keeps it by default" {
+    before=$(variables lap)
+    ANSWERS='' sys 'HOST=lap USERNAME=tester; choose_remote_access; echo "SSH_STATUS=$SSH_STATUS"'
+    [ "$status" -eq 0 ]
+    [[ $output == *"lets these SSH keys log in to the machine, as tester and as root"* ]]
+    [[ $output == *"with no password: tester@desk."* ]]
+    [ "${lines[-1]}" = 'SSH_STATUS=on, for: tester@desk' ]
+    [ "$(variables lap)" = "$before" ]
+}
+
+@test "choose_remote_access: a new machine goes without by default: an empty list, no host key" {
+    sed -i 's/sshHostKey = null;/sshHostKey = "ssh-ed25519 AAAAlap";/' "$WORK/config/hosts/lap/variables.nix"
+    ANSWERS='' sys 'HOST=lap USERNAME=tester NEW_HOST=1; choose_remote_access; echo "SSH_STATUS=$SSH_STATUS"
+        host_eval "toString (builtins.length v.sshAuthorizedKeys)"'
+    [ "$status" -eq 0 ]
+    [[ $output == *"hosts/lap: sshAuthorizedKeys = [ ]: no remote access, no SSH server."* ]]
+    [ "${lines[-2]}" = 'SSH_STATUS=off: no SSH server' ]
+    [ "${lines[-1]}" = 0 ]
+    v=$(variables lap)
+    grep -qF 'sshHostKey = null;' <<<"$v"
+    # Added before the closing brace, which stays the last line.
+    [ "$(tail -n 2 <<<"$v")" = $'  sshAuthorizedKeys = [ ];\n}' ]
+}
+
+@test "choose_remote_access: --no-ssh answers without asking; a list of the machine's own is emptied in place" {
+    sed -i 's/^  disk = .*/&\n  sshAuthorizedKeys = [ "ssh-ed25519 AAAAother someone@else" ];/' "$WORK/config/hosts/desk/variables.nix"
+    ANSWERS='' sys 'HOST=desk USERNAME=tester NO_SSH=1; choose_remote_access'
+    [ "$status" -eq 0 ]
+    [[ $output == *"someone@else"* ]]
+    [[ $output != *"Allow remote access"* ]]
+    v=$(variables desk)
+    grep -qF 'sshAuthorizedKeys = [ ];' <<<"$v"
+    [ "$(grep -c sshAuthorizedKeys <<<"$v")" = 1 ]
+}
+
+@test "choose_remote_access: a yes to a new machine keeps it; a key without a comment shown by its start" {
+    sed -i 's/tester@desk//' "$WORK/config/variables.nix"
+    ANSWERS='y' sys 'HOST=lap USERNAME=tester NEW_HOST=1; choose_remote_access; echo "SSH_STATUS=$SSH_STATUS"'
+    [ "$status" -eq 0 ]
+    [ "${lines[-1]}" = 'SSH_STATUS=on, for: ssh-ed25519 AAAAdesktop...' ]
+    ! grep -q sshAuthorizedKeys <(variables lap)
+}
+
+@test "choose_remote_access: nothing to ask on a machine that lets no key in" {
+    sed -i 's/sshAuthorizedKeys = .*/sshAuthorizedKeys = [ ];/' "$WORK/config/variables.nix"
+    ANSWERS='' sys 'HOST=lap USERNAME=tester; choose_remote_access; echo "SSH_STATUS=$SSH_STATUS"'
+    [ "$status" -eq 0 ]
+    [[ $output != *"Remote access"* ]]
+    [ "${lines[-1]}" = 'SSH_STATUS=off (sshAuthorizedKeys is empty)' ]
+}
+
+@test "choose_remote_access: a list over several lines is left to be done by hand" {
+    sed -i 's/^  disk = .*/&\n  sshAuthorizedKeys = [\n    "ssh-ed25519 AAAAother someone@else"\n  ];/' "$WORK/config/hosts/desk/variables.nix"
+    ANSWERS='n' sys 'HOST=desk USERNAME=tester; choose_remote_access'
+    [ "$status" -ne 0 ]
+    [[ $output == *"sets sshAuthorizedKeys over several lines; make it [ ] there by hand."* ]]
+}
+
 # --- check_machine ------------------------------------------------------------
 
 @test "check_machine: a machine that matches its hardware is left as it is" {

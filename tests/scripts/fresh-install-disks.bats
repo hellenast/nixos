@@ -426,7 +426,7 @@ origin() {
 
 # --- The copy it installs from ----------------------------------------------------
 
-@test "copy_source: the whole copy for ~/nixos, and one without .git to build" {
+@test "copy_source: the whole copy for ~/succubi-os, and one without .git to build" {
     repo "$T/stick/nixos"
     git -C "$T/stick/nixos" init --quiet
     git -C "$T/stick/nixos" add -A

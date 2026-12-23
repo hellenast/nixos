@@ -2,7 +2,7 @@
 # `succubi-settings` (modules/system/settings.nix): who uses the machine,
 # changed from a command instead of by editing user.json.
 #
-# ~/nixos is a made-up one: the shared user.json, and a folder for this
+# ~/succubi-os is a made-up one: the shared user.json, and a folder for this
 # machine in hosts/ (the command saves into hosts/<name>/user.json). What
 # the running system was built with, which it compares against, is the
 # file `deployed` writes; `deploy` is a stand-in that writes to
@@ -17,7 +17,7 @@ KEY2='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIM80exkodzMevCltjZxxwQl5EZ9zd9BZgeVp1
 
 setup() {
     common_setup
-    repo=$HOME/nixos
+    repo=$HOME/succubi-os
     host=$(cat /proc/sys/kernel/hostname)
     shared=$repo/user.json
     own=$repo/hosts/$host/user.json
@@ -34,8 +34,8 @@ setup() {
 # deployed [FILTER]: the running system was built with the shared
 # user.json, changed by the jq FILTER.
 deployed() {
-    mkdir -p "$FAKE_RUN/current-system/etc/succubishell"
-    jq "(. + { overridden: [] }) | ${1:-.}" "$shared" >"$FAKE_RUN/current-system/etc/succubishell/user.json"
+    mkdir -p "$FAKE_RUN/current-system/etc/succubios"
+    jq "(. + { overridden: [] }) | ${1:-.}" "$shared" >"$FAKE_RUN/current-system/etc/succubios/user.json"
 }
 
 own() { jq -c "${1:-.}" "$own"; }
@@ -136,7 +136,7 @@ Username    tester" ]
 @test "timezone: saved for this machine only, and nothing else in its file" {
     run "$settings" timezone America/Sao_Paulo
     [ "$status" -eq 0 ]
-    [ "$output" = "Saved for this machine (~/nixos/hosts/$host/user.json). Run \`deploy\` to apply it." ]
+    [ "$output" = "Saved for this machine (~/succubi-os/hosts/$host/user.json). Run \`deploy\` to apply it." ]
     [ "$(own)" = '{"timeZone":"America/Sao_Paulo"}' ]
     [ "$(stat -c %a "$own")" = 644 ]
     shared_untouched
@@ -312,7 +312,7 @@ Username    tester" ]
 @test "--all: saved in the shared file, and the machine gets no file of its own" {
     run "$settings" --all timezone America/Sao_Paulo
     [ "$status" -eq 0 ]
-    [ "$output" = 'Saved for every machine that has no value of its own (~/nixos/user.json). Run `deploy` to apply it.' ]
+    [ "$output" = 'Saved for every machine that has no value of its own (~/succubi-os/user.json). Run `deploy` to apply it.' ]
     [ "$(jq -r .timeZone "$shared")" = America/Sao_Paulo ]
     [ "$(jq -r .username "$shared")" = tester ]
     [ ! -e "$own" ]
@@ -338,7 +338,7 @@ Username    tester" ]
     deployed '.overridden = ["sshAuthorizedKeys"]'
     run "$settings" ssh-key add "$KEY2"
     [ "$status" -eq 1 ]
-    [ "$output" = "succubi-settings: on this machine, ~/nixos/hosts/$host/variables.nix sets sshAuthorizedKeys itself; change it there (or, for the other machines, with --all)." ]
+    [ "$output" = "succubi-settings: on this machine, ~/succubi-os/hosts/$host/variables.nix sets sshAuthorizedKeys itself; change it there (or, for the other machines, with --all)." ]
     run "$settings" ssh-key remove 1
     [ "$status" -eq 1 ]
     [ ! -e "$own" ]
@@ -383,7 +383,7 @@ Username    tester" ]
     [ "$(git -C "$repo" rev-list --count HEAD)" = 1 ]
 }
 
-@test "a ~/nixos git can't be told about is no reason to stop" {
+@test "a ~/succubi-os git can't be told about is no reason to stop" {
     mkdir "$repo/.git"
     run "$settings" timezone Asia/Tokyo
     [ "$status" -eq 0 ]
@@ -395,7 +395,7 @@ Username    tester" ]
     rmdir "$repo/hosts/$host"
     run "$settings" timezone Asia/Tokyo
     [ "$status" -eq 1 ]
-    [ "$output" = "succubi-settings: this machine ($host) has no folder in ~/nixos/hosts." ]
+    [ "$output" = "succubi-settings: this machine ($host) has no folder in ~/succubi-os/hosts." ]
 }
 
 @test "a user.json that isn't JSON is said, and left as it is" {
@@ -422,7 +422,7 @@ Username    tester" ]
     [ "$(cat "$own")" = '["Asia/Tokyo"]' ]
 }
 
-@test "no ~/nixos/user.json: said, whatever was asked" {
+@test "no ~/succubi-os/user.json: said, whatever was asked" {
     rm "$shared"
     run "$settings" show
     [ "$status" -eq 1 ]
@@ -570,4 +570,24 @@ Username    tester
     [ "$status" -eq 0 ]
     [ "$(jq -r .timeZone "$shared")" = Asia/Tokyo ]
     [ ! -e "$own" ]
+}
+
+# --- the folder under its old name ---
+
+@test "a machine that still has the repo as ~/nixos: saved there, and named so" {
+    mv "$repo" "$HOME/nixos"
+    run "$settings" timezone America/Sao_Paulo
+    [ "$status" -eq 0 ]
+    [ "$output" = "Saved for this machine (~/nixos/hosts/$host/user.json). Run \`deploy\` to apply it." ]
+    [ "$(jq -c . "$HOME/nixos/hosts/$host/user.json")" = '{"timeZone":"America/Sao_Paulo"}' ]
+    [ ! -e "$repo" ]
+}
+
+@test "with both folders, ~/succubi-os is the one saved into" {
+    mkdir -p "$HOME/nixos/hosts/$host"
+    cp "$shared" "$HOME/nixos/user.json"
+    run "$settings" timezone America/Sao_Paulo
+    [ "$output" = "Saved for this machine (~/succubi-os/hosts/$host/user.json). Run \`deploy\` to apply it." ]
+    [ "$(own)" = '{"timeZone":"America/Sao_Paulo"}' ]
+    [ ! -e "$HOME/nixos/hosts/$host/user.json" ]
 }

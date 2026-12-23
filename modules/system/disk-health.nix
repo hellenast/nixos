@@ -13,7 +13,7 @@ let
 
   # `system-health`: checks what would otherwise only be noticed by going
   # to look, and writes the result to /run/system-health/status.json for
-  # the bar's icon (home/caelestia-nixos-updates/SystemHealth*.qml). Runs
+  # the bar's icon (home/caelestia-succubi-updates/SystemHealth*.qml). Runs
   # as root, since only root can ask a drive for its SMART data. Each
   # check is one line in the icon's popout, at one of four levels: ok,
   # warn (worth knowing), error (needs doing something) and off (not set

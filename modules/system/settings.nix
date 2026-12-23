@@ -14,6 +14,9 @@
 # `--all` saves into the shared one instead. Nothing changes on the machine
 # until the next `deploy`. See docs/machines.md.
 let
+  # Sets $repo, this repo's folder, and $where, as messages name it.
+  repoDir = import ./repo-dir.nix;
+
   keys = [ "username" "userDescription" "timeZone" "defaultLocale" "sshAuthorizedKeys" ];
 
   # What this system was built with, for the command to compare what's
@@ -21,7 +24,7 @@ let
   # sets itself (the desktop's empty sshAuthorizedKeys), which no user.json
   # can change.
   hostVariables = import (../../hosts + "/${hostname}/variables.nix");
-  applied = pkgs.writeText "succubishell-user.json" (builtins.toJSON {
+  applied = pkgs.writeText "succubios-user.json" (builtins.toJSON {
     inherit username userDescription timeZone defaultLocale sshAuthorizedKeys;
     overridden = builtins.filter (key: hostVariables ? ${key}) keys;
   });
@@ -30,11 +33,12 @@ let
     name = "succubi-settings";
     runtimeInputs = [ pkgs.jq pkgs.git pkgs.openssh pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.findutils pkgs.coreutils config.system.build.deployTools.deploy ];
     text = ''
-      repo="$HOME/nixos"
+      ${repoDir.find}
+      ${repoDir.name}
       host=$(cat /proc/sys/kernel/hostname)
       shared="$repo/user.json"
       own="$repo/hosts/$host/user.json"
-      applied="/run/current-system/etc/succubishell/user.json"
+      applied="/run/current-system/etc/succubios/user.json"
       # Every time zone's name, and glibc's definition of every language
       # it can be built for (one file each: pt_BR, en_US, ...).
       zones_file="${pkgs.tzdata}/share/zoneinfo/tzdata.zi"
@@ -59,9 +63,9 @@ let
         ssh-key remove N      take out the Nth key `show` lists
         timezones, locales    every value those two take
 
-      Saved for this machine only (~/nixos/hosts/<name>/user.json); with
-      --all, for every machine that has no value of its own
-      (~/nixos/user.json). Nothing changes until the next `deploy`.
+      Saved for this machine only (the repo's hosts/<name>/user.json); with
+      --all, for every machine that has no value of its own (its
+      user.json). Nothing changes until the next `deploy`.
       EOF
       }
 
@@ -92,7 +96,7 @@ let
       # any user.json's reach.
       writable() {
         if ((!all)) && applied | jq -e --arg key "$1" '(.overridden // []) | index($key)' >/dev/null; then
-          die "on this machine, ~/nixos/hosts/$host/variables.nix sets $1 itself; change it there (or, for the other machines, with --all)."
+          die "on this machine, $where/hosts/$host/variables.nix sets $1 itself; change it there (or, for the other machines, with --all)."
         fi
       }
 
@@ -101,7 +105,7 @@ let
       put() {
         local key=$1 value=$2 file tmp
         file=$(target)
-        if [ ! -d "''${file%/*}" ]; then die "this machine ($host) has no folder in ~/nixos/hosts."; fi
+        if [ ! -d "''${file%/*}" ]; then die "this machine ($host) has no folder in $where/hosts."; fi
         tmp=$(mktemp "$file.XXXXXX")
         if [ -f "$file" ]; then
           jq --arg key "$key" --argjson value "$value" '.[$key] = $value' "$file" >"$tmp"
@@ -112,9 +116,9 @@ let
         mv "$tmp" "$file"
         if [ -e "$repo/.git" ]; then git -C "$repo" add -N -- "$file" 2>/dev/null || true; fi
         if ((all)); then
-          echo "Saved for every machine that has no value of its own (~/nixos/user.json). Run \`deploy\` to apply it."
+          echo "Saved for every machine that has no value of its own ($where/user.json). Run \`deploy\` to apply it."
         else
-          echo "Saved for this machine (~/nixos/hosts/$host/user.json). Run \`deploy\` to apply it."
+          echo "Saved for this machine ($where/hosts/$host/user.json). Run \`deploy\` to apply it."
         fi
       }
 
@@ -309,7 +313,7 @@ let
   };
 in
 {
-  environment.etc."succubishell/user.json".source = applied;
+  environment.etc."succubios/user.json".source = applied;
   environment.systemPackages = [ succubiSettings ];
 
   # For its tests to get at (tests/scripts.nix).

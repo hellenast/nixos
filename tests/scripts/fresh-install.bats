@@ -269,7 +269,7 @@ mode() { stat -c %a "$1"; }
     inst 'drop_foreign_git "$1" "$2"; echo "no_history=${NO_HISTORY-}"' "$d" "$T/source"
     [ "$(cat "$d/.git")" = "gitdir: .gd" ]
     [[ $output == *"no_history=" ]]
-    # Moved somewhere else, as ~/nixos will be, it's still a repo.
+    # Moved somewhere else, as ~/succubi-os will be, it's still a repo.
     mv "$d" "$T/moved"
     [ "$(git -C "$T/moved" log --format=%s)" = first ]
 }

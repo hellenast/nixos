@@ -1,5 +1,5 @@
 {
-  description = "SuccubiShell: NixOS + Hyprland + Caelestia shell + mods";
+  description = "SuccubiOS: NixOS + Hyprland + caelestia-shell + mods";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";

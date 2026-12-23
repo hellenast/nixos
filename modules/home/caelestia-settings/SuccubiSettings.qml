@@ -6,14 +6,14 @@ import Quickshell.Io
 
 // Who uses this machine (name, time zone, language, the SSH keys let in),
 // read and changed through `succubi-settings` (modules/system/settings.nix
-// in ~/nixos), which checks each value and saves it in ~/nixos. Nothing
+// in ~/succubi-os), which checks each value and saves it in ~/succubi-os. Nothing
 // here knows the rules: a value the command refuses comes back as its own
 // words. What's saved reaches the machine at the next deploy; `pending`
 // is what's waiting for one.
 Singleton {
     id: root
 
-    // The command has answered. Not on a machine whose ~/nixos has no
+    // The command has answered. Not on a machine whose ~/succubi-os has no
     // user.json.
     property bool loaded: false
     property string host: ""

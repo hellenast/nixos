@@ -1,5 +1,5 @@
 # The scripts' own tests: fresh-install.sh's functions, and `deploy`,
-# `nixos-updates`, `nixos-pull`, `deploy-from-bar`, `steam-gamemode` and
+# `succubi-updates`, `succubi-pull`, `deploy-from-bar`, `steam-gamemode` and
 # `succubi-settings` as the desktop's system has them, run against stand-ins for everything
 # they would change (tests/scripts/*.bats; helpers.bash says how).
 # Nothing is built, switched, pulled from GitHub or asked a password.
@@ -54,8 +54,8 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       ];
     };
     TOOL_DEPLOY = "${tools.deploy}/bin/deploy";
-    TOOL_UPDATES = "${tools.nixosUpdates}/bin/nixos-updates";
-    TOOL_PULL = "${tools.nixosPull}/bin/nixos-pull";
+    TOOL_UPDATES = "${tools.succubiUpdates}/bin/succubi-updates";
+    TOOL_PULL = "${tools.succubiPull}/bin/succubi-pull";
     TOOL_BAR = "${tools.deployFromBar}/bin/deploy-from-bar";
     TOOL_GAMEMODE = "${tools.steamGamemode}/bin/steam-gamemode";
     TOOL_SETTINGS = "${tools.succubiSettings}/bin/succubi-settings";
@@ -67,15 +67,15 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
     # and its stand-ins: one per core is several times the machine.
     MUTATION_JOBS = toString (mutation.jobs or 2);
     # Which variable points the tests at which script.
-    MUTATION_VARIABLES = "fresh-install.sh@FRESH_INSTALL deploy@TOOL_DEPLOY nixos-updates@TOOL_UPDATES nixos-pull@TOOL_PULL deploy-from-bar@TOOL_BAR steam-gamemode@TOOL_GAMEMODE succubi-settings@TOOL_SETTINGS";
+    MUTATION_VARIABLES = "fresh-install.sh@FRESH_INSTALL deploy@TOOL_DEPLOY succubi-updates@TOOL_UPDATES succubi-pull@TOOL_PULL deploy-from-bar@TOOL_BAR steam-gamemode@TOOL_GAMEMODE succubi-settings@TOOL_SETTINGS";
   })
   (if mutation != null then ''
     mkdir tools
     cp ${./coverage.py} tools/coverage.py
     cp ${./mutate.py} tools/mutate.py
     python3 tools/mutate.py ${./scripts} $out \
-      fresh-install.sh=$FRESH_INSTALL deploy=$TOOL_DEPLOY nixos-updates=$TOOL_UPDATES \
-      nixos-pull=$TOOL_PULL deploy-from-bar=$TOOL_BAR steam-gamemode=$TOOL_GAMEMODE \
+      fresh-install.sh=$FRESH_INSTALL deploy=$TOOL_DEPLOY succubi-updates=$TOOL_UPDATES \
+      succubi-pull=$TOOL_PULL deploy-from-bar=$TOOL_BAR steam-gamemode=$TOOL_GAMEMODE \
       succubi-settings=$TOOL_SETTINGS
   '' else if coverage then ''
     cp ${./coverage.sh} coverage.sh

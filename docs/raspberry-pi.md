@@ -8,7 +8,7 @@ The Pi has 1 GB of RAM, so it never builds anything. The desktop builds its syst
 
 No screen or keyboard is needed: the SD card image is the Pi's finished system, with SSH on and the keys from `pi/variables.nix` (`sshAuthorizedKeys`) already in it.
 
-1. Build the image, from `~/nixos` (`path:` so files not yet in git are included). The desktop needs the emulation first: `deploy` once after it was added.
+1. Build the image, from `~/succubi-os` (`path:` so files not yet in git are included). The desktop needs the emulation first: `deploy` once after it was added.
    ```
    nix build path:.#pi-sd-image -o result-pi
    ```
@@ -119,7 +119,7 @@ Everything it's told is kept on the Pi (`/var/lib/vpn-gateway`) and applied agai
 From the desktop; it builds there and copies to the Pi:
 
 ```
-nixos-rebuild switch --no-reexec --flake path:$HOME/nixos#hyena-pi-3b --target-host root@ADDRESS
+nixos-rebuild switch --no-reexec --flake path:$HOME/succubi-os#hyena-pi-3b --target-host root@ADDRESS
 ```
 
 (`--no-reexec`: otherwise it first builds the Pi's own copy of `nixos-rebuild` and runs that one, emulated.)

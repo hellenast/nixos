@@ -39,7 +39,7 @@ _spec.loader.exec_module(mcore)
 
 CONFIG_DIR = os.path.dirname(mcore.LOCAL_PROFILE)
 BACKUP_DIR = os.path.join(CONFIG_DIR, "backups")
-DEFAULT_LAYOUT = os.path.join(BACKUP_DIR, "nixos.json")
+DEFAULT_LAYOUT = os.path.join(BACKUP_DIR, "succubios.json")
 
 SLOTS = list(range(1, 13)) + list(range(16, 22))
 LAYERS = (1, 2, 3)
@@ -211,7 +211,7 @@ def cmd_backup(args):
     slug = "".join(c for c in args.name.lower().replace(" ", "-") if c.isalnum() or c in "-_")[:40]
     if not slug:
         die("the backup needs a name with letters or digits")
-    if slug == "nixos":
+    if slug == "succubios":
         die("that name is this config's own layout")
     pad = open_pad()
     keys, knobs = identify(pad)

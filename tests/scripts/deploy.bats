@@ -6,7 +6,7 @@ load helpers
 
 setup() {
     common_setup
-    repo=$HOME/nixos
+    repo=$HOME/succubi-os
     mkdir -p "$repo"
     echo '{ }' >"$repo/flake.nix"
     echo '{"version": 1}' >"$repo/flake.lock"
@@ -55,7 +55,7 @@ in_git() {
     [[ $output == *"Usage: deploy"* ]]
 }
 
-@test "deploy: no ~/nixos/flake.nix" {
+@test "deploy: no ~/succubi-os/flake.nix" {
     rm "$repo/flake.nix"
     run "$deploy"
     [ "$status" -eq 1 ]
@@ -109,7 +109,7 @@ in_git() {
     NIX_FAIL=1 run "$deploy" switch </dev/null
     [ "$status" -ne 0 ]
     [ ! -e "$LOG/switched-to" ]
-    ! grep -q nixos-updates "$LOG/calls" 2>/dev/null
+    ! grep -q succubi-updates "$LOG/calls" 2>/dev/null
 }
 
 @test "deploy: dry-build asks for no password and switches nothing" {
@@ -126,14 +126,14 @@ in_git() {
     [ "$status" -eq 0 ]
     grep -q "^nvd diff $FAKE_RUN/current-system $FAKE_OUT" "$LOG/calls"
     grep -q "^restart-shell" "$LOG/calls"
-    grep -q "^systemctl --user start nixos-updates.service" "$LOG/calls"
+    grep -q "^systemctl --user start succubi-updates.service" "$LOG/calls"
 }
 
 @test "deploy: from the bar, it leaves the count to deploy-from-bar" {
     in_git
     DEPLOY_FROM_BAR=1 run "$deploy" switch </dev/null
     [ "$status" -eq 0 ]
-    ! grep -q nixos-updates "$LOG/calls"
+    ! grep -q succubi-updates "$LOG/calls"
 }
 
 @test "deploy: the wallpapers are synced after a switch, not after 'boot'" {
@@ -152,10 +152,10 @@ in_git() {
     stub drive-sync 'exit 1' "$SYS"
     run "$deploy" switch </dev/null
     [ "$status" -eq 0 ]
-    grep -q "nixos-updates.service" "$LOG/calls"
+    grep -q "succubi-updates.service" "$LOG/calls"
 }
 
-# --- a ~/nixos without .git: built from a copy -----------------------
+# --- a ~/succubi-os without .git: built from a copy -----------------------
 
 @test "deploy without .git: built from a copy, without ignored files and age keys" {
     echo secret-stuff >"$repo/ignored.txt"
@@ -173,7 +173,7 @@ in_git() {
 ./flake.lock
 ./flake.nix
 ./tests/secrets/test-age-key.txt" ]
-    # ~/nixos itself is untouched.
+    # ~/succubi-os itself is untouched.
     [ -e "$repo/key.txt" ] && [ -e "$repo/.envrc" ] && [ -e "$repo/ignored.txt" ]
 }
 
@@ -208,8 +208,8 @@ in_git() {
     [ -z "$(find "$repo" -name '.flake.lock.deploy.*')" ]
 }
 
-@test "deploy without .git: a flake.lock changed in ~/nixos during the build wins" {
-    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"; echo "{\"version\": 3}" >"$HOME/nixos/flake.lock"' \
+@test "deploy without .git: a flake.lock changed in ~/succubi-os during the build wins" {
+    NIX_HOOK='echo "{\"version\": 2}" >"$src/flake.lock"; echo "{\"version\": 3}" >"$HOME/succubi-os/flake.lock"' \
         run "$deploy" switch </dev/null
     [ "$status" -eq 0 ]
     [[ $output == *"changed during the build"* ]]
@@ -275,4 +275,34 @@ in_git() {
     [[ $output == *"couldn't save the updated flake.lock in $repo."* ]]
     [ "$(cat "$repo/flake.lock")" = '{"version": 1}' ]
     [ -z "$(find "$repo" -name '.flake.lock.deploy.*')" ]
+}
+
+# --- the folder under its old name ----------------------------------
+
+@test "deploy: a machine that still has the repo as ~/nixos builds from there" {
+    in_git
+    mv "$repo" "$HOME/nixos"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "git+file://$HOME/nixos#nixosConfigurations\." "$LOG/nix"
+    run "$deploy" --help
+    [[ $output == *"from ~/nixos and switches"* ]]
+}
+
+@test "deploy: with both folders, ~/succubi-os is the one" {
+    in_git
+    mkdir "$HOME/nixos"
+    echo '{ }' >"$HOME/nixos/flake.nix"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "git+file://$repo#nixosConfigurations\." "$LOG/nix"
+    run "$deploy" --help
+    [[ $output == *"from ~/succubi-os and switches"* ]]
+}
+
+@test "deploy: neither folder: it's ~/succubi-os that's said to be missing" {
+    rm -r "$repo"
+    run "$deploy"
+    [ "$status" -eq 1 ]
+    [[ $output == *"$HOME/succubi-os/flake.nix not found"* ]]
 }

@@ -58,7 +58,7 @@ docs/
 deploy
 ```
 
-It builds the system straight from the git repo in `~/nixos` (as you, without a password), switches to it (that part asks for the password) and lists what changed. See [docs/deploying.md](docs/deploying.md) for what goes into the build, and for the same step by hand on a machine that doesn't have the command yet.
+It builds the system straight from the git repo in `~/succubi-os` (as you, without a password), switches to it (that part asks for the password) and lists what changed. See [docs/deploying.md](docs/deploying.md) for what goes into the build, and for the same step by hand on a machine that doesn't have the command yet.
 
 ## License
 

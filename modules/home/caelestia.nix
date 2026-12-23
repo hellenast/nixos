@@ -210,13 +210,13 @@ in
       # is "Plugged in, not charging", and the icon has the bolt only
       # while it really charges.
       #
-      # Also added: the count of ~/nixos commits not deployed on this
-      # machine (system/nix.nix's nixos-updates writes it), as an icon with
+      # Also added: the count of ~/succubi-os commits not deployed on this
+      # machine (system/nix.nix's succubi-updates writes it), as an icon with
       # the number as a badge, the last of the status icons (dimmed and
       # without the badge at 0, `sync` while deploying, a dot when running
       # uncommitted changes). Hovering it lists the commits, or says "Up to date!", with Check now
       # and Deploy buttons; Deploy (enabled when there's something to deploy)
-      # pulls and deploys them (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-nixos-updates. It's
+      # pulls and deploys them (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-succubi-updates. It's
       # in the code, not the statusIcons list above, because shell.json is
       # only seeded once: a new entry there wouldn't reach the machines
       # that already have one.
@@ -368,9 +368,9 @@ in
                   syncState(false);
               }'
 
-          cp ${./caelestia-nixos-updates/NixosUpdates.qml} services/NixosUpdates.qml
-          cp ${./caelestia-nixos-updates/NixosUpdatesStatus.qml} modules/bar/components/status/NixosUpdatesStatus.qml
-          cp ${./caelestia-nixos-updates/NixosUpdatesPopout.qml} modules/bar/popouts/NixosUpdatesPopout.qml
+          cp ${./caelestia-succubi-updates/SuccubiUpdates.qml} services/SuccubiUpdates.qml
+          cp ${./caelestia-succubi-updates/SuccubiUpdatesStatus.qml} modules/bar/components/status/SuccubiUpdatesStatus.qml
+          cp ${./caelestia-succubi-updates/SuccubiUpdatesPopout.qml} modules/bar/popouts/SuccubiUpdatesPopout.qml
           cp ${./caelestia-system-health/SystemHealth.qml} services/SystemHealth.qml
           cp ${./caelestia-system-health/SystemHealthStatus.qml} modules/bar/components/status/SystemHealthStatus.qml
           cp ${./caelestia-system-health/SystemHealthPopout.qml} modules/bar/popouts/SystemHealthPopout.qml
@@ -411,7 +411,7 @@ in
                       colour: root.colour
                   }
 
-                  NixosUpdatesStatus {
+                  SuccubiUpdatesStatus {
                       Layout.alignment: Qt.AlignHCenter
                       Layout.topMargin: root.lastPresent >= 0 || SystemHealth.available ? root.spacing - badgeOverhang : 0
                       colour: root.colour
@@ -425,8 +425,8 @@ in
                   }
 
                   Popout {
-                      name: "nixosupdates"
-                      sourceComponent: NixosUpdatesPopout {}
+                      name: "succubiupdates"
+                      sourceComponent: SuccubiUpdatesPopout {}
                   }
 
                   Popout {

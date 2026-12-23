@@ -1,13 +1,13 @@
 #!/usr/bin/env bats
-# `nixos-updates` (modules/system/nix.nix): what the bar's icon counts.
+# `succubi-updates` (modules/system/nix.nix): what the bar's icon counts.
 
 load helpers
 
 setup() {
     common_setup
     origin_and_clone
-    repo=$HOME/nixos
-    status_file=$XDG_STATE_HOME/nixos-updates/status.json
+    repo=$HOME/succubi-os
+    status_file=$XDG_STATE_HOME/succubi-updates/status.json
     # The commit the running system says it was built from.
     stub nixos-version 'cat "$T/running" 2>/dev/null' "$SYS"
     running HEAD
@@ -17,13 +17,13 @@ setup() {
 running() { git -C "$repo" rev-parse "$1" >"$T/running"; }
 field() { jq -r "$1" "$status_file"; }
 
-@test "nixos-updates: nothing to deploy" {
+@test "succubi-updates: nothing to deploy" {
     run "$updates"
     [ "$status" -eq 0 ]
     [ "$(cat "$status_file")" = '{"count":0,"commits":[],"deploying":false,"dirty":false,"drive":{"added":[],"changed":[],"removed":[]}}' ]
 }
 
-@test "nixos-updates: local commits since the running system, newest first" {
+@test "succubi-updates: local commits since the running system, newest first" {
     commit "$repo" second
     commit "$repo" third
     run "$updates"
@@ -32,7 +32,7 @@ field() { jq -r "$1" "$status_file"; }
     [[ $(field '.commits[1]') == *" second" ]]
 }
 
-@test "nixos-updates: commits on GitHub not pulled yet count too" {
+@test "succubi-updates: commits on GitHub not pulled yet count too" {
     other_clone
     commit "$T/other" from-elsewhere
     git -C "$T/other" push --quiet 2>/dev/null
@@ -43,21 +43,21 @@ field() { jq -r "$1" "$status_file"; }
     [[ $(field '.commits | join("|")') == *local-one* ]]
 }
 
-@test "nixos-updates: only the ten newest subjects are listed" {
+@test "succubi-updates: only the ten newest subjects are listed" {
     for n in $(seq 12); do commit "$repo" "commit-$n"; done
     run "$updates"
     [ "$(field .count)" = 12 ]
     [ "$(field '.commits | length')" = 10 ]
 }
 
-@test "nixos-updates: a system built with uncommitted changes is dirty" {
+@test "succubi-updates: a system built with uncommitted changes is dirty" {
     echo "$(git -C "$repo" rev-parse HEAD)-dirty" >"$T/running"
     run "$updates"
     [ "$(field .dirty)" = true ]
     [ "$(field .count)" = 0 ]
 }
 
-@test "nixos-updates: commits only reworded on GitHub don't count as new" {
+@test "succubi-updates: commits only reworded on GitHub don't count as new" {
     commit "$repo" second
     running HEAD
     git -C "$repo" commit --quiet --amend -m "second, reworded"
@@ -65,7 +65,7 @@ field() { jq -r "$1" "$status_file"; }
     [ "$(field .count)" = 0 ]
 }
 
-@test "nixos-updates: a system that names no commit falls back to the checkout" {
+@test "succubi-updates: a system that names no commit falls back to the checkout" {
     : >"$T/running"
     commit "$repo" second
     run "$updates"
@@ -73,16 +73,16 @@ field() { jq -r "$1" "$status_file"; }
     [ "$(field .count)" = 0 ]
 }
 
-@test "nixos-updates: a ~/nixos without .git has nothing to count" {
+@test "succubi-updates: a ~/succubi-os without .git has nothing to count" {
     rm -rf "$repo/.git"
     run "$updates"
     [ "$status" -eq 0 ]
     [ "$(field .count)" = 0 ]
 }
 
-@test "nixos-updates: says a deploy is running while deploy-from-bar holds its lock" {
-    mkdir -p "$XDG_STATE_HOME/nixos-updates"
-    exec 7>"$XDG_STATE_HOME/nixos-updates/deploy.lock"
+@test "succubi-updates: says a deploy is running while deploy-from-bar holds its lock" {
+    mkdir -p "$XDG_STATE_HOME/succubi-updates"
+    exec 7>"$XDG_STATE_HOME/succubi-updates/deploy.lock"
     flock -n 7
     run "$updates"
     [ "$(field .deploying)" = true ]
@@ -91,21 +91,21 @@ field() { jq -r "$1" "$status_file"; }
     [ "$(field .deploying)" = false ]
 }
 
-@test "nixos-updates: the wallpapers waiting on Proton Drive" {
+@test "succubi-updates: the wallpapers waiting on Proton Drive" {
     stub drive-sync 'echo "{\"added\": [\"a/b.png\"], \"changed\": [], \"removed\": [\"c.png\"]}"' "$SYS"
     run "$updates"
     [ "$(field '.drive.added[0]')" = a/b.png ]
     [ "$(field '.drive.removed[0]')" = c.png ]
 }
 
-@test "nixos-updates: a Drive that can't be reached counts as nothing waiting" {
+@test "succubi-updates: a Drive that can't be reached counts as nothing waiting" {
     stub drive-sync 'echo "error: no network"; exit 1' "$SYS"
     run "$updates"
     [ "$status" -eq 0 ]
     [ "$(field '.drive.added | length')" = 0 ]
 }
 
-@test "nixos-updates: the status file is only written when it changed" {
+@test "succubi-updates: the status file is only written when it changed" {
     run "$updates"
     touch -d '1 hour ago' "$status_file"
     before=$(stat -c %Y "$status_file")
@@ -114,4 +114,19 @@ field() { jq -r "$1" "$status_file"; }
     commit "$repo" second
     run "$updates"
     [ "$(stat -c %Y "$status_file")" != "$before" ]
+}
+
+@test "succubi-updates: a machine that still has the repo as ~/nixos is counted there" {
+    commit "$repo" second
+    mv "$repo" "$HOME/nixos"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .count)" = 1 ]
+}
+
+@test "succubi-updates: with both folders, ~/succubi-os is the one counted" {
+    git clone --quiet "$T/origin" "$HOME/nixos" 2>/dev/null
+    commit "$HOME/nixos" elsewhere
+    run "$updates"
+    [ "$(field .count)" = 0 ]
 }

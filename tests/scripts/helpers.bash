@@ -65,13 +65,13 @@ commit() { # commit REPO SUBJECT [FILE]: a commit that changes FILE.
     git -C "$1" commit --quiet -m "$2"
 }
 
-# origin_and_clone: a bare "GitHub" in $T/origin and ~/nixos cloned from it,
+# origin_and_clone: a bare "GitHub" in $T/origin and ~/succubi-os cloned from it,
 # with one commit.
 origin_and_clone() {
     git init --quiet --bare "$T/origin"
-    git clone --quiet "$T/origin" "$HOME/nixos" 2>/dev/null
-    commit "$HOME/nixos" first
-    git -C "$HOME/nixos" push --quiet -u origin main 2>/dev/null
+    git clone --quiet "$T/origin" "$HOME/succubi-os" 2>/dev/null
+    commit "$HOME/succubi-os" first
+    git -C "$HOME/succubi-os" push --quiet -u origin main 2>/dev/null
 }
 
 # Another machine's checkout of the same origin, in $T/other.

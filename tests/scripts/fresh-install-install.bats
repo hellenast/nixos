@@ -604,7 +604,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     [ "$status" -eq 0 ]
     [[ $output == *"Resuming the install of desk on /dev/vda"* ]]
     [[ $output == *"Set for tester and root."* ]]
-    [[ $output == *"/home/tester/nixos: the repo as installed (the copy had no .git)."* ]]
+    [[ $output == *"/home/tester/succubi-os: the repo as installed (the copy had no .git)."* ]]
     [[ $output == *"Not rebooting."* ]]
     [ "$(cat "$T/chpasswd")" = $'tester:hashU\nroot:hashR' ]
 }
@@ -649,7 +649,7 @@ new_system() {
     echo "tester:x:$(id -u):$(id -g)::/home/tester:/bin/sh" >"$TARGET/etc/passwd"
 }
 
-@test "place_config: ~/nixos with its history, and the new machine's files made known to git" {
+@test "place_config: ~/succubi-os with its history, and the new machine's files made known to git" {
     new_system
     git -C "$WORK/repo" init --quiet
     git -C "$WORK/repo" add -A
@@ -659,8 +659,8 @@ new_system() {
     echo '# patched' >>"$WORK/config/hosts/desk/variables.nix"
     sys 'USERNAME=tester; place_config'
     [ "$status" -eq 0 ]
-    [[ $output == *"/home/tester/nixos: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."* ]]
-    n=$TARGET/home/tester/nixos
+    [[ $output == *"/home/tester/succubi-os: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."* ]]
+    n=$TARGET/home/tester/succubi-os
     [ "$(stat -c %a "$TARGET/home/tester")" = 700 ]
     [ "$(git -C "$n" ls-files hosts/new-box)" = hosts/new-box/variables.nix ]
     [ "$(git -C "$n" status --porcelain | sort)" = $' A hosts/new-box/variables.nix\n M hosts/desk/variables.nix' ]
@@ -670,9 +670,9 @@ new_system() {
 @test "place_config: without history, and why" {
     new_system
     sys 'USERNAME=tester; place_config; NO_HISTORY=1; place_config'
-    [[ $output == *"/home/tester/nixos: the repo as installed (the copy had no .git)."* ]]
-    [[ $output == *"/home/tester/nixos: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."* ]]
-    [ -f "$TARGET/home/tester/nixos/flake.nix" ]
+    [[ $output == *"/home/tester/succubi-os: the repo as installed (the copy had no .git)."* ]]
+    [[ $output == *"/home/tester/succubi-os: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."* ]]
+    [ -f "$TARGET/home/tester/succubi-os/flake.nix" ]
 }
 
 @test "place_config: a git that can't take the new files, and a system without the user" {
@@ -680,10 +680,10 @@ new_system() {
     mkdir "$WORK/repo/.git"
     sys 'USERNAME=tester; place_config'
     [ "$status" -eq 0 ]
-    [[ $output == *"Couldn't tell git about the new files in ~/nixos; \`git add\` them there before the first \`deploy\`."* ]]
+    [[ $output == *"Couldn't tell git about the new files in ~/succubi-os; \`git add\` them there before the first \`deploy\`."* ]]
     sys 'USERNAME=nobody-here; place_config'
     [ "$status" -eq 0 ]
-    [[ $output == *"No user nobody-here in the new system, so no ~/nixos."* ]]
+    [[ $output == *"No user nobody-here in the new system, so no ~/succubi-os."* ]]
 }
 
 @test "carry_network_connections: the ones made in the ISO" {

@@ -38,11 +38,11 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     echo wifi >"$ROOTFS/etc/NetworkManager/system-connections/home.nmconnection"
     ANSWERS=$plain install_run --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
     [ "$status" -eq 0 ]
-    [[ $output == *"Fresh NixOS install."* ]]
+    [[ $output == *"Fresh SuccubiOS install."* ]]
     [[ $output == *"Online."* ]]
     [[ $output == *"Using $T/stick/nixos, copied to $W."* ]]
     [[ $output == *"    Username   tester"* ]]
-    [ ! -e "$TARGET/home/tester/nixos/hosts/desk/user.json" ]
+    [ ! -e "$TARGET/home/tester/succubi-os/hosts/desk/user.json" ]
     [[ $output == *"Found it: $T/age-key.txt"* ]]
     [[ $output == *"Found on the stick, in personal-secrets/: env."* ]]
     [[ $output == *"hosts/desk/hardware-configuration.nix: generated for this machine."* ]]
@@ -58,11 +58,11 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [ "$(cat "$T/chpasswd")" = $'tester:hash-of-secret\nroot:hash-of-secret' ]
     [ "$(stat -c %a "$TARGET/var/lib/sops-nix/key.txt")" = 400 ]
     [ "$(cat "$TARGET/home/tester/.config/sops/incoming/env")" = 'TOKEN=abc' ]
-    # ~/nixos is the patched copy: the disk picked, the key pinned, no age key in it.
-    v=$TARGET/home/tester/nixos/hosts/desk/variables.nix
+    # ~/succubi-os is the patched copy: the disk picked, the key pinned, no age key in it.
+    v=$TARGET/home/tester/succubi-os/hosts/desk/variables.nix
     grep -qF "disk = \"$D/disk/by-id/virtio-DISK1\";" "$v"
     grep -qF 'sshHostKey = "ssh-ed25519 AAAAFAKEKEY";' "$v"
-    grep -q virtio_blk "$TARGET/home/tester/nixos/hosts/desk/hardware-configuration.nix"
+    grep -q virtio_blk "$TARGET/home/tester/succubi-os/hosts/desk/hardware-configuration.nix"
     [ ! -e "$W/age-key.txt" ]
 }
 
@@ -76,9 +76,9 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [[ $output == *"User      maria"* ]]
     [[ $output == *"Set for maria and root."* ]]
     [ "$(cat "$T/chpasswd")" = $'maria:hash-of-secret\nroot:hash-of-secret' ]
-    [ "$(jq -c . "$TARGET/home/maria/nixos/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
+    [ "$(jq -c . "$TARGET/home/maria/succubi-os/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
     # The shared one is as it came.
-    cmp "$T/stick/nixos/user.json" "$TARGET/home/maria/nixos/user.json"
+    cmp "$T/stick/nixos/user.json" "$TARGET/home/maria/succubi-os/user.json"
     [ ! -e "$TARGET/home/tester" ]
 }
 
@@ -96,7 +96,7 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
     [[ $output == *"Not rebooting."* ]]
     [ "$(cat "$T/chpasswd")" = $'tester:hash-of-user-pw\nroot:hash-of-root-pw' ]
     [ ! -e "$TARGET/var/lib/sops-nix/key.txt" ]
-    grep -q '"system/secrets.nix"  # no age key found' "$TARGET/home/tester/nixos/hosts/desk/variables.nix"
+    grep -q '"system/secrets.nix"  # no age key found' "$TARGET/home/tester/succubi-os/hosts/desk/variables.nix"
 }
 
 @test "a whole install: a configuration that doesn't evaluate can be given up on, with nothing written" {

@@ -496,7 +496,7 @@ let
     text = ''
       # --check: only work out what a sync would do, without downloading
       # or deleting anything, and print it as JSON for the bar's update
-      # icon (nixos-updates, system/nix.nix), each name prefixed with its
+      # icon (succubi-updates, system/nix.nix), each name prefixed with its
       # folder ("Wallpapers/W7.jpg"):
       #   {"added": [names], "changed": [names], "removed": [names]}
       # or {"unavailable": true} when the Drive can't be reached.
@@ -632,7 +632,7 @@ let
       if [ $(( ''${#added[@]} + ''${#changed[@]} + ''${#removed[@]} )) -gt 0 ]; then
         # The bar's update icon counts these changes: it stops now. Fails
         # quietly over SSH, with no user bus.
-        systemctl --user start --no-block nixos-updates.service 2> /dev/null || true
+        systemctl --user start --no-block succubi-updates.service 2> /dev/null || true
       fi
 
       # A fresh install's first sync: no wallpaper chosen yet, so the

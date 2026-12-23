@@ -35,7 +35,7 @@ succubi-settings ssh-key remove 1             # the first key `show` lists
 The shell's settings window has the same on its **This computer** page (under System): a field each for the name, the time zone and the language, the SSH keys with one to add, and a Deploy button that says what's saved and not on the machine yet. A field saves when it's left, and a value that's refused says why under it. The page is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-settings/`) that runs `succubi-settings`, so the rules below are the same in both.
 
 - Each value is checked first: a time zone or language that doesn't exist is refused, with the ones close to what was typed.
-- It saves into `~/nixos/hosts/<this machine>/user.json`, so only this machine changes, and nothing is committed: on someone else's machine the file stays out of what they pull from me. `--all` (`succubi-settings --all timezone ...`) saves into the shared `user.json` instead, for every machine without a value of its own.
+- It saves into `~/succubi-os/hosts/<this machine>/user.json`, so only this machine changes, and nothing is committed: on someone else's machine the file stays out of what they pull from me. `--all` (`succubi-settings --all timezone ...`) saves into the shared `user.json` instead, for every machine without a value of its own.
 - Nothing changes on the machine until the next `deploy`; `show` says what's waiting for one, and so does the page, whose Deploy button rebuilds even with no commit waiting (`deploy-from-bar --rebuild`). A new language reaches the desktop at the next login.
 - The username isn't offered: the home folder and everything in it are named after it, so it's chosen once, when installing.
 - A setting the machine's `variables.nix` sets itself (the desktop's empty `sshAuthorizedKeys`) is changed there.
@@ -93,7 +93,7 @@ The built-in mic is an analog one on the Realtek codec (the webcam has none). In
 
 ## Adding a machine
 
-The easy way: run `fresh-install.sh` on it and pick "a new machine" ([installing.md](installing.md)). It asks for a name, starts from a copy of the closest existing machine's settings, fills in its hardware, and generates its `hardware-configuration.nix`. For a new machine its remote access question defaults to no: answer yes for one of yours that the desktop's `deploy-laptops` should reach. Commit the new `hosts/<name>/` from `~/nixos` afterwards.
+The easy way: run `fresh-install.sh` on it and pick "a new machine" ([installing.md](installing.md)). It asks for a name, starts from a copy of the closest existing machine's settings, fills in its hardware, and generates its `hardware-configuration.nix`. For a new machine its remote access question defaults to no: answer yes for one of yours that the desktop's `deploy-laptops` should reach. Commit the new `hosts/<name>/` from `~/succubi-os` afterwards.
 
 By hand:
 
@@ -104,4 +104,4 @@ By hand:
 ## Shared between machines
 
 - **The age key.** `secrets/secrets.yaml` is encrypted for one age key, so every machine needs that same key at `/var/lib/sops-nix/key.txt` ([secrets.md](secrets.md)). With a copy on the install stick, `fresh-install.sh` puts it there.
-- **The repo.** Every machine has all of `hosts/` in its `~/nixos`, but builds only its own.
+- **The repo.** Every machine has all of `hosts/` in its `~/succubi-os`, but builds only its own.

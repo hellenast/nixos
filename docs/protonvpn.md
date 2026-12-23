@@ -22,7 +22,7 @@ The rest of this page is the one-time setup, and how to swap in a new config lat
 ## 2. Encrypt it into secrets.yaml
 
 ```
-cd ~/nixos
+cd ~/succubi-os
 SOPS_AGE_KEY_FILE=/path/to/your/age/private/key sops secrets/secrets.yaml
 ```
 

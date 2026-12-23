@@ -19,14 +19,14 @@ let
   # button instead of Midnight's 65%. That rule names Midnight's element
   # loosely ([class*=childWrapper]), so a Discord update that renames
   # the class's hashed half doesn't lose it.
-  logoTheme = pkgs.runCommand "succubishell-logo.theme.css" { } ''
+  logoTheme = pkgs.runCommand "succubios-logo.theme.css" { } ''
     logo=$(${pkgs.gnused}/bin/sed 's|viewBox="0 0 64 64"|viewBox="2 10 60 52"|' ${../../system/branding/succubus.svg} \
       | ${pkgs.coreutils}/bin/base64 -w0)
     cat > $out <<EOF
     /**
-     * @name SuccubiShell logo
+     * @name SuccubiOS logo
      * @description The system's logo as the DMs button's icon, over Midnight (Caelestia).
-     * @author SuccubiShell
+     * @author SuccubiOS
      * @version 1.0.0
     */
     body {
@@ -75,9 +75,12 @@ in
     themes="$HOME/.config/vesktop/themes"
     dest="$HOME/.config/vesktop/settings/settings.json"
     $DRY_RUN_CMD mkdir -p "$themes"
-    if [ -z "''${DRY_RUN_CMD:-}" ]; then cat ${logoTheme} > "$themes/succubishell-logo.theme.css"; fi
+    if [ -z "''${DRY_RUN_CMD:-}" ]; then cat ${logoTheme} > "$themes/succubios-logo.theme.css"; fi
+    # The logo theme under the name it had before: its file goes, and so
+    # does its entry in the list below.
+    $DRY_RUN_CMD rm -f "$themes/succubishell-logo.theme.css"
     if [ -s "$dest" ]; then
-      $DRY_RUN_CMD ${pkgs.jq}/bin/jq '.enabledThemes = ((.enabledThemes // []) - ["caelestia.theme.css", "succubishell-logo.theme.css"] + ["caelestia.theme.css", "succubishell-logo.theme.css"])' "$dest" > "$dest.tmp" \
+      $DRY_RUN_CMD ${pkgs.jq}/bin/jq '.enabledThemes = ((.enabledThemes // []) - ["caelestia.theme.css", "succubios-logo.theme.css", "succubishell-logo.theme.css"] + ["caelestia.theme.css", "succubios-logo.theme.css"])' "$dest" > "$dest.tmp" \
         && $DRY_RUN_CMD mv "$dest.tmp" "$dest"
     fi
   '';

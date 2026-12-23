@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The scripts' mutation tests (tests/mutate.py): fresh-install.sh, deploy,
-# nixos-updates, nixos-pull, deploy-from-bar, steam-gamemode and succubi-settings
+# succubi-updates, succubi-pull, deploy-from-bar, steam-gamemode and succubi-settings
 # changed a little, one change at a time, to see whether a test notices each one.
 #
 #   tests/mutation.sh                 a sample: 100 mutants, a new seed

@@ -199,7 +199,7 @@ let
 
   beeperTemplate = ''
     /* Rendered by the caelestia CLI on every scheme change — see
-       modules/home/apps/beeper.nix in ~/nixos. Edits here last until the
+       modules/home/apps/beeper.nix in ~/succubi-os. Edits here last until the
        next scheme change; change the template there instead. */
     :root, body {
     ${lib.concatStrings (lib.mapAttrsToList (n: v: "  --${n}: ${v} !important;\n") tokens)}}

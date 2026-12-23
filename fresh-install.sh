@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fresh NixOS install from the live ISO, as unattended as it can be: every
+# Fresh SuccubiOS install from the live ISO, as unattended as it can be: every
 # question comes first, and after the wipe confirmation the only thing left
 # to type is the LUKS passphrase.
 #
@@ -57,7 +57,7 @@
 #      (installer/build-for.sh), then only puts it in place.
 #  12. Copies the collected tokens to ~/.config/sops/incoming, where `secrets init`
 #      takes them in after the first login (modules/home/secrets.nix),
-#      and the whole repo, .git included if the stick had it, to ~/nixos,
+#      and the whole repo, .git included if the stick had it, to ~/succubi-os,
 #      where `git status`/`git diff` show what this script changed (not a
 #      .git that only points at a repo elsewhere, as in a git worktree:
 #      that copy is installed without history). Carries
@@ -350,7 +350,7 @@ usage() {
     cat <<'EOF'
 Usage: sudo bash fresh-install.sh [options] [SOURCE]
 
-Installs NixOS from this repo onto a disk of your choice, from the live ISO.
+Installs SuccubiOS from this repo onto a disk of your choice, from the live ISO.
 It asks everything up front; nothing is written to any disk until you type
 YES.
 
@@ -434,7 +434,7 @@ setup() {
     # Its answers come from the keyboard; piped in (curl | bash), the
     # prompts would read the script itself.
     if ((!DRY_RUN)) && [[ ! -t 0 ]]; then die "Run it from a terminal: it has questions to ask."; fi
-    SRC_COPY=$WORK/repo     # the chosen copy, whole (becomes ~/nixos)
+    SRC_COPY=$WORK/repo     # the chosen copy, whole (becomes ~/succubi-os)
     CONFIG_DIR=$WORK/config # the one that's patched and built, without .git
     mkdir -p "$WORK"
     trap unmount_scans EXIT
@@ -762,7 +762,7 @@ find_repo() {
 }
 
 # Files copied off a FAT/exFAT stick all come out executable, which would
-# show up in ~/nixos as a mode change on every file. Restores the modes git
+# show up in ~/succubi-os as a mode change on every file. Restores the modes git
 # recorded, or plain 644 (755 for scripts) without git.
 fix_modes() {
     local dir=$1 entry asked=''
@@ -781,7 +781,7 @@ fix_modes() {
                 if [[ $entry == 100755\ * && -f $dir/${entry#*$'\t'} ]]; then chmod 755 "$dir/${entry#*$'\t'}"; fi
             done <"$WORK/modes"
         else
-            warn "Couldn't ask git for the file modes it recorded: only *.sh files are made executable, so \`git status\` in ~/nixos may show mode changes."
+            warn "Couldn't ask git for the file modes it recorded: only *.sh files are made executable, so \`git status\` in ~/succubi-os may show mode changes."
         fi
         rm -f "$WORK/modes"
     fi
@@ -819,7 +819,7 @@ age_key_files() {
 # An age private key kept in the repo folder on the stick (find_age_key
 # reads it from there) must not come along: the build copy is copied into
 # the world-readable Nix store when it's evaluated, and the whole copy
-# becomes ~/nixos, one `git add` away from a public repo.
+# becomes ~/succubi-os, one `git add` away from a public repo.
 strip_age_keys() {
     local dir=$1 file
     # Without -P the search would find nothing and say nothing, and the
@@ -841,7 +841,7 @@ strip_age_keys() {
 # instead, unless the file names a folder inside the repo folder
 # itself (git init --separate-git-dir), which comes along: the
 # pointer, which git writes as a full path, is then rewritten
-# relative to the copy, so it still works in ~/nixos.
+# relative to the copy, so it still works in ~/succubi-os.
 drop_foreign_git() {
     local copy=$1 source=$2
     local gitdir='' inside=''
@@ -1436,7 +1436,7 @@ find_age_key() {
 # makes it): where the tokens of the person the machine is for (an
 # ~/.npmrc, KEY=value lines) are collected before the old system is
 # erased. Next to the repo and not in it, so they never become part of
-# ~/nixos. They ride along in RAM and end up in the new home, for
+# ~/succubi-os. They ride along in RAM and end up in the new home, for
 # `secrets init` there (modules/home/secrets.nix).
 PERSONAL_NAMES=(env npmrc) # one file per entry of the secrets file
 PERSONAL_DIR=''            # the copy in RAM, when the stick had any
@@ -2236,7 +2236,7 @@ install_nixos() {
     local ram_gib cpus jobs=auto cores=0 tmp=${TARGET:?}/var/tmp/fresh-install
     local logs attempt log since status kernel damaged rebuilt=0 retried=0
     logs=$(install_logs)
-    step "Installing NixOS"
+    step "Installing SuccubiOS"
     # What it installs: the flake, built here, or the system another
     # machine built (no evaluation and nothing to build, then).
     local what=(--flake "$CONFIG_DIR#$HOST")
@@ -2403,13 +2403,13 @@ place_config() {
     local home=$TARGET/home/$USERNAME owner
     owner=$(awk -F: -v user="$USERNAME" '$1 == user { print $3 ":" $4 }' "$TARGET/etc/passwd")
     if [[ -z $owner ]]; then
-        warn "No user $USERNAME in the new system, so no ~/nixos."
+        warn "No user $USERNAME in the new system, so no ~/succubi-os."
         return 0
     fi
     if [[ ! -d $home ]]; then install -d -m 700 -o "${owner%:*}" -g "${owner#*:}" "$home"; fi
-    mkdir -p "$home/nixos"
-    cp -a "$SRC_COPY"/. "$home/nixos"/
-    cp -a "$CONFIG_DIR"/. "$home/nixos"/
+    mkdir -p "$home/succubi-os"
+    cp -a "$SRC_COPY"/. "$home/succubi-os"/
+    cp -a "$CONFIG_DIR"/. "$home/succubi-os"/
     # `deploy` builds what git has (docs/deploying.md), and a file git has
     # never heard of is left out: a new machine's hosts/<name>/ folder,
     # which this script has just written, would make the first deploy fail
@@ -2418,23 +2418,23 @@ place_config() {
     # Before the chown, which hands git's own files over too. On an ISO
     # without git it's fetched (run_git), and without the internet either,
     # the warning below says what to do by hand.
-    if [[ -e $home/nixos/.git ]]; then
+    if [[ -e $home/succubi-os/.git ]]; then
         local entry
         local -a tracked=('*.nix')
         for entry in flake.lock modules hosts secrets; do
-            if [[ -e $home/nixos/$entry ]]; then tracked+=("$entry"); fi
+            if [[ -e $home/succubi-os/$entry ]]; then tracked+=("$entry"); fi
         done
-        run_git -c safe.directory='*' -C "$home/nixos" add -N -- "${tracked[@]}" 2>/dev/null \
-            || warn "Couldn't tell git about the new files in ~/nixos; \`git add\` them there before the first \`deploy\`."
+        run_git -c safe.directory='*' -C "$home/succubi-os" add -N -- "${tracked[@]}" 2>/dev/null \
+            || warn "Couldn't tell git about the new files in ~/succubi-os; \`git add\` them there before the first \`deploy\`."
     fi
-    chown -R "$owner" "$home/nixos"
+    chown -R "$owner" "$home/succubi-os"
     if [[ -e $SRC_COPY/.git ]]; then
-        ok "/home/$USERNAME/nixos: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."
+        ok "/home/$USERNAME/succubi-os: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."
     else
         if [[ -n ${NO_HISTORY-} ]]; then
-            ok "/home/$USERNAME/nixos: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."
+            ok "/home/$USERNAME/succubi-os: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."
         else
-            ok "/home/$USERNAME/nixos: the repo as installed (the copy had no .git)."
+            ok "/home/$USERNAME/succubi-os: the repo as installed (the copy had no .git)."
         fi
     fi
 }
@@ -2512,7 +2512,7 @@ finish() {
 main() {
     parse_args "$@"
     setup
-    printf '%sFresh NixOS install.%s Questions first; nothing is written to any disk until you type YES.\n' "$BOLD" "$RESET"
+    printf '%sFresh SuccubiOS install.%s Questions first; nothing is written to any disk until you type YES.\n' "$BOLD" "$RESET"
     if ((DRY_RUN)); then info "Dry run: it stops before touching any disk."; fi
 
     check_uefi

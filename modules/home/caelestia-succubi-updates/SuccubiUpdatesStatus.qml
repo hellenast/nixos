@@ -16,10 +16,10 @@ Item {
     id: root
 
     required property color colour
-    // The popout shown on hover (bar/popouts/NixosUpdatesPopout.qml).
-    readonly property string name: "nixosupdates"
+    // The popout shown on hover (bar/popouts/SuccubiUpdatesPopout.qml).
+    readonly property string name: "succubiupdates"
 
-    readonly property bool upToDate: NixosUpdates.pending === 0 && !NixosUpdates.deploying
+    readonly property bool upToDate: SuccubiUpdates.pending === 0 && !SuccubiUpdates.deploying
 
     // Room above the icon for the badge's overhang. With an icon above
     // this one (the health icon, home/caelestia.nix), the gap to it is
@@ -37,7 +37,7 @@ Item {
 
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            text: NixosUpdates.deploying ? "sync" : "system_update_alt"
+            text: SuccubiUpdates.deploying ? "sync" : "system_update_alt"
             color: root.colour
             opacity: root.upToDate ? 0.4 : 1
 
@@ -52,8 +52,8 @@ Item {
         Rectangle {
             id: badge
 
-            opacity: NixosUpdates.pending > 0 ? 1 : 0
-            scale: NixosUpdates.pending > 0 ? 1 : 0.5
+            opacity: SuccubiUpdates.pending > 0 ? 1 : 0
+            scale: SuccubiUpdates.pending > 0 ? 1 : 0.5
             x: icon.x + icon.width - width * 2 / 3
             y: icon.y - height / 3
             width: Math.max(height, label.implicitWidth + 6)
@@ -75,7 +75,7 @@ Item {
                 id: label
 
                 anchors.centerIn: parent
-                text: NixosUpdates.pending > 99 ? "99+" : `${NixosUpdates.pending}`
+                text: SuccubiUpdates.pending > 99 ? "99+" : `${SuccubiUpdates.pending}`
                 color: Colours.palette.m3onPrimary
                 font.family: Tokens.font.label.small.family
                 font.pixelSize: 9
@@ -89,8 +89,8 @@ Item {
         Rectangle {
             id: dirtyDot
 
-            opacity: NixosUpdates.dirty ? 1 : 0
-            scale: NixosUpdates.dirty ? 1 : 0.5
+            opacity: SuccubiUpdates.dirty ? 1 : 0
+            scale: SuccubiUpdates.dirty ? 1 : 0.5
             width: 6
             height: 6
             radius: 3

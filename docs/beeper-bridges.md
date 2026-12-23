@@ -80,7 +80,7 @@ An Oracle Cloud Always Free VM (2 ARM cores, 12 GB), so the bridges don't depend
 
 ### Installing NixOS on it
 
-From `~/nixos`, with the VM's public IP as `$IP` (`path:` so files not yet in git are included):
+From `~/succubi-os`, with the VM's public IP as `$IP` (`path:` so files not yet in git are included):
 
 1. Check the disk matches `disk` in `server/variables.nix` (`/dev/sda` on A1): `ssh ubuntu@$IP lsblk`.
 2. Install — this wipes Ubuntu (`server/disko.nix`), builds the system on the VM itself, and reboots into NixOS:
@@ -92,7 +92,7 @@ From `~/nixos`, with the VM's public IP as `$IP` (`path:` so files not yet in gi
 Deploying changes, building on the server (the desktop can't build ARM binaries):
 
 ```
-nixos-rebuild switch --flake path:$HOME/nixos#hyena-cloud --target-host root@$IP --build-host root@$IP
+nixos-rebuild switch --flake path:$HOME/succubi-os#hyena-cloud --target-host root@$IP --build-host root@$IP
 ```
 
 ### Moving over from the desktop

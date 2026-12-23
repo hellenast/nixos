@@ -8,7 +8,7 @@
 # at startup. This catches those before the bump is merged, instead of on
 # the next `deploy`.
 #
-#   nix build ~/nixos#checks.x86_64-linux.desktop-boot -L
+#   nix build ~/succubi-os#checks.x86_64-linux.desktop-boot -L
 #
 # runs it here (docs/deploying.md). The screenshots it takes end up in
 # ./result.

@@ -348,7 +348,7 @@ in
       kebab = name: lib.concatMapStrings (c: if c != lib.toLower c then "-${lib.toLower c}" else c) (lib.stringToCharacters name);
     in ''
       /* Rendered by the caelestia CLI on every scheme change — see
-         modules/gaming/steam.nix in ~/nixos. */
+         modules/gaming/steam.nix in ~/succubi-os. */
       :root {
         --theme-color: "Matugen";
         /* The theme hue-rotates a few of its images by this; its built-in

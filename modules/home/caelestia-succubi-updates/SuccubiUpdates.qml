@@ -4,8 +4,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The commits in ~/nixos this machine hasn't deployed yet, as counted by the
-// nixos-updates user service (modules/system/nix.nix in ~/nixos), the
+// The commits in ~/succubi-os this machine hasn't deployed yet, as counted by the
+// succubi-updates user service (modules/system/nix.nix in ~/succubi-os), the
 // wallpaper changes waiting on Proton Drive (drive-sync --check), and
 // whether deploy-from-bar is deploying them right now. check() counts
 // again now, fetching from GitHub, instead of waiting for the timer.
@@ -35,7 +35,7 @@ Singleton {
     readonly property bool checking: checkProc.running
 
     // git pull + deploy; the password is asked by polkit's dialog. With
-    // rebuild, also when no commit is waiting: a setting saved in ~/nixos
+    // rebuild, also when no commit is waiting: a setting saved in ~/succubi-os
     // (the settings window's This computer page) is no commit.
     function deploy(rebuild = false): void {
         if (deploying)
@@ -63,11 +63,11 @@ Singleton {
     Process {
         id: checkProc
 
-        command: ["systemctl", "--user", "start", "nixos-updates.service"]
+        command: ["systemctl", "--user", "start", "succubi-updates.service"]
     }
 
     FileView {
-        path: `${Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`}/nixos-updates/status.json`
+        path: `${Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`}/succubi-updates/status.json`
         watchChanges: true
         printErrors: false
         onFileChanged: reload()

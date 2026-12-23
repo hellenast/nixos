@@ -5,9 +5,12 @@
 # count of commits not deployed yet that the bar shows (and deploys from
 # its popout's Deploy button).
 let
-  # Where `nixos-updates` writes the count of commits not deployed yet (read
+  # Sets $repo, this repo's folder, and $where, as messages name it.
+  repoDir = import ./repo-dir.nix;
+
+  # Where `succubi-updates` writes the count of commits not deployed yet (read
   # by the bar, home/caelestia.nix), and deploy-from-bar keeps its lock.
-  updatesState = "\${XDG_STATE_HOME:-$HOME/.local/state}/nixos-updates";
+  updatesState = "\${XDG_STATE_HOME:-$HOME/.local/state}/succubi-updates";
 
   # `deploy`'s root half: makes an already built system the current one,
   # as nixos-rebuild does after building (the boot entry, then
@@ -56,14 +59,14 @@ let
 
   # What the polkit dialog says when the bar deploys, instead of "run
   # /nix/store/...-deploy-system as the super user".
-  deployPolkitAction = pkgs.writeTextDir "share/polkit-1/actions/org.nixos.deploy.policy" ''
+  deployPolkitAction = pkgs.writeTextDir "share/polkit-1/actions/org.succubios.deploy.policy" ''
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
       "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
     <policyconfig>
-      <action id="org.nixos.deploy">
-        <description>Deploy ~/nixos</description>
-        <message>Deploying ~/nixos to this machine needs your password</message>
+      <action id="org.succubios.deploy">
+        <description>Deploy SuccubiOS</description>
+        <message>Deploying to this machine needs your password</message>
         <defaults>
           <allow_any>auth_admin</allow_any>
           <allow_inactive>auth_admin</allow_inactive>
@@ -133,7 +136,7 @@ let
     '';
   };
 
-  # `deploy`: builds this machine's system from ~/nixos, as you (no
+  # `deploy`: builds this machine's system from ~/succubi-os, as you (no
   # password), then switches to it (deploy-system, above), lists what
   # changed, and restarts the bar if it changed (restart-shell-if-changed,
   # above). It builds what git has: committed files plus changes to
@@ -161,14 +164,15 @@ let
     # nvd lists the packages added, removed and changed between two systems.
     runtimeInputs = [ pkgs.nvd pkgs.git pkgs.rsync pkgs.gnugrep pkgs.findutils pkgs.diffutils config.nix.package pkgs.coreutils ];
     text = ''
-      repo="$HOME/nixos"
+      ${repoDir.find}
+      ${repoDir.name}
       action="''${1:-switch}"
 
       case "$action" in
         switch|boot|test|dry-build) ;;
         -h|--help)
           echo "Usage: deploy [switch|boot|test|dry-build]"
-          echo "Builds this machine's system from ~/nixos and switches to it (default: switch)."
+          echo "Builds this machine's system from $where and switches to it (default: switch)."
           exit 0
           ;;
         *)
@@ -195,7 +199,7 @@ let
       # broken checkout, files owned by someone else), deploy stops here
       # with git's message rather than build something else.
       #
-      # A ~/nixos without .git (installed from the downloaded zip,
+      # A ~/succubi-os without .git (installed from the downloaded zip,
       # fresh-install.sh) is built from a copy of the folder. Not the
       # folder itself: what's built goes into the Nix store, which every
       # user can read, and git isn't there to leave out what .gitignore
@@ -279,9 +283,9 @@ let
 
       # Built from the copy: a flake.lock Nix updated there is kept, or
       # the update would be redone at every deploy. Only now that the
-      # build worked, and through a file next to it, so ~/nixos never
+      # build worked, and through a file next to it, so ~/succubi-os never
       # holds half a lock. Where the lock really is, if it's a symlink,
-      # and with the mode it had. Not if ~/nixos's own lock changed
+      # and with the mode it had. Not if ~/succubi-os's own lock changed
       # meanwhile (a `nix flake update` in another terminal): that one is
       # newer. Checked last, right before the rename; nothing can rule out
       # a change in the instant between the two.
@@ -335,12 +339,12 @@ let
       # sync above gets 15 minutes, the count 3 (it takes care of its own
       # steps too, and the service has the same limit).
       if [ -z "''${DEPLOY_FROM_BAR:-}" ]; then
-        bounded 3m systemctl --user start nixos-updates.service 2> /dev/null || true
+        bounded 3m systemctl --user start succubi-updates.service 2> /dev/null || true
       fi
     '';
   };
 
-  # `nixos-pull`: `git pull` for ~/nixos that also copes with the history
+  # `succubi-pull`: `git pull` for ~/succubi-os that also copes with the history
   # on GitHub being rewritten (a commit message reworded, commits
   # squashed), which a plain `git pull --ff-only` refuses for good on
   # every machine that had the old commits. The bar's Deploy button
@@ -357,14 +361,15 @@ let
   #   are stashed and put back. If anything conflicts, the rebase is
   #   undone and the checkout is left exactly as it was, with a message
   #   saying so: nothing is ever thrown away.
-  nixosPull = pkgs.writeShellApplication {
-    name = "nixos-pull";
+  succubiPull = pkgs.writeShellApplication {
+    name = "succubi-pull";
     runtimeInputs = [ pkgs.git pkgs.coreutils ];
     text = ''
-      repo="''${1:-$HOME/nixos}"
+      ${repoDir.find}
+      repo="''${1:-$repo}"
       cd "$repo"
       if ! upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null); then
-        echo "nixos-pull: $repo's branch has no upstream to pull from." >&2
+        echo "succubi-pull: $repo's branch has no upstream to pull from." >&2
         exit 1
       fi
       GIT_TERMINAL_PROMPT=0 git fetch --quiet "''${upstream%%/*}"
@@ -406,14 +411,14 @@ let
       else
         git rebase --abort 2> /dev/null || true
         intend add -N
-        echo "nixos-pull: local commits conflict with $upstream; nothing was changed." >&2
+        echo "succubi-pull: local commits conflict with $upstream; nothing was changed." >&2
         echo "Sort it out by hand: cd $repo && git rebase $upstream" >&2
         exit 1
       fi
     '';
   };
 
-  # `nixos-updates`: counts the commits in ~/nixos that this machine isn't
+  # `succubi-updates`: counts the commits in ~/succubi-os that this machine isn't
   # running yet: the ones on GitHub (fetched first) and the local ones
   # alike, since the commit the running system was built from (its
   # configurationRevision, see flake.nix). Writes the count and the newest
@@ -421,11 +426,11 @@ let
   # wallpaper changes waiting on Proton Drive. Run every two
   # hours by the user timer below, by `deploy` when it's done, and by the
   # popout's Check now.
-  nixosUpdates = pkgs.writeShellApplication {
-    name = "nixos-updates";
+  succubiUpdates = pkgs.writeShellApplication {
+    name = "succubi-updates";
     runtimeInputs = [ pkgs.git pkgs.jq pkgs.coreutils pkgs.util-linux ];
     text = ''
-      repo="$HOME/nixos"
+      ${repoDir.find}
       state="${updatesState}"
       mkdir -p "$state"
 
@@ -468,7 +473,7 @@ let
           fi
         fi
 
-        # After a rewrite on GitHub (system/nix.nix's nixos-pull), the
+        # After a rewrite on GitHub (system/nix.nix's succubi-pull), the
         # running commit is no longer in the history, and every commit
         # since the rewrite's start would count as not deployed, even the
         # ones only reworded. A rewrite that only rewords keeps each
@@ -518,19 +523,20 @@ let
   # `deploy-from-bar`: what the bar popout's Deploy button runs, and, with
   # --rebuild, the settings window's (home/caelestia-settings). With only
   # Drive changes (wallpapers) waiting, just drive-sync, unless it's
-  # --rebuild. Otherwise `nixos-pull` (git pull, rewrites on GitHub
+  # --rebuild. Otherwise `succubi-pull` (git pull, rewrites on GitHub
   # included), then
   # `deploy`, which asks for the password through polkit's dialog, since
   # there's no terminal. Says how it went in a notification, sent as
-  # SuccubiShell with the system's logo (system/branding.nix); the output goes
+  # SuccubiOS with the system's logo (system/branding.nix); the output goes
   # to the journal (journalctl --user -t deploy-from-bar). Started by the
   # shell itself rather than as a systemd unit, so it's inside the graphical
   # session and polkit knows which agent should ask.
   deployFromBar = pkgs.writeShellApplication {
     name = "deploy-from-bar";
-    runtimeInputs = [ deploy nixosUpdates nixosPull pkgs.git pkgs.jq pkgs.libnotify pkgs.util-linux pkgs.coreutils config.systemd.package ];
+    runtimeInputs = [ deploy succubiUpdates succubiPull pkgs.git pkgs.jq pkgs.libnotify pkgs.util-linux pkgs.coreutils config.systemd.package ];
     text = ''
-      repo="$HOME/nixos"
+      ${repoDir.find}
+      ${repoDir.name}
       state="${updatesState}"
       mkdir -p "$state"
       exec > >(systemd-cat -t deploy-from-bar) 2>&1
@@ -557,14 +563,14 @@ let
       finish() {
         trap - EXIT
         exec 9>&-
-        timeout 3m nixos-updates || mark false
+        timeout 3m succubi-updates || mark false
       }
       trap finish EXIT
 
       # The bar says "Deploying..." right away: just that one field in the
       # status file, not a full recount, which fetches from GitHub and
       # lists the Proton Drive wallpapers (about 8 seconds). Written in
-      # place, as nixos-updates does, since the bar watches the file. What
+      # place, as succubi-updates does, since the bar watches the file. What
       # follows acts on the count the popout showed when Deploy was
       # clicked; the recount at the end (finish, above) brings it up to
       # date.
@@ -572,7 +578,7 @@ let
 
       # Only Drive files waiting (no commit to deploy): no rebuild and no
       # password, just drive-sync. Not with --rebuild: the settings
-      # window's Deploy, after a change saved in ~/nixos that no count
+      # window's Deploy, after a change saved in ~/succubi-os that no count
       # shows (succubi-settings, system/settings.nix).
       if [ "''${1-}" != --rebuild ] \
         && [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
@@ -583,7 +589,7 @@ let
         if [ "$rc" -eq 0 ]; then
           echo "$out"
           finish
-          notify-send -a SuccubiShell -i succubus "Synced from Proton Drive" "$out"
+          notify-send -a SuccubiOS -i succubus "Synced from Proton Drive" "$out"
           exit 0
         fi
         # Out of time: it ends here, rather than going on to a rebuild
@@ -592,16 +598,16 @@ let
           echo "$out"
           echo "drive-sync was stopped after 15 minutes."
           finish
-          notify-send -a SuccubiShell -i succubus -u critical "Proton Drive sync stopped" "It was still going after 15 minutes. Deploy again to carry on."
+          notify-send -a SuccubiOS -i succubus -u critical "Proton Drive sync stopped" "It was still going after 15 minutes. Deploy again to carry on."
           exit 1
         fi
       fi
 
-      # Nothing to pull into a ~/nixos without .git (deploy, above).
+      # Nothing to pull into a ~/succubi-os without .git (deploy, above).
       if [ -e "$repo/.git" ]; then
-        if ! out=$(nixos-pull "$repo" 2>&1); then
+        if ! out=$(succubi-pull "$repo" 2>&1); then
           echo "$out"
-          notify-send -a SuccubiShell -i succubus -u critical "Deploy: git pull failed" "$out"
+          notify-send -a SuccubiOS -i succubus -u critical "Deploy: git pull failed" "$out"
           exit 1
         fi
         echo "$out"
@@ -609,9 +615,9 @@ let
 
       if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
         finish
-        notify-send -a SuccubiShell -i succubus "Deployed" "This machine runs the latest ~/nixos."
+        notify-send -a SuccubiOS -i succubus "Deployed" "This machine runs the latest $where."
       else
-        notify-send -a SuccubiShell -i succubus -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
+        notify-send -a SuccubiOS -i succubus -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
         exit 1
       fi
     '';
@@ -621,7 +627,7 @@ in
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   # The scripts above, for their tests to get at (tests/scripts.nix).
-  system.build.deployTools = { inherit deploy deploySystem nixosUpdates nixosPull deployFromBar; };
+  system.build.deployTools = { inherit deploy deploySystem succubiUpdates succubiPull deployFromBar; };
   nixpkgs.config.allowUnfree = true;
 
   # Room for 256 MiB of downloads waiting to be unpacked into the store,
@@ -698,19 +704,19 @@ in
 
   # deploy-system too: deploy-laptops (system/ssh.nix) runs the one in the
   # system it has just copied over.
-  environment.systemPackages = [ deploy deploySystem nixosUpdates nixosPull deployFromBar deployPolkitAction restartShell ];
+  environment.systemPackages = [ deploy deploySystem succubiUpdates succubiPull deployFromBar deployPolkitAction restartShell ];
 
-  systemd.user.services.nixos-updates = {
-    description = "Count the ~/nixos commits not deployed on this machine";
+  systemd.user.services.succubi-updates = {
+    description = "Count the ~/succubi-os commits not deployed on this machine";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${nixosUpdates}/bin/nixos-updates";
+      ExecStart = "${succubiUpdates}/bin/succubi-updates";
       # A oneshot has no start limit by default, and deploy waits for
       # this one.
       TimeoutStartSec = "3min";
     };
   };
-  systemd.user.timers.nixos-updates = {
+  systemd.user.timers.succubi-updates = {
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnStartupSec = "1min";

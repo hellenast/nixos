@@ -38,7 +38,7 @@ in
 
   # Only the file's name; the volume label the ISO finds itself by at boot
   # stays the stock one.
-  image.baseName = lib.mkForce "nixos-hyena-installer-${pkgs.stdenv.hostPlatform.system}";
+  image.baseName = lib.mkForce "succubios-installer-${pkgs.stdenv.hostPlatform.system}";
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 

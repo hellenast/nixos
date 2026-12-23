@@ -26,7 +26,7 @@ Only the personal Claude config (`~/.claude`) is wired up. An environment's Clau
 
 ## How the memory is organised
 
-- **Per project**: a git checkout is a project, named after its `origin` remote, so `~/nixos` is the same project on every machine. This repo's `.ai-memory.toml` keeps it under the name it had on GitHub before it was renamed, where its memory already is. A folder that isn't a checkout is named after the folder.
+- **Per project**: a git checkout is a project, named after its `origin` remote, so `~/succubi-os` is the same project on every machine. This repo's `.ai-memory.toml` keeps it under the name it had on GitHub before it was renamed, where its memory already is. A folder that isn't a checkout is named after the folder.
 - **The profile**: preferences that hold in every project (commit authorship, words that never go in a public repo, the shell being fish...). It's shown to Claude at the start of every session.
 - Memory ages: pages nobody uses fade from search results over time, more slowly the more they're used. Pages saved as pinned never fade, and nothing is ever deleted outright.
 - No LLM is configured on the server, so it uses no API key and costs nothing. Session write-ups are built without one: a bit more literal than an LLM's summary would be.
@@ -52,7 +52,7 @@ The wiki and its index live in `/var/lib/ai-memory` on the desktop, which the ni
 On any machine with this repo:
 
 ```fish
-cd ~/nixos
+cd ~/succubi-os
 set t (openssl rand -hex 32)
 printf 'ai-memory-env: AI_MEMORY_AUTH_TOKEN=%s\nai-memory-token: %s\n' $t $t > /tmp/aim.yaml
 sops --filename-override secrets/ai-memory.yaml -e /tmp/aim.yaml > secrets/ai-memory.yaml

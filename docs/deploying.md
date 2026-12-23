@@ -2,7 +2,7 @@
 
 ## Deploying
 
-The system is built straight from the git repo in `~/nixos`. The `deploy` command (`modules/system/nix.nix`) builds it, switches to it, and then lists the packages that were added, removed or changed version:
+The system is built straight from the git repo in `~/succubi-os`. The `deploy` command (`modules/system/nix.nix`) builds it, switches to it, and then lists the packages that were added, removed or changed version:
 
 ```
 deploy              # build and switch to it now
@@ -18,12 +18,12 @@ Run it as your own user. The build runs as you, with no password; only the switc
 - The commit goes into the system: `nixos-version --configuration-revision` shows it, with `-dirty` after it when the build included uncommitted changes. The bar's count starts from it.
 - It builds the `nixosConfigurations` entry named after the machine's hostname: its folder in `hosts/` ([machines.md](machines.md)).
 - `/etc/nixos` isn't used anymore. Earlier deploys built from a copy there, and installs from before the installer stopped writing one have it. It's harmless, and `sudo rm -rf /etc/nixos` clears it.
-- A `~/nixos` with no `.git` (installed from the downloaded zip) is built from a copy of the folder, without what `.gitignore` lists or any file holding an age key: what's built goes into the Nix store, which every user can read. If a build that worked updated `flake.lock`, the new one is copied back. It has no commits, so the bar has nothing to count.
+- A `~/succubi-os` with no `.git` (installed from the downloaded zip) is built from a copy of the folder, without what `.gitignore` lists or any file holding an age key: what's built goes into the Nix store, which every user can read. If a build that worked updated `flake.lock`, the new one is copied back. It has no commits, so the bar has nothing to count.
 
 By hand, which is also how the first deploy goes on a machine that doesn't have the command yet:
 
 ```
-nixos-rebuild switch --flake ~/nixos# --elevate sudo
+nixos-rebuild switch --flake ~/succubi-os# --elevate sudo
 ```
 
 `--elevate sudo` builds as you and only uses `sudo` for the switch. Run as root instead (`sudo nixos-rebuild ...`), git can refuse the repo, which belongs to your user.
@@ -37,41 +37,54 @@ deploy-laptops                      # every machine in hosts/ but the desktop
 deploy-laptops hyena-lt-intel       # only the ones named
 ```
 
-For each one it runs `nixos-pull` (below) in the laptop's `~/nixos`, builds the pulled commit's system on the desktop, copies it over, and switches the laptop to it as root, through the SSH key the desktop already logs in with ([machines.md](machines.md)). hyena-lt-intel, with its 3.5 GiB, never builds a big system itself. Push first: the laptops pull from GitHub.
+For each one it runs `succubi-pull` (below) in the laptop's `~/succubi-os`, builds the pulled commit's system on the desktop, copies it over, and switches the laptop to it as root, through the SSH key the desktop already logs in with ([machines.md](machines.md)). hyena-lt-intel, with its 3.5 GiB, never builds a big system itself. Push first: the laptops pull from GitHub.
 
 - The laptops have no fixed address. Each one announces its name over mDNS, so it's asked for as `<name>.local` first; one that doesn't answer that way is looked for by asking every address on the home network with SSH open for its hostname. A laptop that's off, asleep or on another network is reported and skipped: away from the home Wi-Fi, its SSH port is closed (`modules/network/home-network.nix`).
 - It only accepts a laptop that answers with the host key pinned in its `hosts/<name>/variables.nix` (`sshHostKey`), whatever its address or the name it claims. A laptop without one is skipped with the command that prints its key; a reinstalled laptop gets a new key, which `fresh-install.sh` pins by itself (commit, push, deploy the desktop).
 - A pull that fails (local commits on the laptop that conflict with GitHub's) skips that laptop.
 - A laptop already running that commit's system is skipped. Both sides build from git, so the laptop's own `deploy` of a commit and `deploy-laptops`' give the same system.
-- A laptop whose `~/nixos` has uncommitted changes to tracked files is skipped, and says so: the desktop builds the commit alone, and switching to that would take those changes out of the running system. Commit or discard them there, or run its own `deploy`.
+- A laptop whose `~/succubi-os` has uncommitted changes to tracked files is skipped, and says so: the desktop builds the commit alone, and switching to that would take those changes out of the running system. Commit or discard them there, or run its own `deploy`.
 - If the build on the desktop fails, the laptop is skipped; its own `deploy` can still build it.
 
 ### When GitHub's history is rewritten
 
-Rewording or squashing commits that were already pushed (and force-pushing them) leaves every machine's `~/nixos` with the old commits, and a plain `git pull --ff-only` then refuses for good. The Deploy button and `deploy-laptops` pull with `nixos-pull` instead (`modules/system/nix.nix`), which also works by hand (`nixos-pull`):
+Rewording or squashing commits that were already pushed (and force-pushing them) leaves every machine's `~/succubi-os` with the old commits, and a plain `git pull --ff-only` then refuses for good. The Deploy button and `deploy-laptops` pull with `succubi-pull` instead (`modules/system/nix.nix`), which also works by hand (`succubi-pull`):
 
 - Behind GitHub: a fast-forward, as usual.
 - Both sides moved: the local commits are rebased onto GitHub's. Commits whose changes are already there are dropped, which after a rewrite is every old copy, and commits that exist only on that machine are kept on top. Uncommitted changes are stashed and put back. So are the files git only knows as to be added (a machine's own `user.json`, a new machine's folder), which would otherwise stop the stash.
-- A conflict: the rebase is undone, nothing changes, and it says so; `cd ~/nixos && git rebase origin/main` sorts it out by hand.
+- A conflict: the rebase is undone, nothing changes, and it says so; `cd ~/succubi-os && git rebase origin/main` sorts it out by hand.
 
 The bar's count copes too: the running system's commit is gone from the history after a rewrite, so the commit with the same files stands in for it, and commits that were only reworded don't show as not deployed.
 
 ### What's not deployed yet
 
-Every machine counts the commits in its `~/nixos` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit the running system was built from. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!", with a **Check now** button that checks GitHub right away instead of waiting for the timer.
+Every machine counts the commits in its `~/succubi-os` that it hasn't deployed: the ones on GitHub and the ones made or pulled locally, since the commit the running system was built from. The bar shows the count as a badge on an icon, the last of the status icons (under the Bluetooth ones); with nothing to deploy, the icon stays, without the badge. Hovering it lists the newest commits, or says "Up to date!", with a **Check now** button that checks GitHub right away instead of waiting for the timer.
 
-**Clicking it deploys them**: `deploy-from-bar` runs `nixos-pull` (below), then `deploy`, which asks for the password in polkit's dialog as soon as the pull is done, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification from SuccubiShell, with the system's logo, says how it went; the pulse stops, the buttons come back and "Deployed" is said only once the badge and the list are gone. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
+**Clicking it deploys them**: `deploy-from-bar` runs `succubi-pull` (below), then `deploy`, which asks for the password in polkit's dialog as soon as the pull is done, the same one NetworkManager and GNOME Disks use. The icon pulses while it runs, and a notification from SuccubiOS, with the system's logo, says how it went; the pulse stops, the buttons come back and "Deployed" is said only once the badge and the list are gone. The output goes to the journal: `journalctl --user -t deploy-from-bar`. A pull that can't fast-forward (local changes or unpushed commits) stops it, and the notification shows git's message. On the desktop the click deploys only the desktop; `deploy-laptops` is still how the laptops get it from there.
 
 **Files on Proton Drive count too**: the same check asks Proton Drive what `drive-sync` would do ([theming.md](theming.md#wallpapers-proton-drive-drive-sync)), without downloading anything. Wallpapers added, changed or deleted in the Drive's Wallpapers folder add to the badge, and the popout says how many. With only those waiting (no commit to deploy), Deploy just brings them down: no rebuild, no password.
 
-- `nixos-updates` (`modules/system/nix.nix`) counts them: every two hours from a user timer (it fetches from GitHub first), and at the end of each `deploy`, which waits for the count: when the prompt comes back, the badge is already gone. **Check now**, or `systemctl --user start nixos-updates`, counts now.
+- `succubi-updates` (`modules/system/nix.nix`) counts them: every two hours from a user timer (it fetches from GitHub first), and at the end of each `deploy`, which waits for the count: when the prompt comes back, the badge is already gone. **Check now**, or `systemctl --user start succubi-updates`, counts now.
 - It counts from the commit the running system was built from (`nixos-version --configuration-revision`), so booting an older generation or deploying another way counts right too. A system from before the revision was recorded counts from what the old `deploy` wrote down, else from the checkout.
 - Uncommitted changes aren't counted, only commits. When the running system was built with some, the popout says "Running uncommitted changes".
-- The icon is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-nixos-updates/`), not a `statusIcons` entry in shell.json, so machines with an existing shell.json get it too.
+- The icon is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-succubi-updates/`), not a `statusIcons` entry in shell.json, so machines with an existing shell.json get it too.
 
-The cloud server and the Raspberry Pi deploy differently, over SSH from `~/nixos` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud), [raspberry-pi.md](raspberry-pi.md#deploying-changes)).
+The cloud server and the Raspberry Pi deploy differently, over SSH from `~/succubi-os` ([beeper-bridges.md](beeper-bridges.md#the-cloud-server-hyena-cloud), [raspberry-pi.md](raspberry-pi.md#deploying-changes)).
 
 After the first deploy on a new machine, log out and back in once: group memberships (`docker`, `libvirtd`, `wheel`, ...) only take effect on the next login.
+
+### Moving from `~/nixos`
+
+The repo was called `nixos`, and machines installed back then have it in `~/nixos`. Every command here (`deploy`, `succubi-pull`, `succubi-updates`, `succubi-settings`, `deploy-laptops`, `update-flake.sh`) looks in `~/succubi-os` first and in `~/nixos` when that doesn't exist (`modules/system/repo-dir.nix`), so such a machine goes on working as it is. To move it, whenever suits:
+
+```
+mv ~/nixos ~/succubi-os
+git -C ~/succubi-os remote set-url origin https://github.com/hellenast/succubi-os.git
+```
+
+The second line is for the remote, which still names the old repo; GitHub forwards it, for as long as no new repo takes the old name. Things that remember the folder by its path need pointing at the new one: an editor's open workspace, a terminal sitting in it, Claude Code's own history for it (its shared memory doesn't mind: [ai-memory.md](ai-memory.md#how-the-memory-is-organised)).
+
+Three commands changed name with the repo: `nixos-pull` is `succubi-pull`, `nixos-updates` is `succubi-updates` (so is its user service and timer), and the folder its count is kept in is `~/.local/state/succubi-updates`; the old `~/.local/state/nixos-updates` can be deleted. A laptop still on a system from before gets its first `deploy-laptops` through the old names, which the desktop tries when it doesn't find the new ones.
 
 ### Moving from the old flat layout
 
@@ -97,13 +110,13 @@ What a build job has to build itself (this repo's own and patched packages, and 
 The same checks for one machine, here, before pushing. The evaluation (about ten seconds):
 
 ```
-nix eval --raw ~/nixos#nixosConfigurations.hyena-lt-ryzen-nvidia.config.system.build.toplevel.drvPath
+nix eval --raw ~/succubi-os#nixosConfigurations.hyena-lt-ryzen-nvidia.config.system.build.toplevel.drvPath
 ```
 
 It prints a `/nix/store/...drv` path when all is well, and the error otherwise. The build, without switching to it (another machine's too, as long as it's the same kind of CPU; the ARM ones need the emulation from `modules/system/nix.nix` and take hours that way):
 
 ```
-nix build --no-link ~/nixos#nixosConfigurations.hyena.config.system.build.toplevel
+nix build --no-link ~/succubi-os#nixosConfigurations.hyena.config.system.build.toplevel
 ```
 
 Files not yet added to git aren't seen by either: `git add` them first.
@@ -117,13 +130,13 @@ The VM boots the same modules `deploy` builds the desktop from, with only what a
 To run it here (it needs KVM, which every machine here has; the first run builds the desktop's whole system, later ones only what changed; the test itself takes about two and a half minutes):
 
 ```
-nix build ~/nixos#checks.x86_64-linux.desktop-boot -L
+nix build ~/succubi-os#checks.x86_64-linux.desktop-boot -L
 ```
 
 `-L` shows the VM's console and the test's steps as they go. When it passes, `result/` has the screenshot (`desktop.png`). When it fails, the log ends with what was wrong: the failed units, with their journal, or the step that timed out. To get the screenshots of a failed run too, build the test's driver and run it directly, as GitHub does:
 
 ```
-nix build ~/nixos#checks.x86_64-linux.desktop-boot.driver -o /tmp/boot-test
+nix build ~/succubi-os#checks.x86_64-linux.desktop-boot.driver -o /tmp/boot-test
 mkdir -p /tmp/boot-test-output
 /tmp/boot-test/bin/nixos-test-driver --output_directory /tmp/boot-test-output
 ```
@@ -132,12 +145,12 @@ On GitHub, the screenshots are an artifact of the run ("desktop-boot-screenshots
 
 ### The scripts' tests
 
-`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks, its options, the edits it makes to a machine's `variables.nix`, and the module picker: the dependencies it follows and the `disabledModules` it writes), the installer as a whole on a made-up machine (under Coverage, below), and `deploy`, `nixos-updates`, `nixos-pull`, `deploy-from-bar`, `steam-gamemode` (the watcher that turns GameMode on for Steam's games, with a made-up process table) and `succubi-settings` (every value it takes or refuses, and the `user.json` it writes) as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/nixos` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
+`tests/scripts/*.bats` test the scripts that are easy to break and awkward to try by hand: `fresh-install.sh`'s functions (which files hold an age key, the file modes it restores, what it does with a `.git` that points elsewhere, the key it picks, its options, the edits it makes to a machine's `variables.nix`, and the module picker: the dependencies it follows and the `disabledModules` it writes), the installer as a whole on a made-up machine (under Coverage, below), and `deploy`, `succubi-updates`, `succubi-pull`, `deploy-from-bar`, `steam-gamemode` (the watcher that turns GameMode on for Steam's games, with a made-up process table) and `succubi-settings` (every value it takes or refuses, and the `user.json` it writes) as the desktop's system has them. Each test runs in a folder of its own, with a made-up `~/succubi-os` and stand-ins for everything a script would change or reach: `nix`, the password prompt and the root half, GitHub (a bare repo next to it), Proton Drive, the notifications. Nothing is built, switched or asked a password, so it takes seconds.
 
 To run them here:
 
 ```
-nix build ~/nixos#checks.x86_64-linux.scripts -L
+nix build ~/succubi-os#checks.x86_64-linux.scripts -L
 ```
 
 Each test prints a line, `ok` or `not ok` with what it expected. A script's new behaviour gets a test in the file named after it; `tests/scripts/helpers.bash` explains the stand-ins. The module picker's tests (`fresh-install-modules.bats`) run on the repo's own module lists and machines, so they also fail when those stop agreeing with each other: a module in `modules/default.nix` that `docs/modules.md` doesn't describe, a rule in the installer (`REQUIRED_MODULES`, `MODULE_NEEDS`) naming a module that's gone, a machine whose `disabledModules` leaves out something another of its modules needs.
@@ -147,7 +160,7 @@ Each test prints a line, `ok` or `not ok` with what it expected. A script's new 
 Which lines of those scripts the tests reach:
 
 ```
-nix build ~/nixos#scripts-coverage -L
+nix build ~/succubi-os#scripts-coverage -L
 xdg-open result/index.html
 ```
 
@@ -183,9 +196,9 @@ GitHub tries 150 mutants on every run, a different sample each time (the run's n
 The machines in `hosts/` only ever try three selections of modules, and the installer's picker allows any other. `tests/random-machine.sh` makes up machines the way the installer sets up a new one (through its own functions): it starts from one of the real machines' settings, picks the hardware at random (laptop or not, CPU, GPUs, with or without the age key), tosses a coin for every module the picker offers, keeping the picker's dependencies, and evaluates the whole system, as the installer does before it wipes a disk. Every module is on in about half of the machines and off in the other half, next to a different set of others each time, so over the runs each one gets tried with and without each of the others. It catches a module that only evaluates with another one on, or only on a laptop, or only with the secrets there. Nothing is built: a machine takes about half a minute.
 
 ```
-~/nixos/tests/random-machine.sh          # four machines
-~/nixos/tests/random-machine.sh -n 20    # twenty
-~/nixos/tests/random-machine.sh 2003     # the machine with seed 2003, again
+~/succubi-os/tests/random-machine.sh          # four machines
+~/succubi-os/tests/random-machine.sh -n 20    # twenty
+~/succubi-os/tests/random-machine.sh 2003     # the machine with seed 2003, again
 ```
 
 Each machine is named by its seed, and the same seed makes the same machine as long as the repo's modules and machines haven't changed. One that doesn't evaluate prints the end of the error, its `variables.nix` and the command that makes it again; on GitHub, when one fails, the run's machines (each one's `variables.nix` and evaluation log) are an artifact of the run ("random-machines"). The fix is usually one of two: make the module work without the other (an `or` default, a `lib.mkIf`), or, when it can't, say that it needs it, in `MODULE_NEEDS` in `fresh-install.sh` and next to its line in `modules/default.nix`.
@@ -213,7 +226,7 @@ Two settings on GitHub make this work (Settings > Actions > General): **"Allow G
 **Flatpaks update themselves** via nix-flatpak's timers — no action needed:
 - System-wide apps (Sober, Amazfish): daily, plus a catch-up on every boot except with `lowMemory`, where the daily run (which catches up at boot after a missed midnight) is all (`modules/desktop/flatpak.nix`). Sober refuses to launch on a stale build, hence the frequency.
 
-**Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on the machines by itself — a bad bump is worth reviewing, and deploying needs `sudo` anyway. Every Monday GitHub opens a pull request with the bump, already built and boot-tested ([Flake input bumps](#flake-input-bumps)); merging it and running `deploy` is the update. To bump by hand instead, `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/nixos` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
+**Everything else** (nixpkgs, home-manager, caelestia-shell/cli, browsers, NixVirt, ...) is pinned in `flake.lock` and does *not* update on the machines by itself — a bad bump is worth reviewing, and deploying needs `sudo` anyway. Every Monday GitHub opens a pull request with the bump, already built and boot-tested ([Flake input bumps](#flake-input-bumps)); merging it and running `deploy` is the update. To bump by hand instead, `update-flake.sh` (installed to `~/.local/bin`) runs `nix flake update` in `~/succubi-os` and shows the `flake.lock` diff; run `deploy` afterwards once it looks fine.
 
 **Manually pinned sources** move only when their rev/hash is edited by hand, after reading the new version — `nix flake update` leaves them alone, because the rev is in the `.nix` file itself rather than only in `flake.lock`:
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# `nixos-pull` (modules/system/nix.nix): git pull that copes with a
+# `succubi-pull` (modules/system/nix.nix): git pull that copes with a
 # rewritten history on GitHub and never throws anything away.
 
 load helpers
@@ -8,20 +8,20 @@ setup() {
     common_setup
     origin_and_clone
     other_clone
-    repo=$HOME/nixos
+    repo=$HOME/succubi-os
     pull=$(testable "$TOOL_PULL")
 }
 
 head_of() { git -C "$1" rev-parse HEAD; }
 subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
 
-@test "nixos-pull: already up to date" {
+@test "succubi-pull: already up to date" {
     run "$pull"
     [ "$status" -eq 0 ]
     [[ $output == *"Already up to date."* ]]
 }
 
-@test "nixos-pull: behind GitHub: fast-forwards" {
+@test "succubi-pull: behind GitHub: fast-forwards" {
     commit "$T/other" second
     git -C "$T/other" push --quiet 2>/dev/null
     run "$pull"
@@ -30,7 +30,7 @@ subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
     [ "$(head_of "$repo")" = "$(head_of "$T/other")" ]
 }
 
-@test "nixos-pull: ahead only: nothing to pull" {
+@test "succubi-pull: ahead only: nothing to pull" {
     commit "$repo" local-one
     before=$(head_of "$repo")
     run "$pull"
@@ -39,7 +39,7 @@ subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
     [ "$(head_of "$repo")" = "$before" ]
 }
 
-@test "nixos-pull: takes the folder as an argument" {
+@test "succubi-pull: takes the folder as an argument" {
     commit "$T/other" second
     git -C "$T/other" push --quiet 2>/dev/null
     mv "$repo" "$T/moved"
@@ -48,14 +48,14 @@ subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
     [ "$(head_of "$T/moved")" = "$(head_of "$T/other")" ]
 }
 
-@test "nixos-pull: a branch with no upstream" {
+@test "succubi-pull: a branch with no upstream" {
     git -C "$repo" checkout --quiet -b lonely
     run "$pull"
     [ "$status" -eq 1 ]
     [[ $output == *"has no upstream to pull from"* ]]
 }
 
-@test "nixos-pull: a commit reworded on GitHub replaces the old copy" {
+@test "succubi-pull: a commit reworded on GitHub replaces the old copy" {
     commit "$T/other" second
     git -C "$T/other" push --quiet 2>/dev/null
     run "$pull"
@@ -68,7 +68,7 @@ subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
     [ "$(subjects)" = "second, reworded,first" ]
 }
 
-@test "nixos-pull: commits made on two machines: the local one is kept on top" {
+@test "succubi-pull: commits made on two machines: the local one is kept on top" {
     commit "$T/other" from-elsewhere
     git -C "$T/other" push --quiet 2>/dev/null
     commit "$repo" local-one other-file
@@ -78,7 +78,7 @@ subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
     [ "$(subjects)" = "local-one,from-elsewhere,first" ]
 }
 
-@test "nixos-pull: uncommitted changes survive a rebase" {
+@test "succubi-pull: uncommitted changes survive a rebase" {
     commit "$T/other" from-elsewhere
     git -C "$T/other" push --quiet 2>/dev/null
     commit "$repo" local-one other-file
@@ -98,7 +98,7 @@ to_be_added() {
     git -C "$repo" add -N hosts/here/user.json "a file"
 }
 
-@test "nixos-pull: files git only knows as to be added survive a rebase, still to be added" {
+@test "succubi-pull: files git only knows as to be added survive a rebase, still to be added" {
     commit "$T/other" from-elsewhere
     git -C "$T/other" push --quiet 2>/dev/null
     commit "$repo" local-one other-file
@@ -114,7 +114,7 @@ to_be_added() {
  M other-file' ]
 }
 
-@test "nixos-pull: a history rewritten on GitHub, with nothing here but a file to be added" {
+@test "succubi-pull: a history rewritten on GitHub, with nothing here but a file to be added" {
     commit "$T/other" second
     git -C "$T/other" push --quiet 2>/dev/null
     run "$pull"
@@ -128,7 +128,7 @@ to_be_added() {
  A hosts/here/user.json' ]
 }
 
-@test "nixos-pull: a conflict leaves the files to be added as they were" {
+@test "succubi-pull: a conflict leaves the files to be added as they were" {
     commit "$T/other" theirs
     git -C "$T/other" push --quiet 2>/dev/null
     commit "$repo" ours
@@ -142,7 +142,7 @@ to_be_added() {
  A hosts/here/user.json' ]
 }
 
-@test "nixos-pull: a conflict changes nothing" {
+@test "succubi-pull: a conflict changes nothing" {
     commit "$T/other" theirs
     git -C "$T/other" push --quiet 2>/dev/null
     commit "$repo" ours
@@ -153,4 +153,25 @@ to_be_added() {
     [ "$(head_of "$repo")" = "$before" ]
     [ -z "$(git -C "$repo" status --porcelain)" ]
     [ ! -d "$repo/.git/rebase-merge" ] && [ ! -d "$repo/.git/rebase-apply" ]
+}
+
+@test "succubi-pull: a machine that still has the repo as ~/nixos is pulled there" {
+    commit "$T/other" second
+    git -C "$T/other" push --quiet 2>/dev/null
+    mv "$repo" "$HOME/nixos"
+    run "$pull"
+    [ "$status" -eq 0 ]
+    [[ $output == *"Updated to"* ]]
+    [ "$(head_of "$HOME/nixos")" = "$(head_of "$T/other")" ]
+}
+
+@test "succubi-pull: the folder it's given, whichever of the two exist" {
+    commit "$T/other" second
+    git -C "$T/other" push --quiet 2>/dev/null
+    git clone --quiet "$T/origin" "$HOME/nixos" 2>/dev/null
+    git -C "$HOME/nixos" reset --quiet --hard HEAD~1
+    run "$pull" "$HOME/nixos"
+    [ "$status" -eq 0 ]
+    [ "$(head_of "$HOME/nixos")" = "$(head_of "$T/other")" ]
+    [ "$(head_of "$repo")" != "$(head_of "$T/other")" ]
 }

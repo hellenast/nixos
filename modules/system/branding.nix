@@ -1,7 +1,7 @@
 { pkgs, ... }:
 
-# The system's logo: a succubus symbol (./branding/succubus.svg) in place of
-# the NixOS snowflake.
+# What the system calls itself: SuccubiOS, with a succubus symbol
+# (./branding/succubus.svg) as its logo in place of the NixOS snowflake.
 #
 # LOGO in /etc/os-release names it, as an icon installed system-wide.
 # That's where caelestia-shell gets the distro logo it shows in the bar, the
@@ -24,7 +24,20 @@ in
 {
   environment.systemPackages = [ succubusIcon ];
 
-  # Internal, but it's the only way to change os-release's fields; it's
-  # merged over the defaults, so this replaces LOGO="nix-snowflake".
-  system.nixos.extraOSReleaseArgs.LOGO = "succubus";
+  # The name: NAME and PRETTY_NAME in /etc/os-release ("SuccubiOS 26.11
+  # (Zokor)"), which is what fastfetch, the boot menu's entries and the
+  # console's login banner show. ID stays "nixos": it's what programs
+  # check to know how the system works (apps/dev.nix has two that do),
+  # and it still works that way.
+  system.nixos.distroName = "SuccubiOS";
+
+  # Internal, but it's the only way to change os-release's other fields;
+  # it's merged over the defaults, so this replaces LOGO="nix-snowflake"
+  # and the links that would send someone with a problem here to NixOS.
+  system.nixos.extraOSReleaseArgs = {
+    LOGO = "succubus";
+    HOME_URL = "https://github.com/hellenast/succubi-os";
+    DOCUMENTATION_URL = "https://github.com/hellenast/succubi-os/tree/main/docs";
+    BUG_REPORT_URL = "https://github.com/hellenast/succubi-os/issues";
+  };
 }

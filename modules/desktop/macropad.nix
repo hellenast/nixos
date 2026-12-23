@@ -240,11 +240,11 @@ let
   );
 
   # The layout as a backup of the configurator app: `macropad flash` writes
-  # it to the pad, and the app lists it under "Perfiles" as "SuccubiShell layout".
+  # it to the pad, and the app lists it under "Perfiles" as "SuccubiOS layout".
   # `labels` is for `macropad watch`, to name the control that sent
   # something.
   layout = pkgs.writeText "macropad-layout.json" (builtins.toJSON {
-    name = "SuccubiShell layout";
+    name = "SuccubiOS layout";
     saved = "desktop/macropad.nix";
     layers = lib.genAttrs [ "1" "2" "3" ] (layer: lib.listToAttrs (map
       (binding: lib.nameValuePair (toString binding.control.slot) (padCombination binding))
@@ -293,7 +293,7 @@ in
 
     # Where the app keeps its backups, so the layout shows up among them
     # and `macropad flash` finds it. Always this config's current one.
-    xdg.configFile."macropad-configurador/backups/nixos.json".source = layout;
+    xdg.configFile."macropad-configurador/backups/succubios.json".source = layout;
 
     # Appended to home/hyprland.nix's hypr-user.lua (`text` merges as lines).
     xdg.configFile."caelestia/hypr-user.lua".text = lib.mkAfter ''

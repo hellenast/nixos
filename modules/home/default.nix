@@ -154,7 +154,8 @@ in
     text = ''
       #!/usr/bin/env bash
       set -euo pipefail
-      cd "$HOME/nixos"
+      ${(import ../system/repo-dir.nix).find}
+      cd "$repo"
 
       echo "Updating flake inputs..."
       nix flake update

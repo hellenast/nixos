@@ -10,10 +10,10 @@ import qs.services
 import qs.modules.nexus.common
 
 // The settings window's "This computer" page: who uses the machine (name,
-// time zone, language, the SSH keys let in), from ~/nixos's user.json.
+// time zone, language, the SSH keys let in), from ~/succubi-os's user.json.
 // Each field saves when it's left, through `succubi-settings` (the
 // SuccubiSettings service), and what it refuses shows under the field in
-// its own words. Saving changes ~/nixos only: the row at the top says
+// its own words. Saving changes ~/succubi-os only: the row at the top says
 // what's waiting for a deploy, and deploys it.
 PageBase {
     id: root
@@ -48,11 +48,11 @@ PageBase {
         // A deploy that has just ended changed what's waiting for one.
         Connections {
             function onDeployingChanged(): void {
-                if (!NixosUpdates.deploying)
+                if (!SuccubiUpdates.deploying)
                     SuccubiSettings.reload();
             }
 
-            target: NixosUpdates
+            target: SuccubiUpdates
         }
 
         Timer {
@@ -68,7 +68,7 @@ PageBase {
             last: true
             icon: "error"
             label: "Not available"
-            subtext: "succubi-settings didn't answer: ~/nixos/user.json may be missing"
+            subtext: "succubi-settings didn't answer: the repo's user.json may be missing"
         }
 
         // What's saved and not deployed. First, and always there, so
@@ -85,11 +85,11 @@ PageBase {
             visible: SuccubiSettings.loaded
             first: true
             last: true
-            icon: NixosUpdates.deploying ? "sync" : waiting ? "rocket_launch" : "check_circle"
-            text: NixosUpdates.deploying ? "Deploying..." : waiting ? "Deploy" : "Nothing to deploy"
+            icon: SuccubiUpdates.deploying ? "sync" : waiting ? "rocket_launch" : "check_circle"
+            text: SuccubiUpdates.deploying ? "Deploying..." : waiting ? "Deploy" : "Nothing to deploy"
             subtext: waiting ? `Not on this computer yet: ${SuccubiSettings.pending.map(key => root.labels[key] ?? key).join(", ")}` : "This computer runs what's saved"
-            disabled: NixosUpdates.deploying || !waiting
-            onClicked: NixosUpdates.deploy(true)
+            disabled: SuccubiUpdates.deploying || !waiting
+            onClicked: SuccubiUpdates.deploy(true)
         }
 
         // User
@@ -210,7 +210,7 @@ PageBase {
             Layout.leftMargin: Tokens.padding.small
             visible: SuccubiSettings.loaded
             wrapMode: Text.WordWrap
-            text: `Saved for this computer only, in ~/nixos/hosts/${SuccubiSettings.host}/user.json. Nothing changes until it's deployed.`
+            text: `Saved for this computer only, in the repo's hosts/${SuccubiSettings.host}/user.json. Nothing changes until it's deployed.`
             color: Colours.palette.m3outline
             font: Tokens.font.label.small
         }

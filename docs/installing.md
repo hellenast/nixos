@@ -23,7 +23,7 @@ My machine was originally installed without disk encryption; `modules/system/dis
 With the stick plugged into a machine that has this repo (any stick with room for the ~1.5 GB ISO and a bit more; everything on it is erased):
 
 ```
-sudo bash ~/nixos/prepare-usb.sh
+sudo bash ~/succubi-os/prepare-usb.sh
 ```
 
 It asks which USB drive to use (or takes it as an argument, e.g. `/dev/sdb`), then:
@@ -57,8 +57,8 @@ It asks for administrator rights, lists the USB drives, and makes the same stick
 To put things on sticks some other way — a favourite ISO writer, a stick the script can't partition, a copy made on another machine — both scripts write the files to a folder instead, formatting nothing:
 
 ```
-bash ~/nixos/prepare-usb.sh --folder ~/nixos-install
-powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\nixos-install
+bash ~/succubi-os/prepare-usb.sh --folder ~/succubi-os-install
+powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\succubi-os-install
 ```
 
 The folder gets the installer ISO (built or downloaded, as for a stick), `nixos/` (the repo with the age key; `sudo` only to read it, as for a VM) and `personal-secrets/`. The folder can't be inside the repo. Then:
@@ -117,7 +117,7 @@ It asks everything up front and writes nothing to any disk until you type YES:
 Then a summary, and it asks you to type YES. From there, the only thing left to type is the LUKS passphrase: disko partitions, encrypts and mounts the disk, asking for it twice — pick one you're happy typing on every boot. Then it installs the age key, runs `nixos-install` — several GiB of downloads plus a few packages built from source (the caelestia shell, quickshell, Millennium), so on a laptop allow an hour or more; Nix's status line keeps moving, Alt+F2 opens another console to look around, and on machines with under 16 GB of RAM it builds fewer things at once — sets the passwords, and:
 
 - puts the tokens from the stick, if it had any, in `~/.config/sops/incoming`, readable by you only: `secrets init` after the first login encrypts them and removes the plain copies (every terminal says so until then);
-- puts the whole repo in `~/nixos`, where `git status` and `git diff` show exactly what it changed (the machine's variables and hardware config, or a whole new machine) — commit or revert as you like. New files are marked for git as to be added, so the first `deploy` builds them too ([deploying.md](deploying.md));
+- puts the whole repo in `~/succubi-os`, where `git status` and `git diff` show exactly what it changed (the machine's variables and hardware config, or a whole new machine) — commit or revert as you like. New files are marked for git as to be added, so the first `deploy` builds them too ([deploying.md](deploying.md));
 - carries over network connections made in the ISO, and makes the new install the next boot, so a stick left in doesn't boot the ISO again.
 
 It offers to reboot at the end.
@@ -143,13 +143,13 @@ After the first boot, restore `/home` and (if kept) the Windows VM disk and Wayd
 No stick needed: the VM gets two ISO files as CD/DVD drives, the installer and a small disc with what `NIXCFG` would hold. From Linux:
 
 ```
-sudo bash ~/nixos/prepare-usb.sh --vm ~/nixos-vm
+sudo bash ~/succubi-os/prepare-usb.sh --vm ~/succubi-os-vm
 ```
 
 and from Windows:
 
 ```
-powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\nixos-vm
+powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\succubi-os-vm
 ```
 
 Both put the installer ISO (the repo's own from Linux with Nix, NixOS's otherwise, as for a stick) and `nixcfg.iso` in that folder, and a `personal-secrets/` folder to fill in before making it, if the tokens are wanted. sudo is only for reading the age key (`--no-key` or `--key FILE` don't need it). `nixcfg.iso` holds the key, so it's readable by you only; delete it once the VM is installed. After changing the repo, `--config-only` (`-ConfigOnly`) makes just `nixcfg.iso` again.
@@ -174,24 +174,24 @@ sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-in
 Only needed if it installed without the age key:
 
 1. Restore `/var/lib/sops-nix/key.txt` from the backup (or generate a new keypair and re-encrypt — [secrets.md](secrets.md)).
-2. Remove `"system/secrets.nix"` and `"network/protonvpn.nix"` from the machine's `disabledModules`, in `~/nixos/hosts/<name>/variables.nix`.
+2. Remove `"system/secrets.nix"` and `"network/protonvpn.nix"` from the machine's `disabledModules`, in `~/succubi-os/hosts/<name>/variables.nix`.
 3. Deploy ([deploying.md](deploying.md)).
 
 ## The manual way
 
 Same result, one step at a time — useful to see or adjust each step, or when the script doesn't fit.
 
-1. Clone the repo in the live environment: `nix-shell -p git --run "git clone <this repo's url> ~/nixos"`.
-2. Check the machine's `hosts/<name>/variables.nix` ([machines.md](machines.md)): its `disk` against `ls /dev/disk/by-id/`, its `gpus` (and for NVIDIA PRIME, `gpuBusIds`) against `lspci -D`. A laptop's `hardware-configuration.nix` is a placeholder until generated: `nixos-generate-config --show-hardware-config --no-filesystems > ~/nixos/hosts/<name>/hardware-configuration.nix`.
+1. Clone the repo in the live environment: `nix-shell -p git --run "git clone <this repo's url> ~/succubi-os"`.
+2. Check the machine's `hosts/<name>/variables.nix` ([machines.md](machines.md)): its `disk` against `ls /dev/disk/by-id/`, its `gpus` (and for NVIDIA PRIME, `gpuBusIds`) against `lspci -D`. A laptop's `hardware-configuration.nix` is a placeholder until generated: `nixos-generate-config --show-hardware-config --no-filesystems > ~/succubi-os/hosts/<name>/hardware-configuration.nix`.
 3. Partition, LUKS-format, create the btrfs subvolumes and mount everything at `/mnt`, in one step, with the disko version pinned in `flake.lock`:
    ```
-   sudo nix run --inputs-from ~/nixos disko -- --mode destroy,format,mount --flake ~/nixos#<hostname>
+   sudo nix run --inputs-from ~/succubi-os disko -- --mode destroy,format,mount --flake ~/succubi-os#<hostname>
    ```
    It asks for the LUKS passphrase twice — pick one you're happy typing on every boot. On a machine with a non-US `consoleKeyMap` (the laptops' `br-abnt2`), run `sudo loadkeys <that keymap>` first: the initrd reads the passphrase with it (`modules/system/base.nix`), and the passwords typed later should match too.
 4. If you have the old age key, restore it now so secrets decrypt on first boot: `sudo install -D -m 0400 -o root -g root <age-key-file> /mnt/var/lib/sops-nix/key.txt`. If not, add `"system/secrets.nix"` and `"network/protonvpn.nix"` to the machine's `disabledModules` (what `fresh-install.sh` does too) and add them back after the first boot ([Adding the secrets back](#adding-the-secrets-back)).
 5. Copy the config into place — the normal deploy copy ([deploying.md](deploying.md)), rooted at `/mnt`:
    ```
-   sudo mkdir -p /mnt/etc/nixos && sudo cp -r ~/nixos/*.nix ~/nixos/flake.lock ~/nixos/modules ~/nixos/hosts ~/nixos/secrets /mnt/etc/nixos/
+   sudo mkdir -p /mnt/etc/nixos && sudo cp -r ~/succubi-os/*.nix ~/succubi-os/flake.lock ~/succubi-os/modules ~/succubi-os/hosts ~/succubi-os/secrets /mnt/etc/nixos/
    ```
 6. Install:
    ```

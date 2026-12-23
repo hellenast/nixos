@@ -38,7 +38,7 @@ in
   cursorSize = 24;
   # The wallpaper a fresh install starts with, so it has a colour scheme
   # from the first login: a file in the Proton Drive wallpapers folder,
-  # which every deploy brings into ~/Pictures/Wallpapers (wallpapers-sync,
+  # which every deploy brings into ~/Pictures/Wallpapers (drive-sync,
   # modules/system/backup.nix). Once a wallpaper has been chosen in the
   # shell, this changes nothing.
   defaultWallpaper = "W2.jpg";

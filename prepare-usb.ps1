@@ -28,8 +28,8 @@ folders).
 Run it from this repo's folder (a git clone or the downloaded zip), in
 PowerShell; it asks for administrator rights when it needs them:
   powershell -ExecutionPolicy Bypass -File prepare-usb.ps1
-  powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\nixos-vm
-  powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\nixos-install
+  powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\succubi-os-vm
+  powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -Folder C:\succubi-os-install
 
 .PARAMETER Disk
 The stick's disk number (Get-Disk). Default: asks among USB drives.
@@ -446,7 +446,7 @@ if ($Folder) {
     Write-Host '     labelled NIXCFG (Format... in Explorer, Volume label).'
     if ($key) { Write-Host '     nixos\key.txt is the age key: keep it safe.' }
     Write-Host '  3. Boot the first stick (UEFI) with both plugged in, then run:'
-    if ($isoName -like 'nixos-hyena-installer*') {
+    if ($isoName -like 'succubios-installer*') {
         Write-Host '       sudo fresh-install'
     } else {
         Write-Host '       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh'
@@ -483,7 +483,7 @@ if ($VM) {
     Write-Host 'Done. Make a VM with UEFI firmware (Hyper-V: generation 2, Secure Boot off;'
     Write-Host 'VirtualBox: Enable EFI), 8 GB of RAM or more and a disk of 64 GB or more, with'
     Write-Host "two CD/DVD drives: $isoName first, nixcfg.iso second. Boot it, then run:"
-    if ($isoName -like 'nixos-hyena-installer*') {
+    if ($isoName -like 'succubios-installer*') {
         Write-Host '  sudo fresh-install'
     } else {
         Write-Host '  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh'
@@ -614,7 +614,7 @@ if ([NixcfgDisk]::HashDisk($Disk, 512, $count) -ne [NixcfgDisk]::HashFile($isoPa
 Write-Host '    Written correctly.'
 
 Write-Host ''
-if ((Split-Path -Leaf $isoPath) -like 'nixos-hyena-installer*') {
+if ((Split-Path -Leaf $isoPath) -like 'succubios-installer*') {
     Write-Host 'Done. Boot the machine from the stick (UEFI), then run:'
     Write-Host '  sudo fresh-install'
 } else {

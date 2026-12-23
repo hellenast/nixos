@@ -218,7 +218,7 @@ fill_config() {
 # personal_secrets DIR — where the tokens of whoever the machine is for get
 # collected, by hand, before the old system goes: fresh-install.sh carries
 # them into the new home, for `secrets init` there. Next to nixos/, not in
-# it: a refresh never deletes them, and they never become part of ~/nixos.
+# it: a refresh never deletes them, and they never become part of ~/succubi-os.
 # What's already in them is kept.
 personal_secrets() {
     local dir=$1 name filled=''
@@ -321,7 +321,7 @@ prepare_vm() {
     echo "VirtualBox: Enable EFI; virt-manager: OVMF), 8 GB of RAM or more and a disk"
     echo "of 64 GB or more, with two CD/DVD drives: ${iso_name:-the installer ISO} first,"
     echo "nixcfg.iso second. Boot it, then run:"
-    if [[ $iso_name == nixos-hyena-installer* ]]; then
+    if [[ $iso_name == succubios-installer* ]]; then
         echo "  sudo fresh-install"
     else
         echo "  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh"
@@ -348,7 +348,7 @@ prepare_folder() {
     echo "  2. Copy nixos/ and personal-secrets/ to the top of a second stick, FAT32 or exFAT,"
     echo "     labelled NIXCFG$( [[ -f $FOLDER/nixos/key.txt ]] && echo ' (nixos/key.txt is the age key: keep it safe)')."
     echo "  3. Boot the first stick (UEFI) with both plugged in, then run:"
-    if [[ $ISO_NAME == nixos-hyena-installer* ]]; then
+    if [[ $ISO_NAME == succubios-installer* ]]; then
         echo "       sudo fresh-install"
     else
         echo "       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/nixos/fresh-install.sh"
@@ -491,7 +491,7 @@ echo "    Written correctly."
 lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
 echo
 echo "Done. Boot the machine from the stick (UEFI), then run:"
-if [[ ${ISO##*/} == nixos-hyena-installer* ]]; then
+if [[ ${ISO##*/} == succubios-installer* ]]; then
     echo "  sudo fresh-install"
 else
     # A stock ISO has no fresh-install command, and holds the stick's whole

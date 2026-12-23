@@ -51,7 +51,7 @@ SOPS_AGE_KEY_FILE=/path/to/key.txt sops secrets/secrets.yaml
 `secrets/home-network.yaml` holds the Wi-Fi names the laptops treat as home (`modules/network/home-network.nix`): on those, and only those, they open SSH, mDNS and Steam's discovery. One name per line under `home-wifi`, exactly as `nmcli -t -f NAME connection show` lists them. A separate file, so it can be rewritten with the public key alone, from any machine:
 
 ```fish
-cd ~/nixos
+cd ~/succubi-os
 printf 'home-wifi: |\n  First-Name\n  Second-Name\n' > /tmp/hn.yaml
 sops --filename-override secrets/home-network.yaml -e /tmp/hn.yaml > secrets/home-network.yaml
 rm /tmp/hn.yaml

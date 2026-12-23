@@ -15,19 +15,19 @@ ColumnLayout {
 
     StyledText {
         text: {
-            if (NixosUpdates.deploying)
+            if (SuccubiUpdates.deploying)
                 return "Deploying...";
-            if (NixosUpdates.pending === 0)
+            if (SuccubiUpdates.pending === 0)
                 return "Up to date!";
-            if (NixosUpdates.count === 0)
+            if (SuccubiUpdates.count === 0)
                 return "No commits to deploy";
-            return NixosUpdates.count === 1 ? "1 commit not deployed here" : `${NixosUpdates.count} commits not deployed here`;
+            return SuccubiUpdates.count === 1 ? "1 commit not deployed here" : `${SuccubiUpdates.count} commits not deployed here`;
         }
         font: Tokens.font.body.medium
     }
 
     Repeater {
-        model: NixosUpdates.commits
+        model: SuccubiUpdates.commits
 
         StyledText {
             required property string modelData
@@ -40,8 +40,8 @@ ColumnLayout {
     }
 
     StyledText {
-        visible: NixosUpdates.count > NixosUpdates.commits.length
-        text: `and ${NixosUpdates.count - NixosUpdates.commits.length} more`
+        visible: SuccubiUpdates.count > SuccubiUpdates.commits.length
+        text: `and ${SuccubiUpdates.count - SuccubiUpdates.commits.length} more`
         color: Colours.palette.m3onSurfaceVariant
     }
 
@@ -54,9 +54,9 @@ ColumnLayout {
                 folders[folder] = folders[folder] ?? { new: 0, changed: 0, removed: 0 };
                 folders[folder][kind]++;
             });
-            count(NixosUpdates.driveAdded, "new");
-            count(NixosUpdates.driveChanged, "changed");
-            count(NixosUpdates.driveRemoved, "removed");
+            count(SuccubiUpdates.driveAdded, "new");
+            count(SuccubiUpdates.driveChanged, "changed");
+            count(SuccubiUpdates.driveRemoved, "removed");
             return Object.keys(folders).map(folder => {
                 const n = folders[folder];
                 const parts = ["new", "changed", "removed"].filter(k => n[k] > 0).map(k => `${n[k]} ${k}`);
@@ -75,7 +75,7 @@ ColumnLayout {
     }
 
     StyledText {
-        visible: NixosUpdates.dirty
+        visible: SuccubiUpdates.dirty
         text: "Running uncommitted changes"
         color: Colours.palette.m3onSurfaceVariant
     }
@@ -90,11 +90,11 @@ ColumnLayout {
             inactiveColour: Colours.palette.m3primaryContainer
             inactiveOnColour: Colours.palette.m3onPrimaryContainer
             verticalPadding: Tokens.padding.extraSmall
-            disabled: NixosUpdates.checking || NixosUpdates.deploying
-            text: NixosUpdates.checking ? "Checking..." : "Check now"
+            disabled: SuccubiUpdates.checking || SuccubiUpdates.deploying
+            text: SuccubiUpdates.checking ? "Checking..." : "Check now"
             icon: "refresh"
 
-            onClicked: NixosUpdates.check()
+            onClicked: SuccubiUpdates.check()
         }
 
         // git pull + deploy (deploy-from-bar, polkit asks for the password).
@@ -103,11 +103,11 @@ ColumnLayout {
             inactiveColour: Colours.palette.m3primary
             inactiveOnColour: Colours.palette.m3onPrimary
             verticalPadding: Tokens.padding.extraSmall
-            disabled: NixosUpdates.pending === 0 || NixosUpdates.checking || NixosUpdates.deploying
-            text: NixosUpdates.deploying ? "Deploying..." : "Deploy"
+            disabled: SuccubiUpdates.pending === 0 || SuccubiUpdates.checking || SuccubiUpdates.deploying
+            text: SuccubiUpdates.deploying ? "Deploying..." : "Deploy"
             icon: "system_update_alt"
 
-            onClicked: NixosUpdates.deploy()
+            onClicked: SuccubiUpdates.deploy()
         }
     }
 }

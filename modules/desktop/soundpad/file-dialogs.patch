@@ -1,0 +1,203 @@
+diff --git a/pwsp-gui/src/gui/mod.rs b/pwsp-gui/src/gui/mod.rs
+index 77a7991..fa48153 100644
+--- a/pwsp-gui/src/gui/mod.rs
++++ b/pwsp-gui/src/gui/mod.rs
+@@ -25,7 +25,10 @@ use std::{
+     hash::{DefaultHasher, Hash, Hasher},
+     io::BufReader,
+     path::{Path, PathBuf},
+-    sync::{Arc, Mutex},
++    sync::{
++        Arc, Mutex,
++        mpsc::{Receiver, TryRecvError, channel},
++    },
+     thread,
+ };
+ use system_fonts::{FontStyle, FoundFontSource, find_for_locale};
+@@ -44,11 +47,21 @@ fn get_cache_file_for(path: &Path) -> PathBuf {
+         .join(format!("{:x}.json", hash))
+ }
+ 
++/// What a file dialog came back with. The dialogs run on a thread of their own: the picker
++/// blocks until it is closed, and on the UI thread that froze the whole window, which
++/// compositors report as "not responding" while the picker is still open.
++enum DialogResult {
++    File(Option<PathBuf>),
++    Dirs(Option<Vec<PathBuf>>),
++}
++
+ struct SoundpadGui {
+     pub app_state: AppState,
+     pub config: GuiConfig,
+     pub audio_player_state: AudioPlayerState,
+     pub audio_player_state_shared: Arc<Mutex<AudioPlayerState>>,
++    /// The file dialog that is open, if any.
++    pending_dialog: Option<Receiver<DialogResult>>,
+ }
+ 
+ impl SoundpadGui {
+@@ -65,6 +78,7 @@ impl SoundpadGui {
+             config: config.clone(),
+             audio_player_state: AudioPlayerState::default(),
+             audio_player_state_shared: audio_player_state.clone(),
++            pending_dialog: None,
+         };
+ 
+         soundpad_gui.app_state.dirs = config.dirs;
+@@ -101,26 +115,63 @@ impl SoundpadGui {
+     }
+ 
+     pub fn open_file(&mut self) {
+-        let file_dialog = FileDialog::new().add_filter("Audio File", &SUPPORTED_EXTENSIONS);
+-        if let Some(path) = file_dialog.pick_file() {
+-            self.play_file(&path, false);
+-        }
++        self.spawn_dialog(|| {
++            let file_dialog = FileDialog::new().add_filter("Audio File", &SUPPORTED_EXTENSIONS);
++            DialogResult::File(file_dialog.pick_file())
++        });
+     }
+ 
+     pub fn add_dirs(&mut self) {
+-        let file_dialog = FileDialog::new();
+-        if let Some(paths) = file_dialog.pick_folders() {
+-            let mut changed = false;
+-            for path in paths {
+-                if !self.app_state.dirs.contains(&path) {
+-                    self.app_state.dirs.push(path);
+-                    changed = true;
+-                }
++        self.spawn_dialog(|| DialogResult::Dirs(FileDialog::new().pick_folders()));
++    }
++
++    /// Opens a file dialog without blocking the UI. One at a time: a click while a dialog
++    /// is open does nothing.
++    fn spawn_dialog(&mut self, dialog: impl FnOnce() -> DialogResult + Send + 'static) {
++        if self.pending_dialog.is_some() {
++            return;
++        }
++        let (sender, receiver) = channel();
++        self.pending_dialog = Some(receiver);
++        thread::spawn(move || {
++            sender.send(dialog()).ok();
++        });
++    }
++
++    /// Takes the result of a closed file dialog, if there is one. Called every frame.
++    pub fn poll_dialog(&mut self) {
++        let Some(receiver) = &self.pending_dialog else {
++            return;
++        };
++        let result = match receiver.try_recv() {
++            Ok(result) => result,
++            Err(TryRecvError::Empty) => return,
++            Err(TryRecvError::Disconnected) => {
++                self.pending_dialog = None;
++                return;
+             }
+-            if changed {
+-                self.config.dirs = self.app_state.dirs.clone();
+-                self.config.save_to_file().ok();
++        };
++        self.pending_dialog = None;
++        self.apply_dialog_result(result);
++    }
++
++    fn apply_dialog_result(&mut self, result: DialogResult) {
++        match result {
++            DialogResult::File(Some(path)) => self.play_file(&path, false),
++            DialogResult::Dirs(Some(paths)) => {
++                let mut changed = false;
++                for path in paths {
++                    if !self.app_state.dirs.contains(&path) {
++                        self.app_state.dirs.push(path);
++                        changed = true;
++                    }
++                }
++                if changed {
++                    self.config.dirs = self.app_state.dirs.clone();
++                    self.config.save_to_file().ok();
++                }
+             }
++            DialogResult::File(None) | DialogResult::Dirs(None) => {}
+         }
+     }
+ 
+@@ -461,6 +512,56 @@ pub async fn run() -> Result<()> {
+ mod tests {
+     use super::*;
+ 
++    fn test_gui() -> SoundpadGui {
++        SoundpadGui {
++            app_state: AppState::default(),
++            config: GuiConfig::default(),
++            audio_player_state: AudioPlayerState::default(),
++            audio_player_state_shared: Arc::new(Mutex::new(AudioPlayerState::default())),
++            pending_dialog: None,
++        }
++    }
++
++    /// A file dialog stays open for as long as the user takes. The UI thread must not wait
++    /// for it: the window froze and was reported as not responding.
++    #[test]
++    fn test_dialog_does_not_block_the_ui() {
++        let mut gui = test_gui();
++        let (close_dialog, dialog_closed) = channel::<()>();
++
++        // Stands in for the picker: "open" until told to close.
++        gui.spawn_dialog(move || {
++            dialog_closed.recv().ok();
++            DialogResult::Dirs(Some(vec![PathBuf::from("/sounds"), PathBuf::from("/sounds")]))
++        });
++
++        // Still open: frames go on, nothing is added, and a second click opens nothing.
++        gui.poll_dialog();
++        assert!(gui.pending_dialog.is_some());
++        assert!(gui.app_state.dirs.is_empty());
++        gui.spawn_dialog(|| panic!("a second dialog was opened"));
++
++        close_dialog.send(()).unwrap();
++        for _ in 0..500 {
++            gui.poll_dialog();
++            if gui.pending_dialog.is_none() {
++                break;
++            }
++            thread::sleep(std::time::Duration::from_millis(10));
++        }
++
++        assert!(gui.pending_dialog.is_none());
++        assert_eq!(gui.app_state.dirs, vec![PathBuf::from("/sounds")]);
++    }
++
++    #[test]
++    fn test_cancelled_dialog_changes_nothing() {
++        let mut gui = test_gui();
++        gui.apply_dialog_result(DialogResult::Dirs(None));
++        gui.apply_dialog_result(DialogResult::File(None));
++        assert!(gui.app_state.dirs.is_empty());
++    }
++
+     #[test]
+     fn test_get_filtered_files() {
+         let mut gui = SoundpadGui {
+@@ -468,6 +569,7 @@ mod tests {
+             config: GuiConfig::default(),
+             audio_player_state: AudioPlayerState::default(),
+             audio_player_state_shared: Arc::new(Mutex::new(AudioPlayerState::default())),
++            pending_dialog: None,
+         };
+ 
+         // Create some dummy paths
+diff --git a/pwsp-gui/src/gui/update.rs b/pwsp-gui/src/gui/update.rs
+index 2f47408..a14d70f 100644
+--- a/pwsp-gui/src/gui/update.rs
++++ b/pwsp-gui/src/gui/update.rs
+@@ -118,6 +118,8 @@ impl App for SoundpadGui {
+     }
+ 
+     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut EFrame) {
++        self.poll_dialog();
++
+         // Draw UI
+         CentralPanel::default().show(ui, |ui| {
+             if !self.audio_player_state.is_daemon_running {

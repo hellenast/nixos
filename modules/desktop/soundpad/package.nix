@@ -34,6 +34,12 @@ rustPlatform.buildRustPackage (finalAttrs: {
     hash = "sha256-GkmNGWE4pNC1mzLTfMWN+i88bsg56gxdolyPvtstY4c=";
   };
 
+  # The window ran its file pickers ("+" and "Play file") on the thread
+  # that draws it, so it froze for as long as a picker was open, and
+  # Hyprland put its "Application Not Responding" box over the picker.
+  # They run on a thread of their own now; the patch has tests for it.
+  patches = [ ./file-dialogs.patch ];
+
   cargoHash = "sha256-7J8U92KiC89UzxPs3GJ71nxKBkPtN6tHqJ4GCW6ZYog=";
 
   # bindgenHook: the PipeWire bindings are generated at build time, with

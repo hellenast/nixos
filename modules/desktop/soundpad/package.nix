@@ -6,13 +6,15 @@
 , pipewire
 , alsa-lib
 , openssl
+, dbus
 , libGL
 , libxkbcommon
 , wayland
 , libx11
+, libxcb
 , libxcursor
 , libxi
-, libxrandr
+, libxrender
 }:
 
 # PipeWire Soundpad (PWSP): plays sound files into a virtual microphone of
@@ -62,14 +64,40 @@ rustPlatform.buildRustPackage (finalAttrs: {
     install -Dm644 pwsp-gui/assets/icon.png $out/share/icons/hicolor/256x256/apps/pwsp.png
   '';
 
-  # The window's libraries (Wayland or X11, OpenGL, the keyboard layout)
-  # are opened by name while it starts, so nothing in the binary points at
-  # them and it would fail to open a window. The other two programs have
+  # The window opens some libraries by name while it runs, so nothing in
+  # the binary points at them: Wayland or X11, OpenGL and the keyboard
+  # layout to open a window at all, and D-Bus for the file picker behind
+  # "+" and "Play file" (the desktop's own, asked for through the portal).
+  # A missing one doesn't stop the build or the start: the window just
+  # doesn't open, or the button does nothing. The other two programs have
   # no window.
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath [
-      libGL libxkbcommon wayland libx11 libxcursor libxi libxrandr
+      dbus libGL libxkbcommon wayland libx11 libxcb libxcursor libxi libxrender
     ]} $out/bin/pwsp-gui
+  '';
+
+  # Every library the window names (the binary holds them as plain text,
+  # "libdbus-1.so.3") has to be somewhere it looks. Catches the list above
+  # falling behind a new version, which nothing else would: 1.18.1 was
+  # first packaged here without D-Bus, and "+" silently did nothing.
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    missing=
+    for name in $(strings -n 6 $out/bin/pwsp-gui | grep -oE 'lib[A-Za-z0-9_+-]+\.so\.[0-9]+' | sort -u); do
+      found=
+      for dir in $(patchelf --print-rpath $out/bin/pwsp-gui | tr : ' '); do
+        if [ -e "$dir/$name" ]; then found=1; fi
+      done
+      if [ -z "$found" ]; then missing+=" $name"; fi
+    done
+    if [ -n "$missing" ]; then
+      echo "pwsp-gui opens these by name and wouldn't find them:$missing" >&2
+      echo "Add their packages to the list in postFixup." >&2
+      exit 1
+    fi
+    runHook postInstallCheck
   '';
 
   meta = {

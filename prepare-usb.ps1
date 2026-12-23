@@ -79,6 +79,12 @@ function Die([string]$Message) {
     if ($script:Elevated) { Read-Host 'Press Enter to close' | Out-Null }
     exit 1
 }
+# An error no Die foresaw (a cmdlet failing: errors stop the script) is
+# shown the same way. Without this the elevated window closed with the
+# script and took the message with it, leaving a stick that looks done.
+trap {
+    Die "Unexpected error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message) Nothing after it ran: a stick this was writing isn't finished, so don't install from it."
+}
 function Warn([string]$Message) { Write-Host "!! $Message" -ForegroundColor Yellow }
 function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 

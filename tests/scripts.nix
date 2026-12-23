@@ -2,7 +2,8 @@
 # `succubi-updates`, `succubi-pull`, `deploy-from-bar`, `steam-gamemode` and
 # `succubi-settings` as the desktop's system has them, run against stand-ins for everything
 # they would change (tests/scripts/*.bats; helpers.bash says how). And
-# prepare-usb.sh writing to a folder, which changes nothing else.
+# prepare-usb.sh writing to a folder, which changes nothing else, and
+# prepare-usb.ps1 as far as PowerShell runs it outside Windows.
 # Nothing is built, switched, pulled from GitHub or asked a password.
 #
 #   nix build .#checks.x86_64-linux.scripts -L
@@ -37,10 +38,13 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       glibc.bin
       # The build jobs' cache script compresses with it.
       zstd
+      # prepare-usb.ps1 runs in it, up to what only Windows has.
+      powershell
     ] ++ pkgs.lib.optionals (coverage || mutation != null) [ python3 ];
     FRESH_INSTALL = ../fresh-install.sh;
     # Run as it is, with --folder: no stick and no root.
     PREPARE_USB = ../prepare-usb.sh;
+    PREPARE_USB_PS1 = ../prepare-usb.ps1;
     # What check.yml's build jobs keep between runs with.
     NIX_BUILT_CACHE_SCRIPT = ../.github/scripts/nix-built-cache.sh;
     # What the module picker reads from the repo: the two module lists,

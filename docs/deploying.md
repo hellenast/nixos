@@ -51,7 +51,7 @@ For each one it runs `nixos-pull` (below) in the laptop's `~/nixos`, builds the 
 Rewording or squashing commits that were already pushed (and force-pushing them) leaves every machine's `~/nixos` with the old commits, and a plain `git pull --ff-only` then refuses for good. The Deploy button and `deploy-laptops` pull with `nixos-pull` instead (`modules/system/nix.nix`), which also works by hand (`nixos-pull`):
 
 - Behind GitHub: a fast-forward, as usual.
-- Both sides moved: the local commits are rebased onto GitHub's. Commits whose changes are already there are dropped, which after a rewrite is every old copy, and commits that exist only on that machine are kept on top. Uncommitted changes are stashed and put back.
+- Both sides moved: the local commits are rebased onto GitHub's. Commits whose changes are already there are dropped, which after a rewrite is every old copy, and commits that exist only on that machine are kept on top. Uncommitted changes are stashed and put back. So are the files git only knows as to be added (a machine's own `user.json`, a new machine's folder), which would otherwise stop the stash.
 - A conflict: the rebase is undone, nothing changes, and it says so; `cd ~/nixos && git rebase origin/main` sorts it out by hand.
 
 The bar's count copes too: the running system's commit is gone from the history after a rewrite, so the commit with the same files stands in for it, and commits that were only reworded don't show as not deployed.

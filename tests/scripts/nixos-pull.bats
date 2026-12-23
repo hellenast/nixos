@@ -89,6 +89,59 @@ subjects() { git -C "$repo" log --format=%s | paste -sd, -; }
     [ "$(subjects)" = "local-one,from-elsewhere,first" ]
 }
 
+# A machine's own user.json, as succubi-settings and fresh-install.sh
+# leave it: there, and known to git only as "to be added".
+to_be_added() {
+    mkdir -p "$repo/hosts/here"
+    echo '{ "timeZone": "Asia/Tokyo" }' >"$repo/hosts/here/user.json"
+    echo 'with a space' >"$repo/a file"
+    git -C "$repo" add -N hosts/here/user.json "a file"
+}
+
+@test "nixos-pull: files git only knows as to be added survive a rebase, still to be added" {
+    commit "$T/other" from-elsewhere
+    git -C "$T/other" push --quiet 2>/dev/null
+    commit "$repo" local-one other-file
+    echo "work in progress" >>"$repo/other-file"
+    to_be_added
+    run "$pull"
+    [ "$status" -eq 0 ]
+    [[ $output == *"1 local commit(s) kept on top"* ]]
+    [ "$(subjects)" = "local-one,from-elsewhere,first" ]
+    [ "$(cat "$repo/hosts/here/user.json")" = '{ "timeZone": "Asia/Tokyo" }' ]
+    [ "$(git -C "$repo" status --porcelain)" = ' A "a file"
+ A hosts/here/user.json
+ M other-file' ]
+}
+
+@test "nixos-pull: a history rewritten on GitHub, with nothing here but a file to be added" {
+    commit "$T/other" second
+    git -C "$T/other" push --quiet 2>/dev/null
+    run "$pull"
+    git -C "$T/other" commit --quiet --amend -m "second, reworded"
+    git -C "$T/other" push --quiet --force 2>/dev/null
+    to_be_added
+    run "$pull"
+    [ "$status" -eq 0 ]
+    [ "$(head_of "$repo")" = "$(head_of "$T/other")" ]
+    [ "$(git -C "$repo" status --porcelain)" = ' A "a file"
+ A hosts/here/user.json' ]
+}
+
+@test "nixos-pull: a conflict leaves the files to be added as they were" {
+    commit "$T/other" theirs
+    git -C "$T/other" push --quiet 2>/dev/null
+    commit "$repo" ours
+    to_be_added
+    before=$(head_of "$repo")
+    run "$pull"
+    [ "$status" -eq 1 ]
+    [[ $output == *"nothing was changed"* ]]
+    [ "$(head_of "$repo")" = "$before" ]
+    [ "$(git -C "$repo" status --porcelain)" = ' A "a file"
+ A hosts/here/user.json' ]
+}
+
 @test "nixos-pull: a conflict changes nothing" {
     commit "$T/other" theirs
     git -C "$T/other" push --quiet 2>/dev/null

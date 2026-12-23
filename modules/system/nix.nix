@@ -385,7 +385,18 @@ let
 
       echo "$upstream and the local branch have both moved (a rewrite on GitHub, or new commits on both sides)."
       echo "Moving the local commits onto $upstream; those already there are left out."
+      # A file git only knows as "to be added" (git add -N: a machine's own
+      # user.json, a new machine's folder from fresh-install.sh) stops the
+      # autostash: "not uptodate. Cannot merge." So git forgets those for
+      # the rebase, which leaves a file it doesn't know alone, and is told
+      # about them again after, however it went.
+      mapfile -t -d "" intended < <(git diff --name-only --diff-filter=A -z)
+      intend() {
+        if [ "''${#intended[@]}" -gt 0 ]; then git "$@" -- "''${intended[@]}"; fi
+      }
+      intend reset --quiet
       if git -c advice.skippedCherryPicks=false -c advice.mergeConflict=false rebase --autostash --quiet "$upstream"; then
+        intend add -N
         kept=$(git rev-list --count "$upstream..HEAD")
         if [ "$kept" -eq 0 ]; then
           echo "Done: now at $(git rev-parse --short HEAD), with no local commits left over."
@@ -394,6 +405,7 @@ let
         fi
       else
         git rebase --abort 2> /dev/null || true
+        intend add -N
         echo "nixos-pull: local commits conflict with $upstream; nothing was changed." >&2
         echo "Sort it out by hand: cd $repo && git rebase $upstream" >&2
         exit 1

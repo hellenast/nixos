@@ -706,6 +706,14 @@ in
   # system it has just copied over.
   environment.systemPackages = [ deploy deploySystem succubiUpdates succubiPull deployFromBar deployPolkitAction restartShell ];
 
+  # pkexec is how `deploy` becomes root without a terminal (above), and
+  # NixOS only makes it setuid when asked. Nothing here did: it was there
+  # on the machines with gaming/steam.nix, whose GameMode asks for it, and
+  # on no other. A new machine's first deploy, which runs on the core
+  # system (installer/first-boot.nix), stopped at "pkexec: No such file".
+  security.polkit.enable = true;
+  security.polkit.enablePkexecWrapper = true;
+
   systemd.user.services.succubi-updates = {
     description = "Count the ~/succubi-os commits not deployed on this machine";
     serviceConfig = {

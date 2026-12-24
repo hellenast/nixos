@@ -21,7 +21,7 @@ let
 
   # What this system was built with, for the command to compare what's
   # saved against. `overridden`: the settings this machine's variables.nix
-  # sets itself (the desktop's empty sshAuthorizedKeys), which no user.json
+  # sets itself (an empty sshAuthorizedKeys, say), which no user.json
   # can change.
   # (A system with no folder in hosts/, the install stick's live session,
   # has none of its own: installer/live.nix.)
@@ -230,7 +230,7 @@ let
           # A setting this machine sets itself shows what it uses.
           | def value($key): if $state.overridden | index($key) then $state.applied[$key] else $state.saved[$key] end;
             def note($key): if $state.overridden | index($key) then "  (set in hosts/\($state.host)/variables.nix)" else "" end;
-            # A key by its comment ("hyena@hyena"), or its start without one.
+            # A key by its comment ("maria@desktop"), or its start without one.
             def keyname: split(" ") | if length > 2 then .[2:] | join(" ") else "\(.[0]) \(.[1][0:16])..." end;
           "Name        \(value("userDescription"))\(note("userDescription"))",
           "Time zone   \(value("timeZone"))\(note("timeZone"))",

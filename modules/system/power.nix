@@ -1,7 +1,7 @@
 { lib, pkgs, isLaptop, cpu, vendor, ... }:
 
 # How the machine sleeps and handles power, from isLaptop in its
-# hosts/<name>/variables.nix: the desktop never sleeps on its own; laptops
+# hosts/<name>/variables.nix: a desktop never sleeps on its own; laptops
 # suspend, and get battery and power-profile support for the shell; ASUS
 # laptops (vendor) also get asusd and a battery charge limit.
 {
@@ -54,7 +54,7 @@
       # hard under sustained load. Intel CPUs only.
       services.thermald.enable = cpu == "intel";
 
-      # ASUS TUF Gaming A15 FA506NFR (hyena-lt-ryzen-nvidia): suspending
+      # ASUS TUF Gaming A15 FA506NFR: suspending
       # froze the machine for good, with a black screen that only holding
       # the power button got out of. The firmware can cut some devices off
       # from power entirely while asleep (PCI "D3cold": the graphics card's

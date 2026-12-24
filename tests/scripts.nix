@@ -60,7 +60,6 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       root = ../.;
       fileset = pkgs.lib.fileset.unions [
         ../variables.nix
-        ../user.json
         ../hosts
         ../modules/default.nix
         ../modules/home/default.nix

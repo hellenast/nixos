@@ -29,14 +29,15 @@ everything_on() {
 # mod HOST CODE [ARGS]: runs CODE with the installer loaded on the copy,
 # HOST picked, its modules read and the starting selection made, with an
 # age key in hand. NOKEY=1 for an install without one, NOSECRETS=1 for a
-# config that has no secrets to have a key for.
+# config that has no secrets to have a key for, CONFIG=mine for the config
+# repo own_config makes instead of the copy.
 mod() {
     local host=$1 code=$2 key="\$T/key" recipients=age1made-up
     shift 2
     if [[ -n ${NOKEY-} ]]; then key=''; fi
     if [[ -n ${NOSECRETS-} ]]; then recipients=''; fi
     run bash -c "source \"\$FRESH_INSTALL\"; source '$BATS_TEST_DIRNAME/installer-stubs.bash'
-                 WORK=\$T CONFIG_DIR=\$T/config OS_DIR=\$T/config HOST=$host AGE_KEY=$key
+                 WORK=\$T CONFIG_DIR=\$T/${CONFIG:-config} OS_DIR=\$T/config HOST=$host AGE_KEY=$key
                  RECIPIENTS=$recipients
                  load_modules; init_selection; $code" _ "$@"
 }
@@ -172,7 +173,7 @@ machine() {
                        for module in "${MOD_KEYS[@]}"; do switch_module "$module" 1 quiet; done
                        echo --; modules_off'
     [ "$status" -eq 0 ]
-    off=$'system/secrets.nix\napps/ai-memory.nix\nnetwork/protonvpn.nix\nnetwork/home-network.nix'
+    off=$'system/secrets.nix\nnetwork/protonvpn.nix'
     [[ $output == "$off"$'\n--\n'* ]]
     [[ $output == *"system/secrets can't be installed: no age key found."* ]]
     [[ $output == *"network/protonvpn can't be installed: it needs system/secrets (no age key found)."* ]]
@@ -184,7 +185,7 @@ machine() {
     [ "$status" -eq 0 ]
     [[ $output == *'"system/secrets.nix"  # no age key found'* ]]
     [[ $output == *'"network/protonvpn.nix"  # needs system/secrets'* ]]
-    [ "$(wc -l <<<"$output")" -eq 6 ]
+    [ "$(wc -l <<<"$output")" -eq 4 ]
 }
 
 @test "no secrets in the config: the same modules are off, and the list says that's why" {
@@ -317,4 +318,80 @@ machine() {
     [ "$status" -eq 1 ]
     [[ $output == *"Aborted; nothing was written."* ]]
     [[ $output != *"not reached"* ]]
+}
+
+# --- A config repo's own modules -------------------------------------
+
+# A config repo next to the OS, with a machine (box, everything on) and
+# modules of its own, listed as the OS lists its own.
+own_config() {
+    mkdir -p "$T/mine/hosts/box" "$T/mine/modules/home"
+    cp "$T/config/hosts/all/variables.nix" "$T/mine/hosts/box/variables.nix"
+    cat >"$T/mine/modules/default.nix" <<'NIX'
+# Not in the list: above it.
+{
+  imports = [
+    # --- Mine ---
+    # A server of my own
+    # (docs/mine.md).
+    ./apps/mine.nix # needs: system/secrets.nix desktop/audio.nix
+    ./apps/plain.nix
+
+    # The OS has one by this name already.
+    ./gaming/steam.nix
+    # ./apps/off.nix
+  ];
+}
+NIX
+    cat >"$T/mine/modules/home/default.nix" <<'NIX'
+{ ... }:
+{
+  imports = [
+    # Dotfiles of mine.
+    ./dots.nix
+  ];
+}
+NIX
+}
+
+@test "a config's own modules: listed after the OS's, in their groups, with the comment above as description" {
+    own_config
+    CONFIG=mine mod box 'echo "count=${#MOD_KEYS[@]}"; module_groups | tail -n 2
+                           echo "mine=${MOD_GROUP[apps/mine.nix]}: ${MOD_DESC[apps/mine.nix]}"
+                           echo "plain=${MOD_GROUP[apps/plain.nix]}: ${MOD_DESC[apps/plain.nix]-}"
+                           echo "dots=${MOD_GROUP[home/dots.nix]}: ${MOD_DESC[home/dots.nix]}"
+                           echo "steam=${MOD_GROUP[gaming/steam.nix]} ${MOD_FILE[gaming/steam.nix]}"
+                           echo "off=${MOD_FILE[apps/off.nix]-none}"'
+    [ "$status" -eq 0 ]
+    count=$(grep -cE '^\s*\./[^ #]+\.nix' "$REPO/modules/default.nix" "$REPO/modules/home/default.nix" | awk -F: '{ n += $2 } END { print n }')
+    [[ $output == *"count=$((count + 3))"* ]]
+    [[ $output == *$'Mine\nThis config\'s own (home-manager)'* ]]
+    [[ $output == *"mine=Mine: A server of my own (docs/mine.md)."* ]]
+    [[ $output == *"plain=Mine: "$'\n'* ]]
+    [[ $output == *"dots=This config's own (home-manager): Dotfiles of mine."* ]]
+    # The OS's, in the OS's list.
+    [[ $output == *"steam=Gaming $T/config/modules/default.nix"* ]]
+    [[ $output == *"off=none"* ]]
+}
+
+@test "a config's own modules: \"# needs:\" is followed like the OS's own rules" {
+    own_config
+    CONFIG=mine mod box 'echo "needs=${MODULE_NEEDS[apps/mine.nix]}"
+                           switch_module desktop/audio.nix 0 quiet; modules_off; echo --
+                           switch_module apps/mine.nix 1 quiet; modules_off; echo --'
+    [ "$status" -eq 0 ]
+    [[ $output == *"needs=system/secrets.nix desktop/audio.nix"* ]]
+    [[ $output == *$'desktop/audio.nix\n'*$'apps/mine.nix\n--\n'* ]]
+    # Back on, it brought PipeWire back with it.
+    after=${output#*$'\n--\n'}
+    [[ $after != *desktop/audio.nix* && $after != *apps/mine.nix* ]]
+}
+
+@test "a config's own modules: without the age key, one that needs the secrets is off, and written as left out" {
+    own_config
+    CONFIG=mine NOKEY=1 mod box 'modules_off; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
+    [ "$status" -eq 0 ]
+    [[ $output == *$'system/secrets.nix\n'*'apps/mine.nix'* ]]
+    [[ $output == *'"apps/mine.nix"  # needs system/secrets'* ]]
+    [[ $output != *'"apps/plain.nix"'* ]]
 }

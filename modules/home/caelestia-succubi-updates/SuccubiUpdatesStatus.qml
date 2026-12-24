@@ -9,8 +9,8 @@ import qs.services
 // corner. Up to date, the icon is dimmed and has no badge.
 // While the popout's Deploy button pulls and deploys them, the icon is
 // `sync` instead: a different glyph, not an animation, because a looping
-// animation redraws the bar every frame (11-14% of a core on
-// hyena-lt-intel), and low-memory machines turn animations off anyway. A
+// animation redraws the bar every frame (11-14% of a core on a slow
+// laptop), and low-memory machines turn animations off anyway. A
 // dot on the bottom left says the running system was built with
 // uncommitted changes.
 //

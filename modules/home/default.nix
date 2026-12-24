@@ -9,8 +9,7 @@ let
   #
   # XCursor themes are bitmaps at a few fixed sizes, and Hyprland scales the
   # nearest one to whatever size a monitor needs, which comes out soft:
-  # most of all at fractional scales, and on the desktop's rotated second
-  # monitor. A hyprcursor theme is drawn from SVGs, so Hyprland renders each
+  # most of all at fractional scales, and on a rotated monitor. A hyprcursor theme is drawn from SVGs, so Hyprland renders each
   # cursor at exactly the size it needs. nixpkgs has no hyprcursor build of
   # Bibata, so it comes from a release of LOSEARDES77/Bibata-Cursor-hyprcursor,
   # which has one for each of Bibata's six variants.
@@ -129,8 +128,8 @@ in
   fonts.fontconfig.enable = true;
 
   # --- Keyboard: ' + c gives ç ---
-  # Dead acute + c gives ć by default, on the desktop's US intl layout and
-  # the laptops' ABNT2 alike (ABNT2 has its own ç key too). `include "%L"`
+  # Dead acute + c gives ć by default, on a US international layout and
+  # on ABNT2 alike (ABNT2 has its own ç key too). `include "%L"`
   # keeps every other sequence for the locale (á, ã, ü, ...) and overrides
   # just this one. Read by libxkbcommon on both X11 and Wayland.
   #

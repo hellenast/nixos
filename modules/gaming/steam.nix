@@ -25,9 +25,8 @@ let
   # overlay shows, and that it starts hidden. First the frame rate and
   # frame time with their graph, which is what stutter shows up in, then
   # load and temperature for the GPU and CPU, and how much video memory
-  # and RAM are in use. Video memory is the one to watch on
-  # hyena-lt-ryzen-nvidia's 4 GiB card: full, a game starts moving
-  # textures to RAM and hitches.
+  # and RAM are in use. Video memory is the one to watch on a card with
+  # 4 GiB of it: full, a game starts moving textures to RAM and hitches.
   #
   # MangoHud's own shortcuts are all turned off (an empty value: no
   # keys). It doesn't take the keys it watches, the game gets them too,
@@ -166,12 +165,12 @@ in
       extraEnv.MANGOHUD = "1";
     };
     # Remote Play's ports (for streaming games from this machine) and the
-    # ones for hosting game servers: on the desktop only. A laptop joins
+    # ones for hosting game servers: on a desktop only. A laptop joins
     # any network, a café's included, and would offer them there too.
-    # Joining a server or streaming from the desktop connects outward, and
-    # the laptops open the local discovery port (UDP 27036), which finds
-    # the desktop for Remote Play, on the home Wi-Fi only
-    # (network/home-network.nix).
+    # Joining a server or streaming from a desktop connects outward. What
+    # a laptop lacks is the local discovery port (UDP 27036), which finds
+    # the desktop for Remote Play: a module of the config repo's own can
+    # open it on the networks it trusts.
     remotePlay.openFirewall = !isLaptop;
     dedicatedServer.openFirewall = !isLaptop;
     # A "Steam (gamescope)" session where gamescope is the only compositor.
@@ -348,7 +347,7 @@ in
       kebab = name: lib.concatMapStrings (c: if c != lib.toLower c then "-${lib.toLower c}" else c) (lib.stringToCharacters name);
     in ''
       /* Rendered by the caelestia CLI on every scheme change — see
-         modules/gaming/steam.nix in ~/succubi-os. */
+         modules/gaming/steam.nix in SuccubiOS. */
       :root {
         --theme-color: "Matugen";
         /* The theme hue-rotates a few of its images by this; its built-in

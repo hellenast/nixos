@@ -89,14 +89,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # ai-memory: long-term memory for Claude Code shared by all the
-    # machines, served from the desktop (modules/apps/ai-memory.nix,
-    # docs/ai-memory.md). Its NixOS module and package. Its nixpkgs is left
-    # its own on purpose: ours links Rust crates against system libraries
-    # (libgit2, SQLite, zlib) instead of the copies they bundle, which its
-    # build doesn't expect. Its binary is self-contained, so the second
-    # nixpkgs is only there while building.
-    ai-memory.url = "github:akitaonrails/ai-memory";
 
     # A weekly index of which nixpkgs package has which file, ready made:
     # what tells a command that isn't installed apart from a typo, and
@@ -132,8 +124,10 @@
     # The machines of a config repo: the folder at `root`, with one machine
     # per folder in its hosts/, and `configInputs`, that repo's own flake
     # inputs. A config repo is a flake of its own with this one as an
-    # input (lib.mkFlake, below; templates/ has its skeleton). This repo
-    # is still one too: its own hosts/ are built with root = ./.
+    # input (lib.mkFlake, below; templates/ has its skeleton). This repo's
+    # own hosts/ are built the same way, with root = ./.: the example
+    # machines, nobody's, which the install stick and the tests are made
+    # from.
     #
     # What a config repo may hold, all of it optional but hosts/:
     #   hosts/<name>/     hardware-configuration.nix, variables.nix, user.json
@@ -161,14 +155,14 @@
       hostnames = lib.optionals (builtins.pathExists (root + "/hosts"))
         (builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir (root + "/hosts"))));
 
-      # A machine's variables: variables.nix (shared: cursor, first
-      # wallpaper, and who uses the machines, which it reads from user.json)
-      # overlaid with the machine's own hosts/<name>/user.json, if it has one
-      # (who uses that machine: the same settings as user.json, and no
-      # others), and its hosts/<name>/variables.nix (hardware, keyboard,
-      # monitors, modules left out). In a config repo, its own user.json
-      # and variables.nix come between this repo's defaults and the
-      # machine's. Passed to every module as plain arguments via
+      # A machine's variables: this repo's variables.nix (the defaults:
+      # cursor, first wallpaper, a stand-in for who uses the machine),
+      # then what the config repo says for all its machines (its user.json
+      # and variables.nix, if it has them), then the machine's own
+      # hosts/<name>/user.json (who uses it: username, name, time zone,
+      # language, SSH keys let in, and no other settings) and
+      # hosts/<name>/variables.nix (hardware, keyboard, monitors, modules
+      # left out). Passed to every module as plain arguments via
       # specialArgs — see docs/machines.md. fresh-install.sh's host_eval
       # merges them the same way.
       hostVars = hostname:
@@ -260,9 +254,7 @@
         ++ extraModules;
       };
 
-      # A machine in hosts/. Kept apart from mkHost below so the desktop's
-      # boot test (tests/desktop-boot.nix) boots exactly these modules in a
-      # VM, with only its own overrides on top.
+      # A machine in hosts/: what mkHost below builds it from.
       hostParts = hostname: machineParts {
         vars = hostVars hostname;
         hardware = root + "/hosts/${hostname}/hardware-configuration.nix";
@@ -298,15 +290,27 @@
 
     coreModules = import ./installer/core-modules.nix;
 
-    # This repo's own machines.
+    # This repo's own machines: the examples in hosts/.
     machines = machinesOf { root = ./.; configInputs = inputs; };
-    inherit (machines) hostnames hostVars machineParts hostParts nonCoreModules coreSystem;
+    inherit (machines) hostnames hostVars machineParts nonCoreModules coreSystem;
 
-    # The scripts with tests (tests/scripts.nix), as the desktop's system
-    # has them: the deploy commands (system/nix.nix) and the watcher that
-    # turns GameMode on for Steam's games (gaming/steam.nix).
+    # The example desktop with every module there is, none left out: what
+    # GitHub builds whole, so a module the examples leave out still gets
+    # built, and what the boot test boots in a VM (tests/desktop-boot.nix),
+    # these very modules with only its own overrides on top. Its secrets
+    # are the made-up ones in tests/secrets: a real machine's are in its
+    # config repo, and this repo has none.
+    everything = machineParts {
+      vars = hostVars "example" // { disabledModules = [ ]; };
+      hardware = ./hosts/example/hardware-configuration.nix;
+      extraModules = [ { sops.defaultSopsFile = lib.mkForce ./tests/secrets/secrets.yaml; } ];
+    };
+
+    # The scripts with tests (tests/scripts.nix), as the example machine's
+    # system has them: the deploy commands (system/nix.nix) and the watcher
+    # that turns GameMode on for Steam's games (gaming/steam.nix).
     scriptTools = let
-      build = inputs.self.nixosConfigurations.hyena.config.system.build;
+      build = inputs.self.nixosConfigurations.example.config.system.build;
     in build.deployTools // { inherit (build) steamGamemode succubiSettings; };
 
     # The install stick's two ISOs (installer/): what both are built from.
@@ -347,22 +351,8 @@
     };
 
     nixosConfigurations = machines.nixosConfigurations // {
-      # The Oracle Cloud server for the self-hosted Beeper bridges and voice
-      # transcription (server/, docs/beeper-bridges.md). Its own configuration, not
-      # a machine in hosts/: it shares none of their modules.
-      hyena-cloud = lib.nixosSystem {
-        specialArgs = { inherit inputs; };
-        modules = [ ./server ];
-      };
-
-      # The Raspberry Pi 3B at home, running Pi-hole (pi/,
-      # docs/raspberry-pi.md). Its own configuration too.
-      hyena-pi-3b = lib.nixosSystem {
-        specialArgs = { inherit inputs; };
-        modules = [ ./pi ];
-      };
+      example-everything = lib.nixosSystem ({ inherit system; } // everything);
     };
-
     # Under legacyPackages, which may hold more than packages.
     legacyPackages.${system} = {
       # A machine's core system, by name: what fresh-install.sh builds and
@@ -398,12 +388,6 @@
       # too little RAM to run a desktop from RAM, and it downloads
       # everything it installs (`prepare-usb.sh --minimal`).
       installer-iso-minimal = installer.minimal.config.system.build.isoImage;
-
-      # The Raspberry Pi's SD card image: its whole system (pi/), with SSH
-      # on and the keys in, so it's reachable from the first boot
-      # (docs/raspberry-pi.md). An ARM build: it needs the emulation from
-      # modules/system/nix.nix.
-      pi-sd-image = inputs.self.nixosConfigurations.hyena-pi-3b.config.system.build.sdImage;
 
       # disko's CLI, for fresh-install.sh. Built from here, it uses this
       # flake's nixpkgs (the `follows` in the inputs): the one the machines
@@ -470,10 +454,6 @@
         text = builtins.readFile ./installer/build-for.sh;
       };
 
-      # The server's voice transcriber, to try it from the desktop
-      # (docs/beeper-bridges.md).
-      beeper-transcriber = nixpkgs.legacyPackages.${system}.callPackage ./modules/apps/beeper-bridges/pkgs/beeper-transcriber/package.nix { };
-
       # The scripts' tests (checks.scripts, below) again, with bash tracing
       # what it runs: the result is the report of which of the scripts'
       # lines the tests reach (tests/coverage.sh, docs/deploying.md).
@@ -498,11 +478,12 @@
     # bump (.github/workflows/check.yml), or here with
     # `nix build .#checks.x86_64-linux.<name> -L` (docs/deploying.md).
     checks.${system} = {
-      # The desktop, booted in a VM, all the way to the caelestia shell on
-      # screen, with no failed units (tests/desktop-boot.nix).
+      # The example desktop with every module, booted in a VM, all the
+      # way to the caelestia shell on screen, with no failed units
+      # (tests/desktop-boot.nix).
       desktop-boot = import ./tests/desktop-boot.nix {
         pkgs = nixpkgs.legacyPackages.${system};
-        host = hostParts "hyena";
+        host = everything;
       };
 
       # A new machine's first deploy, started by the step that finishes

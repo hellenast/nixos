@@ -106,7 +106,7 @@ let
       export SOPS_AGE_KEY_FILE="$key"
       export EDITOR="''${EDITOR:-nano}"
       # sops reads creation rules from a .sops.yaml in the working folder or
-      # above it; starting here keeps a repo's (like ~/succubi-os's) out of it.
+      # above it; starting here keeps a repo's (like ~/.succubi-os's) out of it.
       mkdir -p "$dir" && cd "$dir"
 
       # A real file at ~/.npmrc, not the link to the decrypted copy.

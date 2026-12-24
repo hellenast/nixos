@@ -4,8 +4,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The commits in ~/succubi-os this machine hasn't deployed yet, as counted by the
-// succubi-updates user service (modules/system/nix.nix in ~/succubi-os), the
+// The commits in ~/.succubi-os this machine hasn't deployed yet, as counted by the
+// succubi-updates user service (modules/system/nix.nix in SuccubiOS), the
 // wallpaper changes waiting on Proton Drive (drive-sync --check), and
 // whether deploy-from-bar is deploying them right now. check() counts
 // again now, fetching from GitHub, instead of waiting for the timer.
@@ -35,7 +35,7 @@ Singleton {
     property list<string> driveRemoved: []
     readonly property int driveChanges: driveAdded.length + driveChanged.length + driveRemoved.length
     // A machine just installed: the modules its first deploy still has to
-    // bring (installer/first-boot.nix in ~/succubi-os). 0 ever after.
+    // bring (installer/first-boot.nix in SuccubiOS). 0 ever after.
     property int setup: 0
     // Anything for the Deploy button to do.
     readonly property int pending: count + driveChanges + (setup > 0 ? 1 : 0)
@@ -84,7 +84,7 @@ Singleton {
     property bool checkFailed: false
 
     // git pull + deploy; the password is asked by polkit's dialog. With
-    // rebuild, also when no commit is waiting: a setting saved in ~/succubi-os
+    // rebuild, also when no commit is waiting: a setting saved in ~/.succubi-os
     // (the settings window's This computer page) is no commit.
     function deploy(rebuild = false): void {
         if (deploying)

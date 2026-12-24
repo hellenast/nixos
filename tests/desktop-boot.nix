@@ -1,23 +1,23 @@
 { pkgs, host }:
 
-# The desktop's boot test: the hyena configuration, booted in a VM, has to
-# get all the way to the caelestia shell on screen, with no failed systemd
-# units on the way. A flake input bump (nixpkgs, Hyprland, caelestia, ...)
+# The desktop's boot test: the example desktop with every module on
+# (flake.nix's `everything`), booted in a VM, has to get all the way to
+# the caelestia shell on screen, with no failed systemd units on the way. A flake input bump (nixpkgs, Hyprland, caelestia, ...)
 # can build fine and still leave the desktop at a black screen: a service
 # that no longer starts, Hyprland refusing the config, the shell crashing
 # at startup. This catches those before the bump is merged, instead of on
 # the next `deploy`.
 #
-#   nix build ~/succubi-os#checks.x86_64-linux.desktop-boot -L
+#   nix build .#checks.x86_64-linux.desktop-boot -L
 #
-# runs it here (docs/deploying.md). The screenshots it takes end up in
-# ./result.
+# runs it from a checkout (docs/deploying.md). The screenshots it takes
+# end up in ./result.
 #
-# `host` is the desktop's specialArgs and module list from flake.nix
-# (hostParts), so the VM boots the very modules `deploy` builds the
-# desktop from. The overrides below only swap out what a VM can't have:
-# the real disk, the GPU, the boot splash, and the age key the secrets
-# are encrypted for.
+# `host` is that machine's specialArgs and module list from flake.nix
+# (machineParts), so the VM boots the very modules a machine with
+# everything on is built from. The overrides below only swap out what a VM
+# can't have: the real disk, the GPU, the boot splash, and an age key of
+# its owner's.
 pkgs.testers.runNixOSTest {
   name = "desktop-boot";
 
@@ -32,8 +32,8 @@ pkgs.testers.runNixOSTest {
     imports = host.modules;
 
     # --- The VM itself ---
-    # The desktop has 32 GB and loads a lot at login (Hyprland, the shell,
-    # the user's services). A GitHub runner has 16 GB and 4 cores.
+    # A desktop loads a lot at login (Hyprland, the shell, the user's
+    # services). A GitHub runner has 16 GB and 4 cores.
     virtualisation.memorySize = 6144;
     virtualisation.cores = 4;
     # The root disk is a fresh, sparse image every run: only what the boot
@@ -76,17 +76,17 @@ pkgs.testers.runNixOSTest {
     boot.plymouth.enable = lib.mkForce false;
 
     # --- Secrets ---
-    # The sops secrets (secrets/*.yaml) are encrypted for the desktop's
-    # own age key, which never leaves the machine, so here they can't be
-    # decrypted. Rather than leave out the modules that need them
-    # (ProtonVPN, ai-memory, the home network check), which would test a
-    # different desktop, every secret is stubbed: tests/secrets/secrets.yaml
-    # has made-up values under the same names, encrypted for a key made for
-    # this test, tests/secrets/test-age-key.txt. That key is public on
-    # purpose and protects nothing. So sops-nix decrypts at boot as on the
-    # real machine, and the services that read the secrets start as they
-    # would there (the made-up WireGuard tunnel comes up; it just never
-    # reaches anything).
+    # A real machine's sops secrets are in its config repo
+    # (secrets/secrets.yaml), encrypted for its owner's age key. Rather
+    # than leave out the modules that need them (ProtonVPN), which would
+    # test a different desktop, every secret is stubbed:
+    # tests/secrets/secrets.yaml has made-up values under the same names,
+    # encrypted for a key made for this test,
+    # tests/secrets/test-age-key.txt. That key is public on purpose and
+    # protects nothing. So sops-nix decrypts at boot as on a real machine,
+    # and the services that read the secrets start as they would there
+    # (the made-up WireGuard tunnel comes up; it just never reaches
+    # anything).
     #
     # The key goes where the real one lives (sops.age.keyFile,
     # /var/lib/sops-nix/key.txt), copied there just before sops-nix's own
@@ -96,19 +96,17 @@ pkgs.testers.runNixOSTest {
       install -D -m 0400 ${./secrets/test-age-key.txt} ${config.sops.age.keyFile}
     '';
     system.activationScripts.setupSecrets.deps = [ "bootTestAgeKey" ];
-    sops.defaultSopsFile = lib.mkForce ./secrets/secrets.yaml;
-    sops.secrets = lib.genAttrs [ "protonvpn-conf" "ai-memory-token" "ai-memory-env" ]
-      (_: { sopsFile = lib.mkForce ./secrets/secrets.yaml; });
 
-    # A secret added to a module later, without a stub here, would point at
-    # the real file and fail to decrypt in the VM. This says so at build
-    # time, with what to do, instead of as a failed unit.
+    # flake.nix already points the machine's secrets file at the made-up
+    # one. A secret added to a module later with a file of its own would
+    # point at one that isn't there. This says so at build time, with what
+    # to do, instead of as a failed unit.
     assertions = [{
       assertion = lib.all (secret: secret.sopsFile == ./secrets/secrets.yaml) (lib.attrValues config.sops.secrets);
       message = ''
         The boot test (tests/desktop-boot.nix) has no stub for the sops secret(s)
         ${toString (lib.attrNames (lib.filterAttrs (_: secret: secret.sopsFile != ./secrets/secrets.yaml) config.sops.secrets))}.
-        Add each one to sops.secrets there and to tests/secrets/secrets.yaml (see the comment there).
+        Point each one's sopsFile at tests/secrets/secrets.yaml there, and add it to that file (see the comment there).
       '';
     }];
   };

@@ -25,7 +25,7 @@ let
 
   # Left out with little RAM (lowMemory in the machine's variables.nix):
   # SonarLint's language server is a Java program that held about 500 MiB
-  # all the time on hyena-lt-intel's 3.5 GiB, and GitLens is the heaviest
+  # all the time on a laptop's 3.5 GiB, and GitLens is the heaviest
   # of the rest. VSCodium's own git support (inline blame included) covers
   # most of what GitLens does.
   heavyExtensions = with pkgs.vscode-extensions; [

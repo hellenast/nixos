@@ -10,10 +10,10 @@ import qs.services
 import qs.modules.nexus.common
 
 // The settings window's "This computer" page: who uses the machine (name,
-// time zone, language, the SSH keys let in), from ~/succubi-os's user.json.
+// time zone, language, the SSH keys let in), from ~/.succubi-os's user.json.
 // Each field saves when it's left, through `succubi-settings` (the
 // SuccubiSettings service), and what it refuses shows under the field in
-// its own words. Saving changes ~/succubi-os only: the row at the top says
+// its own words. Saving changes ~/.succubi-os only: the row at the top says
 // what's waiting for a deploy, and deploys it.
 PageBase {
     id: root
@@ -29,7 +29,7 @@ PageBase {
             sshAuthorizedKeys: "SSH keys"
         })
 
-    // A key by the name after it ("hyena@hyena"), or by its start.
+    // A key by the name after it ("maria@desktop"), or by its start.
     function keyName(key: string): string {
         const parts = key.split(" ");
         return parts.length > 2 ? parts.slice(2).join(" ") : `${parts[0]} ${(parts[1] ?? "").slice(0, 16)}...`;

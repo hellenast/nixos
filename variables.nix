@@ -1,20 +1,20 @@
-let
-  # Who uses these machines: user.json, next to this file. JSON rather than
-  # Nix, so that a tool can write it (`succubi-settings`,
-  # modules/system/settings.nix). A machine with a user.json of its own
-  # in its hosts/<name>/ folder uses that one's values instead (flake.nix):
-  # that's where someone else's machine says who they are, without
-  # touching this file. See docs/machines.md.
-  user = builtins.fromJSON (builtins.readFile ./user.json);
-in
 {
-  # Settings shared by every machine. What differs between them (laptop or
-  # not, GPUs, disk, keyboard, monitors, modules left out) is in each one's
-  # hosts/<name>/variables.nix, which can also override anything here; its
-  # hostname is the folder's name. flake.nix merges the two and threads the
-  # result into every module as specialArgs — see docs/machines.md.
+  # SuccubiOS's defaults: what a machine gets unless its config repo says
+  # otherwise. A config repo (flake.nix's machinesOf; templates/config has
+  # its skeleton) can set any of these for all its machines, in a
+  # variables.nix and a user.json of its own, and for one machine in that
+  # machine's hosts/<name>/variables.nix and user.json, which also hold
+  # what only a machine can say: laptop or not, GPUs, disk, keyboard,
+  # monitors, modules left out (hosts/example here has them all). The
+  # machine's hostname is its folder's name. flake.nix merges them, the
+  # machine's last, and threads the result into every module as
+  # specialArgs. See docs/machines.md.
 
-  # --- From user.json ---
+  # --- Who uses the machine ---
+  # The five settings a user.json holds: JSON rather than Nix, so that a
+  # tool can write it (the installer, and `succubi-settings`,
+  # modules/system/settings.nix). These are what's used where no
+  # user.json says.
   # - username: the login name. Chosen when installing; changing it on an
   #   installed machine would leave the home folder and everything in it
   #   behind under the old name.
@@ -22,13 +22,14 @@ in
   # - timeZone: as `timedatectl list-timezones` lists them.
   # - defaultLocale: the language and formats, as `localectl list-locales`
   #   lists them.
-  # - sshAuthorizedKeys: public keys that may log in to a machine over SSH,
-  #   as the user and as root (system/ssh.nix). Mine holds the desktop's,
-  #   which is the master machine: the contents of its
-  #   ~/.ssh/id_ed25519.pub; the same key is in server/variables.nix and
-  #   pi/variables.nix. The desktop's own variables.nix empties this, so
-  #   nothing logs in to it.
-  inherit (user) username userDescription timeZone defaultLocale sshAuthorizedKeys;
+  # - sshAuthorizedKeys: public keys that may log in to the machine over
+  #   SSH, as the user and as root (system/ssh.nix): the contents of an
+  #   ~/.ssh/id_ed25519.pub, say. Empty: no SSH server.
+  username = "user";
+  userDescription = "User";
+  timeZone = "UTC";
+  defaultLocale = "en_US.UTF-8";
+  sshAuthorizedKeys = [ ];
 
   # --- Appearance ---
   # Cursor theme, applied both via home-manager (GTK/X11, modules/home/default.nix)
@@ -44,7 +45,7 @@ in
   defaultWallpaper = "W2.jpg";
 
   # --- Low memory ---
-  # For a machine with little RAM (hyena-lt-intel's 3.5 GiB): a bigger zram
+  # For a machine with little RAM (4 GiB or so): a bigger zram
   # and earlyoom stepping in sooner (system/memory.nix), and Hyprland as the shell's game mode sets it: no
   # animations, blur, shadows, gaps or rounding, and near-opaque windows
   # since there's no blur behind them (home/hyprland.nix). Off
@@ -60,12 +61,43 @@ in
   # the OS from, which is nearly all of them.
   osCheckout = "";
 
-  # --- Shared Claude memory ---
-  # The machine in hosts/ that runs the ai-memory server every machine's
-  # Claude Code shares its memory through (apps/ai-memory.nix,
-  # docs/ai-memory.md); the others reach it as <name>.local on the home
-  # network. It has to be one that's on whenever the others are used.
-  aiMemoryServer = "hyena";
+  # --- Backups ---
+  # More folders for the nightly backup (system/backup.nix, docs/backups.md)
+  # besides the home folder and the age key: a service's data in /var/lib,
+  # say. Ones that don't exist on a machine are skipped.
+  backupPaths = [ ];
+
+  # --- Browser ---
+  # The spaces Zen starts with, in sidebar order, each with a container of
+  # the same name (its own cookies and logins) and its essentials, the
+  # sites pinned at the top (home/apps/zen.nix has how they're written
+  # into the profile, and what `id` is for: `uuidgen` gives a new one). A
+  # config repo's variables.nix that sets this replaces the whole list.
+  zenSpaces = [
+    {
+      name = "Personal";
+      icon = "🤓";
+      id = "882023e4-51d8-4b14-9efe-db286bd2bee8";
+      container = { color = "yellow"; icon = "fingerprint"; };
+      essentials = [
+        "https://mail.proton.me/"
+      ];
+    }
+    {
+      name = "Work";
+      icon = "💼";
+      id = "cf3debfd-b1df-4f2b-8f36-b3c5d04ad331";
+      container = { color = "violet"; icon = "briefcase"; };
+      essentials = [
+        "https://mail.google.com/mail/u/0/"
+        "https://calendar.google.com/calendar/u/0/r"
+        "https://chat.google.com/app/home"
+        "https://outlook.cloud.microsoft/mail/"
+        "https://outlook.cloud.microsoft/calendar/view/workweek"
+        "https://teams.cloud.microsoft/"
+      ];
+    }
+  ];
 
   # --- Environments ---
   # Work kept apart from everything else: each name is an environment, with

@@ -1,4 +1,5 @@
-# ai-memory (docs/ai-memory.md) files a checkout under its `origin` remote.
+# ai-memory (github.com/akitaonrails/ai-memory), for whoever works on this
+# repo with it: it files a checkout under its `origin` remote.
 # This repo had another name on GitHub, and its memory is filed under that
 # one: `identity` is the old remote, on purpose. Without it, the new remote
 # would start an empty project and leave the old one behind.

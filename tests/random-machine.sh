@@ -134,7 +134,7 @@ machine() {
 
     step "Machine $SEED"
 
-    # A new machine, from the settings of one of the machines here (its
+    # A new machine, from one of the example machines' settings (its
     # keyboard, monitors and so on), as "a new machine" in the installer
     # does it from a machine the config already has.
     mapfile -t templates < <(list_hosts "$OS_DIR")
@@ -174,12 +174,13 @@ machine() {
     # One install in four finds no age key, and leaves the secrets out.
     rand 4
     key=$([[ $REPLY == 0 ]] && echo no || echo yes)
-    # With one, the config has secrets: this repo's own files, which is
-    # all an evaluation asks for (it decrypts nothing).
+    # With one, the config has secrets: the made-up ones the boot test
+    # uses (tests/secrets), which is all an evaluation asks for.
     AGE_KEY=''
     if [[ $key == yes ]]; then
         AGE_KEY=$WORK/age-key
-        cp -r "$OS_DIR/secrets" "$CONFIG_DIR/secrets"
+        mkdir -p "$CONFIG_DIR/secrets"
+        cp "$OS_DIR/tests/secrets/secrets.yaml" "$CONFIG_DIR/secrets/secrets.yaml"
     fi
 
     # The modules: the picker's own rules, with a coin for each one it

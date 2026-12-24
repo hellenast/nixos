@@ -122,11 +122,11 @@ REQUIRED_MODULES=(
 )
 
 # "A needs B": the picker switches B on along with A, and A off along with
-# B. Mirrors the notes in modules/default.nix; keep the two in step.
+# B. Mirrors the notes in modules/default.nix; keep the two in step. A
+# config repo's own modules say theirs in its modules/default.nix, as
+# "# needs: B" after the module's line (parse_imports).
 declare -gA MODULE_NEEDS=(
     [network/protonvpn.nix]="system/secrets.nix"  # reads config.sops.secrets
-    [apps/ai-memory.nix]="system/secrets.nix"     # its token is a sops secret
-    [network/home-network.nix]="system/secrets.nix" # the home Wi-Fi names are a sops secret
     [apps/amazfit.nix]="desktop/flatpak.nix"      # a Flatpak app
     [gaming/roblox.nix]="desktop/flatpak.nix"     # a Flatpak app
     [desktop/flatpak-store.nix]="desktop/flatpak.nix" # a store for Flathub
@@ -1341,7 +1341,7 @@ new_host() {
 }
 
 # list_hosts [REPO] — the machines in hosts/, sorted (a glob would put
-# hyena-lt-intel/ before hyena/, since - sorts before /).
+# box-laptop/ before box/, since - sorts before /).
 list_hosts() {
     local file
     for file in "${1:-$CONFIG_DIR}"/hosts/*/variables.nix; do
@@ -1673,7 +1673,7 @@ choose_remote_access() {
         return 0
     fi
     keys=$(host_eval 'builtins.concatStringsSep "\n" v.sshAuthorizedKeys') || keys=''
-    # Each key by its comment ("hyena@hyena"), or its start if it has none.
+    # Each key by its comment ("maria@desktop"), or its start if it has none.
     names=$(awk 'NF { print ($3 != "" ? $3 : $1 " " substr($2, 1, 16) "...") }' <<<"$keys" | paste -sd, - | sed 's/,/, /g')
     step "Remote access"
     info "hosts/$HOST lets these SSH keys log in to the machine, as $USERNAME and as root,"
@@ -2109,13 +2109,20 @@ is_required() {
     return 1
 }
 
-# parse_imports FILE KEY_PREFIX GROUP — reads the modules in an imports
-# list (a commented-out line isn't one). "# --- Name ---" lines start a new
-# group.
+# parse_imports FILE KEY_PREFIX GROUP [own] — reads the modules in an
+# imports list (a commented-out line isn't one). "# --- Name ---" lines
+# start a new group. "# needs: A B" after a module's line names the
+# modules it can't be installed without (MODULE_NEEDS).
+#
+# `own`: the list is a config repo's, not the OS's. A module there is
+# described by the comment above its line, and one named like a module of
+# the OS is left to the OS's.
 parse_imports() {
-    local file=$1 prefix=$2 group=$3 line key in_imports=0
+    local file=$1 prefix=$2 group=$3 own=${4-} line key in_imports=0 above=''
     local re_group='^[[:space:]]*#[[:space:]]*---[[:space:]]*(.*[^[:space:]])[[:space:]]*---'
     local re_import='^[[:space:]]*\./([^[:space:]#]+\.nix)'
+    local re_needs='#[[:space:]]*needs:[[:space:]]*([^#]*[^#[:space:]])[[:space:]]*$'
+    local re_comment='^[[:space:]]*#[[:space:]]*(.*[^[:space:]])[[:space:]]*$'
     [[ -f $file ]] || return 0
     while IFS= read -r line; do
         if ((!in_imports)); then
@@ -2124,13 +2131,25 @@ parse_imports() {
         fi
         if [[ $line =~ ^[[:space:]]*\]\; ]]; then break; fi
         if [[ $line =~ $re_group ]]; then
-            group=${BASH_REMATCH[1]}
+            group=${BASH_REMATCH[1]} above=''
             continue
         fi
-        [[ $line =~ $re_import ]] || continue
+        if [[ ! $line =~ $re_import ]]; then
+            # The comment above a module's line, joined into one line; a
+            # line of anything else ends it.
+            if [[ $line =~ $re_comment ]]; then above+=${above:+ }${BASH_REMATCH[1]}; else above=''; fi
+            continue
+        fi
         key=$prefix${BASH_REMATCH[1]}
+        if [[ -n ${MOD_FILE[$key]-} ]]; then
+            above=''
+            continue
+        fi
         MOD_KEYS+=("$key")
         MOD_FILE[$key]=$file MOD_GROUP[$key]=$group
+        if [[ -n $own && -n $above ]]; then MOD_DESC[$key]=$above; fi
+        above=''
+        if [[ $line =~ $re_needs ]]; then MODULE_NEEDS[$key]=${BASH_REMATCH[1]}; fi
     done <"$file"
 }
 
@@ -2156,11 +2175,21 @@ load_descriptions() {
     done <"$doc"
 }
 
-load_modules() {
-    local module disabled
+# Every module a machine of this config can have: the OS's, then the
+# config repo's own, when it has a modules/ folder (flake.nix's machinesOf
+# adds them to the OS's, and disabledModules names both kinds the same
+# way).
+read_module_lists() {
     parse_imports "$OS_DIR/modules/default.nix" "" "System"
     parse_imports "$OS_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
     load_descriptions
+    parse_imports "$CONFIG_DIR/modules/default.nix" "" "This config's own" own
+    parse_imports "$CONFIG_DIR/modules/home/default.nix" "home/" "This config's own (home-manager)" own
+}
+
+load_modules() {
+    local module disabled
+    read_module_lists
     ((${#MOD_KEYS[@]})) || die "Found no imports in modules/default.nix."
     # Where the machine is now: everything but its disabledModules.
     disabled=$'\n'$(host_eval 'builtins.concatStringsSep "\n" v.disabledModules')$'\n' ||
@@ -2414,7 +2443,7 @@ given_modules() {
     done
     while IFS= read -r module; do
         [[ -n $module ]] || continue
-        [[ -n ${MOD_FILE[$module]-} ]] || die "--answers: modules has \"$module\", which isn't a module of SuccubiOS (as in \"gaming/steam.nix\")."
+        [[ -n ${MOD_FILE[$module]-} ]] || die "--answers: modules has \"$module\", which isn't a module of SuccubiOS or of this config (as in \"gaming/steam.nix\")."
         switch_module "$module" 1 quiet
     done <<<"$GIVEN_MODULES"
 }
@@ -3244,9 +3273,7 @@ describe() {
     find_age_key
     find_personal_secrets
     unmount_scans
-    parse_imports "$OS_DIR/modules/default.nix" "" "System"
-    parse_imports "$OS_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
-    load_descriptions
+    read_module_lists
     local core
     core=$'\n'$(core_modules)$'\n'
     for module in "${MOD_KEYS[@]}"; do

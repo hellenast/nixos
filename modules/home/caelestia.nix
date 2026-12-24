@@ -227,7 +227,7 @@ in
       # is "Plugged in, not charging", and the icon has the bolt only
       # while it really charges.
       #
-      # Also added: the count of ~/succubi-os commits not deployed on this
+      # Also added: the count of ~/.succubi-os commits not deployed on this
       # machine (system/nix.nix's succubi-updates writes it), as an icon with
       # the number as a badge, the last of the status icons (dimmed and
       # without the badge at 0, `sync` while deploying, a dot when running
@@ -282,7 +282,7 @@ in
           # quickshell never stops a Process's command when it exits, on
           # SIGTERM or SIGKILL, so every bar that ended (a deploy's restart,
           # a logout, `caelestia shell -k`) left its `nmcli monitor` running
-          # forever: 20 of them after an evening on hyena-lt-intel. setpriv
+          # forever: 20 of them after an evening on one laptop. setpriv
           # has the kernel send it SIGTERM when its parent, the bar, dies.
           # It execs nmcli, so the bar still reads nmcli's own output. The
           # VPN one runs only while a VPN provider is selected.
@@ -291,7 +291,7 @@ in
 
           # Game mode (utilities panel) applies a list of Hyprland options:
           # animations, blur, shadows, gaps and rounding off, tearing
-          # allowed. hyena-lt-intel (lowMemory, home/hyprland.nix) has
+          # allowed. A low-memory machine (lowMemory, home/hyprland.nix) has
           # two more, which are rules rather than options and so can't go
           # in that list: windows opaque (instead of the dots' 0.95, which
           # without blur costs nothing measurable but shows the wallpaper
@@ -605,7 +605,7 @@ in
           # Low memory: one render thread for all of the shell's windows
           # (about seven: the bar, the wallpaper, and invisible ones that
           # reserve the screen's edges) instead of one each, with its own
-          # GPU context. Measured on hyena-lt-intel: 7 threads and about
+          # GPU context. Measured on a 3.5 GiB laptop: 7 threads and about
           # 10 MB less. The usual cost, less smooth animations, doesn't
           # apply, since animations are off there (lowMemoryCaelestiaSettings
           # below). A default, so QSG_RENDER_LOOP in the environment still
@@ -780,7 +780,7 @@ in
     #   Every duration is multiplied by it, so panels and popouts appear at
     #   once, and looping ones (loading spinners) stop instead of redrawing
     #   every frame: with the deploy icon's old pulse showing, the shell
-    #   went from 11% of a core to 0% on hyena-lt-intel. Hyprland's
+    #   went from 11% of a core to 0% on a slow laptop. Hyprland's
     #   own animations are already off (home/hyprland.nix).
     #
     # shell.json is only seeded once, so these keys are added to the

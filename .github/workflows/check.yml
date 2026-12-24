@@ -1,9 +1,11 @@
-# Checks every machine, on every push to main and every pull request: that
-# its configuration still evaluates, that its whole system still builds,
-# and that the desktop still boots to its desktop in a VM. `deploy` only
-# builds the machine it runs on; a change that breaks one of the others (an
-# option only the laptops use, one of the server's modules) would otherwise
-# show up the day that machine is next rebuilt or installed.
+# Checks the example machines (hosts/, and flake.nix's example-everything,
+# the desktop with every module on), on every push to main and every pull
+# request: that each configuration still evaluates, that its whole system
+# still builds, and that the desktop still boots to its desktop in a VM.
+# Nobody runs these machines; between them they stand for what people
+# install (AMD, Intel and NVIDIA, laptops and desktops, every module), so
+# a change that breaks one of those shows up here and not on someone's
+# next deploy or install.
 #
 # The same workflow tests the weekly flake input bumps (update-flake.yml
 # calls it, with the bumped flake.lock, before opening the pull request).
@@ -19,8 +21,8 @@
 #      patches no longer applying (the substituteInPlace --replace-fail
 #      calls in modules/home/caelestia.nix and others fail the build on
 #      purpose when upstream changes the line they patch).
-#   3. Boot test: the desktop's configuration booted in a VM, to the
-#      caelestia shell on screen (tests/desktop-boot.nix).
+#   3. Boot test: the desktop with every module on, booted in a VM, to
+#      the caelestia shell on screen (tests/desktop-boot.nix).
 #   4. The scripts' tests: the installer and the deploy scripts, against
 #      stand-ins (tests/scripts.nix), and how much of them the tests run.
 #      The same job lints the .nix files first (tests/lint.nix).
@@ -75,12 +77,11 @@ jobs:
             experimental-features = nix-command flakes
 
       # The machines and where each one builds, for the build jobs below:
-      # the ARM ones (the Raspberry Pi, the Oracle Cloud server, both
-      # aarch64-linux) on GitHub's ARM runners, natively, instead of under
-      # emulation, which would make a several-hour build of what's an hour.
-      # `hatchet` is how much of the runner the build job clears first
-      # (see there): the ARM machines' systems are small, and need none of
-      # it.
+      # an ARM one (aarch64-linux; none of the examples is, but a machine
+      # added to hosts/ could be) on GitHub's ARM runners, natively,
+      # instead of under emulation, which would make a several-hour build
+      # of what's an hour. `hatchet` is how much of the runner the build
+      # job clears first (see there).
       # Only each machine's platform is read here, so this works even when
       # the step after it finds a machine broken; the build jobs still run
       # for every machine.
@@ -161,10 +162,10 @@ jobs:
       # before Nix is installed. The cleanup finishes in the background
       # while Nix is installed and the first downloads start.
       #
-      # That's "cleave", for the x86 machines. The Raspberry Pi's and the
-      # cloud server's systems are small next to those, and the Pi's
-      # builds in less time than the cleanup takes: its job ended with
-      # the cleanup still running, and a warning saying so. For the two
+      # That's "cleave", for the x86 machines. An ARM machine's system
+      # (a small server, a Raspberry Pi) is small next to those, and can
+      # build in less time than the cleanup takes: the job would end with
+      # the cleanup still running, and a warning saying so. For those
       # it's "holster": the same /nix from the free space that's already
       # there (about 96 GiB), with nothing removed.
       - uses: wimpysworld/nothing-but-nix@v12
@@ -416,17 +417,17 @@ jobs:
 
       # The VM's system is the desktop's with a few things swapped
       # (tests/desktop-boot.nix), so nearly all of what would be built
-      # here is what "Build hyena" keeps between runs (see the build
+      # here is what "Build example-everything" keeps between runs (see the build
       # job). Read only: the few derivations that are the VM's own are
       # small, and built each time.
       - name: Bring back what the desktop's builds built
         uses: actions/cache/restore@v6
         with:
           path: ~/nix-built
-          key: nix-built-hyena-${{ hashFiles('flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nix-built-example-everything-${{ hashFiles('flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            nix-built-hyena-${{ hashFiles('flake.lock') }}-
-            nix-built-hyena-
+            nix-built-example-everything-${{ hashFiles('flake.lock') }}-
+            nix-built-example-everything-
 
       - name: Make it a place Nix can look in
         run: bash .github/scripts/nix-built-cache.sh init

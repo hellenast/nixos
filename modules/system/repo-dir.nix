@@ -1,6 +1,5 @@
 # Where a machine's repo is, for the commands that work on it (deploy and
-# the rest of system/nix.nix, succubi-settings, deploy-laptops,
-# update-flake.sh). Not a module: two pieces of shell they paste in.
+# the rest of system/nix.nix, succubi-settings, update-flake.sh). Not a module: two pieces of shell they paste in.
 #
 # ~/.succubi-os: the machine's config repo, with its hosts/ folder and
 # SuccubiOS as a flake input (flake.nix's machinesOf). Hidden, since the

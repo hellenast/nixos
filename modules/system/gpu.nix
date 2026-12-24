@@ -11,8 +11,8 @@ let
   # and the built-in screen, and the NVIDIA one only what's offloaded to it.
   hybrid = has "nvidia" && (has "amd" || has "intel");
 
-  # NVIDIA alone (hyena-lt-ryzen-nvidia: a CPU without integrated
-  # graphics): it runs the desktop and the built-in screen too.
+  # NVIDIA alone (a CPU without integrated graphics): it runs the desktop
+  # and the built-in screen too.
   nvidiaOnly = has "nvidia" && !hybrid;
 in
 {
@@ -64,8 +64,8 @@ in
     # Dynamic Boost (nvidia-powerd) moves power between the CPU and the GPU
     # within a laptop's shared budget, toward whichever is busy — more GPU
     # headroom in games, more CPU in builds. Only on laptops where NVIDIA is
-    # the only GPU (hyena-lt-ryzen-nvidia's RTX 2050 supports it); not every
-    # laptop GPU does.
+    # the only GPU (an RTX 2050 supports it, for one); not every laptop GPU
+    # does.
     dynamicBoost.enable = isLaptop && nvidiaOnly;
 
     prime = lib.mkIf hybrid {

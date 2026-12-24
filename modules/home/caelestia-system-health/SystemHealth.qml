@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 // The state of this machine's backups, snapshots and drives, as checked by
-// the system-health service (modules/system/disk-health.nix in ~/succubi-os),
+// the system-health service (modules/system/disk-health.nix in SuccubiOS),
 // which writes it to /run/system-health/status.json. check() checks again
 // now; backUp() starts a backup now. polkit lets both start without a
 // password (the same file).

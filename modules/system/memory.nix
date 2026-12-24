@@ -44,7 +44,7 @@
   # below a mark, and stops at a second, higher one. A program asking for
   # more than what's free at that moment has to free it itself, and waits
   # meanwhile: that wait is the stutter. The marks are 0.1% of RAM apart
-  # by default (10, in ten-thousandths), 3.5 MiB on hyena-lt-intel, which
+  # by default (10, in ten-thousandths), 3.5 MiB of a laptop's 3.5 GiB, which
   # one browser tab uses up before kswapd has done anything. 125 puts them
   # 1.25% apart, so the background work starts earlier and stays ahead:
   # the usual value with zram, where freeing is compressing and cheap.
@@ -99,7 +99,7 @@
   # connects; Chromium-based apps such as VSCodium probe it when they
   # start, without speaking. Upstream's unit then keeps it, and the voice
   # modules it starts, for good (`-t 0`): about 14 MiB plus 20 MiB in swap
-  # on hyena-lt-intel, with nothing connected. With a timeout it exits a
+  # on a low-memory laptop, with nothing connected. With a timeout it exits a
   # minute after its last client leaves, and the socket starts it again
   # when one comes back.
   systemd.user.services.speech-dispatcher.serviceConfig.ExecStart = lib.mkIf config.services.speechd.enable [

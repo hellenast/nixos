@@ -14,7 +14,7 @@ in
   hardware.bluetooth.enable = true;
   services.blueman.enable = true; # pairing/management GUI + tray applet
 
-  # The desktop's ASUS board has an onboard MediaTek MT7902 Wi-Fi/Bluetooth
+  # Some ASUS desktop boards have an onboard MediaTek MT7902 Wi-Fi/Bluetooth
   # chip that Linux can't drive: its Wi-Fi has no driver, and btusb binds
   # its Bluetooth (USB 13d3:3596) but the controller never answers, so
   # every boot printed "Bluetooth: hci0: Opcode 0x0c03 failed: -110" on
@@ -42,8 +42,8 @@ in
 
   # The daemon starts when asked something (the timer, fwupdmgr) and is
   # meant to exit after 5 idle minutes, but a daemon that took over half a
-  # second to start skips that and stays loaded until the next boot: on
-  # hyena-lt-intel, about 55 MiB that its 3.5 GiB can't spare. With little
+  # second to start skips that and stays loaded until the next boot: on a
+  # laptop with 3.5 GiB of RAM, about 55 MiB it can't spare. With little
   # RAM (lowMemory) it always exits, after a minute idle, and the list
   # is downloaded once a day instead of every hour.
   services.fwupd.daemonSettings = lib.mkIf lowMemory {

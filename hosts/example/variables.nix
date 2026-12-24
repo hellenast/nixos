@@ -1,9 +1,10 @@
-# example: nobody's machine. What a new machine starts from when
-# fresh-install.sh sets one up, and what the install stick and the tests
+# example: nobody's machine, a desktop with an AMD processor and graphics.
+# What a new machine starts from when fresh-install.sh sets one up, and,
+# with the two laptops next to it, what the install stick and the tests
 # are built from.
 #
-# Every machine in hosts/ sets all of these; docs/machines.md explains each
-# one. The hostname is the folder's name.
+# Every machine in a config repo's hosts/ sets all of these;
+# docs/machines.md explains each one. The hostname is the folder's name.
 {
   # --- Hardware ---
   # Laptop features: battery, brightness, lid, suspend.
@@ -54,9 +55,6 @@
     "network/protonvpn.nix"             # needs a ProtonVPN account, kept in those secrets
     "network/tailscale.nix"             # needs a Tailscale network to join
     "network/tor.nix"                   # a Tor daemon, for one launcher
-    "network/home-network.nix"          # SSH and discovery on named home Wi-Fi networks, from those secrets
-    "apps/ai-memory.nix"                # a memory server shared between one person's machines
-    "apps/beeper-bridges.nix"           # self-hosted chat bridges: one machine only
     "apps/amazfit.nix"                  # for an Amazfit watch
     "desktop/macropad.nix"              # for one model of macro pad
     "desktop/soundpad.nix"              # a soundboard and its daemon

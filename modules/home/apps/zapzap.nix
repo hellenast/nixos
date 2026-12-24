@@ -113,7 +113,7 @@ let
     lines = f: set: lib.concatStrings (lib.mapAttrsToList f set);
   in ''
     /* Rendered by the caelestia CLI on every scheme change — see
-       modules/home/apps/zapzap.nix in ~/succubi-os. The #whatsapp-web ones (the id on
+       modules/home/apps/zapzap.nix in SuccubiOS. The #whatsapp-web ones (the id on
        WhatsApp's <html>) come first because WhatsApp defines these
        variables on <html> through doubled atomic classes (.x.x:root) that
        outrank every class-only selector below — only an id beats them, and
@@ -181,7 +181,7 @@ let
       cat >> zapzap/core/theme/theme_manager.py <<'EOF'
 
 
-      # Added by ~/succubi-os/modules/home/apps/zapzap.nix: palette from the current caelestia scheme.
+      # Added by SuccubiOS's modules/home/apps/zapzap.nix: palette from the current caelestia scheme.
       def _caelestia_palette():
           import json, os
           state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")

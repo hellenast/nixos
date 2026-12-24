@@ -12,7 +12,7 @@
 # hands the deploy to a unit of its own, and this checks that it outlives
 # the step's.
 #
-#   nix build ~/succubi-os#checks.x86_64-linux.first-boot -L
+#   nix build .#checks.x86_64-linux.first-boot -L
 #
 # Nothing is built or downloaded in the VM: `deploy-from-bar` is a
 # stand-in that does what the real one's switch does to the step (stops

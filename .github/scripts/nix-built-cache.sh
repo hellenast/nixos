@@ -4,7 +4,7 @@
 # Most of a machine's system comes from cache.nixos.org, in about five
 # minutes. The other half hour of a build job is what that cache doesn't
 # have: this repo's own packages and patched ones (quickshell and the
-# caelestia shell, Millennium, the Beeper bridges, ai-memory), and some
+# caelestia shell, Millennium), and some
 # nine hundred small derivations that are this configuration's alone
 # (units, config files, wrappers). None of it changes from one commit to
 # the next unless that commit touches it, and every run built all of it

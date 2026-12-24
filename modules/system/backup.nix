@@ -1,4 +1,4 @@
-{ config, pkgs, lib, username, hostname, defaultWallpaper, ... }:
+{ config, pkgs, lib, username, hostname, defaultWallpaper, backupPaths, ... }:
 
 # Daily backups to Proton Drive (docs/backups.md).
 #
@@ -14,14 +14,13 @@ let
   home = "/home/${username}";
 
   # --- What is backed up ---
-  # Folders that don't exist on a machine are skipped.
+  # The home folder, the age key (docs/secrets.md), and whatever else the
+  # machine's backupPaths names (variables.nix). Folders that don't exist
+  # on a machine are skipped.
   paths = [
     home
-    "/var/lib/sops-nix"            # the age key (docs/secrets.md)
-    "/var/lib/beeper-bridges"      # the bridges' sessions (apps/beeper-bridges.nix)
-    "/var/lib/beeper-transcriber"  # the transcriber's login
-    "/var/lib/ai-memory"           # Claude's shared memory (apps/ai-memory.nix)
-  ];
+    "/var/lib/sops-nix"
+  ] ++ backupPaths;
 
   # --- What is left out ---
   # Whatever can be downloaded or rebuilt again. restic's pattern syntax: a
@@ -476,8 +475,8 @@ let
   #
   #   Wallpapers  -> ~/Pictures/Wallpapers
   #
-  # `deploy` (system/nix.nix), the bar's Deploy button and deploy-laptops
-  # (system/ssh.nix) run it after every deploy; it can also be run by hand.
+  # `deploy` (system/nix.nix) and the bar's Deploy button run it after
+  # every deploy; it can also be run by hand.
   #
   # Proton's listing gives each file's SHA-1 and size, so only files that
   # are new or changed on the Drive are downloaded, and a deploy with

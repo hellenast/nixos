@@ -88,7 +88,7 @@ let
   # happens when it's the same or no shell is running (nobody logged in).
   # It asks Hyprland to run the restart, so the new shell is a Hyprland
   # child with its environment, as at login, even when this runs over
-  # SSH (deploy-laptops). It waits until the new shell is up: the shell is
+  # SSH (one machine deploying another). It waits until the new shell is up: the shell is
   # also the notification daemon, and deploy-from-bar notifies next.
   restartShell = pkgs.writeShellApplication {
     name = "restart-shell-if-changed";
@@ -141,7 +141,7 @@ let
     '';
   };
 
-  # `deploy`: builds this machine's system from ~/succubi-os, as you (no
+  # `deploy`: builds this machine's system from ~/.succubi-os, as you (no
   # password), then switches to it (deploy-system, above), lists what
   # changed, and restarts the bar if it changed (restart-shell-if-changed,
   # above). It builds what git has: committed files plus changes to
@@ -392,9 +392,9 @@ let
 
       # Built from the copy: a flake.lock Nix updated there is kept, or
       # the update would be redone at every deploy. Only now that the
-      # build worked, and through a file next to it, so ~/succubi-os never
+      # build worked, and through a file next to it, so ~/.succubi-os never
       # holds half a lock. Where the lock really is, if it's a symlink,
-      # and with the mode it had. Not if ~/succubi-os's own lock changed
+      # and with the mode it had. Not if ~/.succubi-os's own lock changed
       # meanwhile (a `nix flake update` in another terminal): that one is
       # newer. Checked last, right before the rename; nothing can rule out
       # a change in the instant between the two.
@@ -466,12 +466,12 @@ let
     '';
   };
 
-  # `succubi-pull`: `git pull` for ~/succubi-os that also copes with the history
+  # `succubi-pull`: `git pull` for ~/.succubi-os that also copes with the history
   # on GitHub being rewritten (a commit message reworded, commits
   # squashed), which a plain `git pull --ff-only` refuses for good on
   # every machine that had the old commits. The bar's Deploy button
-  # (deploy-from-bar, below) and deploy-laptops (system/ssh.nix) pull with
-  # it; it can be run by hand too.
+  # (deploy-from-bar, below) pulls with it; it can be run by hand too, or
+  # over SSH by a machine that deploys this one.
   #
   # - Behind GitHub only: a fast-forward, as before.
   # - Ahead only: nothing to pull (local commits not pushed yet).
@@ -540,7 +540,7 @@ let
     '';
   };
 
-  # `succubi-updates`: counts the commits in ~/succubi-os that this machine isn't
+  # `succubi-updates`: counts the commits in ~/.succubi-os that this machine isn't
   # running yet: the ones on GitHub (fetched first) and the local ones
   # alike, since the commit the running system was built from (its
   # configurationRevision, see flake.nix). Writes the count and the newest
@@ -854,7 +854,7 @@ let
 
       # Only Drive files waiting (no commit to deploy): no rebuild and no
       # password, just drive-sync. Not with --rebuild: the settings
-      # window's Deploy, after a change saved in ~/succubi-os that no count
+      # window's Deploy, after a change saved in ~/.succubi-os that no count
       # shows (succubi-settings, system/settings.nix).
       if [ "$rebuild" -eq 0 ] \
         && [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
@@ -1027,14 +1027,8 @@ in
   # instead of failing with "No such file or directory".
   programs.nix-ld.enable = true;
 
-  # Lets this machine build and run 64-bit ARM software, through QEMU: the
-  # Raspberry Pi is too small to build its own system, so it's built here
-  # and copied over (docs/raspberry-pi.md). Almost everything comes
-  # prebuilt from the cache; only what's specific to the Pi runs emulated.
-  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
-
-  # deploy-system too: deploy-laptops (system/ssh.nix) runs the one in the
-  # system it has just copied over.
+  # deploy-system too: a machine that deploys this one over SSH (it
+  # builds the system and copies it here) runs the one in that system.
   environment.systemPackages = [ deploy deploySystem succubiUpdates succubiPull deployFromBar deployPolkitAction restartShell ];
 
   # pkexec is how `deploy` becomes root without a terminal (above), and
@@ -1046,7 +1040,7 @@ in
   security.polkit.enablePkexecWrapper = true;
 
   systemd.user.services.succubi-updates = {
-    description = "Count the ~/succubi-os commits not deployed on this machine";
+    description = "Count the ~/.succubi-os commits not deployed on this machine";
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${succubiUpdates}/bin/succubi-updates";

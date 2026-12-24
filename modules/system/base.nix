@@ -11,11 +11,8 @@
   # mDNS (Avahi): every machine answers to <its hostname>.local on the
   # network it's on, and can look those names up (IPv4 only: nss-mdns4).
   # Their addresses come from DHCP and nothing else on the network knows
-  # their names: this is how the laptops find the desktop's ai-memory
-  # server (apps/ai-memory.nix), and how the desktop's `deploy-laptops`
-  # finds the laptops (system/ssh.nix). On the laptops it runs on the home
-  # Wi-Fi only, so they don't announce themselves anywhere else
-  # (network/home-network.nix).
+  # their names: this is how one person's machines find each other at
+  # home (for SSH, system/ssh.nix, or a server one of them runs).
   services.avahi = {
     enable = true;
     nssmdns4 = true;
@@ -61,10 +58,10 @@
 
   # The LUKS passphrase is typed in the initrd, before that keymap normally
   # loads, so the kernel's built-in US layout reads it. With a non-US
-  # keyboard (the laptops' ABNT2), the keymap is loaded there too, so the
+  # keyboard (a Brazilian ABNT2, say), the keymap is loaded there too, so the
   # passphrase is typed the way the keys say; fresh-install.sh switches the
   # live ISO to the same keymap before disko asks for it. US-based keymaps
-  # (the desktop's us-acentos) are left out: the built-in US map types the
+  # (us-acentos, for one) are left out: the built-in US map types the
   # same characters, without dead keys getting in the way of a passphrase.
   console.earlySetup = !(consoleKeyMap == "us" || lib.hasPrefix "us-" consoleKeyMap);
 

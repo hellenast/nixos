@@ -1,4 +1,4 @@
-{ config, pkgs, lib, inputs, ... }:
+{ config, pkgs, lib, inputs, zenSpaces, ... }:
 
 # Zen browser (the default browser), live-themed from the caelestia scheme
 # through CaelestiaZen, a community Sine mod, plus the dots' cosmetic
@@ -15,7 +15,7 @@
 # switched off in the mod's Sine settings.
 #
 # Also the extensions and the spaces every install starts with (`extensions`
-# and `spaces` below).
+# below, and zenSpaces in variables.nix).
 let
   dots = inputs.caelestia-dots-src;
 
@@ -68,10 +68,11 @@ let
     "btroblox@nrmu.eu" = "rebtroblox";                                     # the same for roblox.com
   };
 
-  # The spaces every install starts with, in sidebar order, and the
-  # essentials of each. Each space has a container of the same name, so each
-  # keeps its own cookies and logins, and its essentials are the ones of
-  # that container.
+  # The spaces every install starts with (zenSpaces: variables.nix has
+  # the two a machine gets unless its config repo lists its own), in
+  # sidebar order, and the essentials of each. Each space has a container
+  # of the same name, so each keeps its own cookies and logins, and its
+  # essentials are the ones of that container.
   #
   # zen-spaces.py, next to this file, writes them into the profile, when Zen
   # isn't running: at every activation and every time Zen is started. It
@@ -91,40 +92,7 @@ let
   #
   # Only addresses, not logins: those stay in the profile, and the nightly
   # backup has them.
-  spaces = [
-    {
-      name = "Personal";
-      icon = "🤓";
-      id = "882023e4-51d8-4b14-9efe-db286bd2bee8";
-      container = { color = "yellow"; icon = "fingerprint"; };
-      essentials = [
-        "https://mail.proton.me/"
-      ];
-    }
-    {
-      name = "Hyena";
-      icon = "😈";
-      id = "d3ae8a9a-cbad-4ac4-b62c-00bad3c55d37";
-      container = { color = "pink"; icon = "pet"; };
-      essentials = [
-        "https://mail.proton.me/"
-      ];
-    }
-    {
-      name = "Work";
-      icon = "💼";
-      id = "cf3debfd-b1df-4f2b-8f36-b3c5d04ad331";
-      container = { color = "violet"; icon = "briefcase"; };
-      essentials = [
-        "https://mail.google.com/mail/u/0/"
-        "https://calendar.google.com/calendar/u/0/r"
-        "https://chat.google.com/app/home"
-        "https://outlook.cloud.microsoft/mail/"
-        "https://outlook.cloud.microsoft/calendar/view/workweek"
-        "https://teams.cloud.microsoft/"
-      ];
-    }
-  ];
+  spaces = zenSpaces;
 
   # Not the zen-browser flake's `spaces` and `pins` options: whenever one is
   # used, its step sorts every tab in the profile by `index`, which is a

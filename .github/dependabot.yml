@@ -3,9 +3,7 @@
 # month with all of them, which check.yml tests like any other.
 #
 # Only the actions. The flake inputs have their own weekly bump
-# (update-flake.yml), and a bump of beeper-transcriber's Go modules also
-# needs the vendorHash in its package.nix updated, which Dependabot can't
-# do: those stay manual.
+# (update-flake.yml).
 version: 2
 updates:
   - package-ecosystem: github-actions

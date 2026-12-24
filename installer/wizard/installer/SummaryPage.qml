@@ -15,13 +15,13 @@ Page {
 
     readonly property var d: Setup.diskInfo
     readonly property list<var> rows: [
-        { icon: "computer", label: "Machine", value: Setup.newMachine ? `${Setup.newName}, a new ${Setup.laptop ? "laptop" : "desktop"} set up like ${Setup.host}` : `${Setup.host} (${Setup.laptop ? "laptop" : "desktop"})` },
+        { icon: "computer", label: "Machine", value: Setup.newMachine ? `${Setup.newName}, a new ${Setup.laptop ? "laptop" : "desktop"}${Setup.host ? ` set up like ${Setup.host}` : ""}` : `${Setup.host} (${Setup.laptop ? "laptop" : "desktop"})` },
         { icon: "person", label: "For", value: `${Setup.fullName} (${Setup.username}), ${Setup.timeZone.replace(/_/g, " ")}, ${Setup.locale.replace(/\..*$/, "")}` },
         { icon: "keyboard", label: "Keyboard", value: Setup.keyboard.name },
         { icon: "hard_drive", label: "Disk", value: d ? `${d.model || "Disk"}, ${d.size} (${d.device}), encrypted` : "" },
         { icon: "extension", label: "Installed now", value: Setup.info.coreInstall ? "The desktop itself" + (Setup.info.stick ? ", copied from this stick: a few minutes, no internet needed" : ", downloaded: a few GB") : "Everything, downloaded and built now: an hour or more" },
         { icon: "cloud_download", label: "After the first login", value: !Setup.info.coreInstall || Setup.deferred === 0 ? "Nothing more" : `${Setup.deferred} more ${Setup.deferred === 1 ? "module" : "modules"}, downloaded in the background once online` },
-        { icon: "terminal", label: "Remote access", value: Setup.ssh ? "Allowed for the keys the repo lists" : "Off" }
+        { icon: "terminal", label: "Remote access", value: Setup.ssh ? "Allowed for the keys the config lists" : "Off" }
     ]
 
     title: "Ready to install"

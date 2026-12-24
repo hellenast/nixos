@@ -19,7 +19,7 @@ Page {
     }
 
     title: "Who is it for?"
-    subtitle: "The account you'll log in with. The repo's own are filled in: change them if this machine is someone else's."
+    subtitle: Setup.host ? "The account you'll log in with. The config's own are filled in: change them if this machine is someone else's." : "The account you'll log in with."
 
     StyledTextField {
         Layout.fillWidth: true
@@ -63,7 +63,7 @@ Page {
     SwitchRow {
         visible: (Setup.hostInfo?.sshAuthorizedKeys.length ?? 0) > 0
         title: "Allow remote access (SSH)"
-        subtitle: `The ${Setup.hostInfo?.sshAuthorizedKeys.length === 1 ? "key" : `${Setup.hostInfo?.sshAuthorizedKeys.length} keys`} the repo lists can log in over the network, without a password. Leave it off on a machine that isn't yours.`
+        subtitle: `The ${Setup.hostInfo?.sshAuthorizedKeys.length === 1 ? "key" : `${Setup.hostInfo?.sshAuthorizedKeys.length} keys`} the config lists can log in over the network, without a password. Leave it off on a machine that isn't yours.`
         checked: Setup.ssh
         onToggled: checked => Setup.ssh = checked
     }

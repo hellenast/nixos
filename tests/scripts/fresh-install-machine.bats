@@ -24,7 +24,17 @@ detected() { # LAPTOP CPU GPUS CODE
 @test "host_eval: the machine's variables over the shared ones" {
     sys 'HOST=lap; host_eval v.cpu; echo; host_eval "toString (builtins.length v.sshAuthorizedKeys)"'
     [ "$output" = $'intel\n1' ]
-    [ "$(calls '^nix eval' | head -n 1)" = "nix eval --impure --raw --expr let user = $WORK/config/hosts/lap/user.json; v = import $WORK/config/variables.nix // (if builtins.pathExists user then builtins.fromJSON (builtins.readFile user) else { }) // import $WORK/config/hosts/lap/variables.nix; in v.cpu" ]
+    # From the OS's variables, the config's and the machine's.
+    [[ $(calls '^nix eval' | head -n 1) == "nix eval --impure --raw --expr let os = $OS_DIR; root = $WORK/config; host = $WORK/config/hosts/lap; "*'; in v.cpu' ]]
+}
+
+@test "host_eval: what the OS sets for every machine, unless the config or the machine says otherwise" {
+    sys 'HOST=lap; host_eval "if v.isLaptop then \"true\" else \"false\""; vars_eval "$OS_DIR/hosts/example" v.disk'
+    [ "$output" = "true/dev/disk/by-id/example" ]
+    printf '{\n  disk = "/dev/disk/by-id/shared";\n}\n' >"$WORK/config/variables.nix"
+    sed -i '/^  disk = /d' "$WORK/config/hosts/lap/variables.nix"
+    sys 'HOST=lap; host_eval v.disk; HOST=desk; host_eval v.disk'
+    [ "$output" = "/dev/disk/by-id/shared/dev/disk/by-id/nvme-OLD_DISK" ]
 }
 
 @test "host_eval: the machine's own user.json over the shared one, and its variables.nix over both" {
@@ -135,7 +145,7 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
     [ "${lines[-1]}" = 'HOST=lap' ]
 }
 
-@test "choose_host: a --host that isn't in hosts/, a copy with no machines, and one that doesn't evaluate" {
+@test "choose_host: a --host that isn't in hosts/, and one that doesn't evaluate" {
     sys 'HOST_ARG=nope; choose_host'
     [ "$status" -eq 1 ]
     [[ $output == *"--host nope: there's no hosts/nope/variables.nix."* ]]
@@ -143,10 +153,35 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
     sys 'HOST_ARG=lap; choose_host'
     [ "$status" -eq 1 ]
     [[ $output == *"hosts/lap/variables.nix doesn't evaluate"* ]]
-    rm -r "$WORK/config/hosts"
-    sys 'choose_host'
+}
+
+@test "choose_host: a config with no machines yet goes straight to a new one, from the OS's standard settings" {
+    rm -r "$WORK/config/hosts" "$WORK/config/user.json"
+    mkdir "$WORK/config/hosts"
+    ANSWERS=$'Bad_Name\nbox\n' sys 'choose_host; echo "HOST=$HOST NEW=$NEW_HOST"'
+    [ "$status" -eq 0 ]
+    [[ $output == *"This config has no machines yet: this is its first."* ]]
+    [[ $output == *"Not a valid hostname."* ]]
+    [[ $output == *"hosts/box: new, starting from SuccubiOS's standard settings."* ]]
+    [[ $output != *"Start from which settings"* ]]
+    [ "${lines[-1]}" = 'HOST=box NEW=1' ]
+    [ "$(head -n 2 "$WORK/config/hosts/box/variables.nix")" = $'# box: set up by fresh-install.sh, from SuccubiOS\'s standard settings.\n{' ]
+    diff <(tail -n +3 "$OS_DIR/hosts/example/variables.nix") <(tail -n +2 "$WORK/config/hosts/box/variables.nix")
+    # Who uses it, to start with: the standard machine's user.
+    cmp "$OS_DIR/hosts/example/user.json" "$WORK/config/hosts/box/user.json"
+    [[ $output == *"box: desktop, amd CPU, GPUs: amd, keyboard: us"* ]]
+}
+
+@test "choose_host: --host names the new machine of a config with none, and has to be a hostname" {
+    rm -r "$WORK/config/hosts" "$WORK/config/user.json"
+    mkdir "$WORK/config/hosts"
+    sys 'HOST_ARG=box; choose_host; echo "HOST=$HOST NEW=$NEW_HOST"'
+    [ "$status" -eq 0 ]
+    [ "${lines[-1]}" = 'HOST=box NEW=1' ]
+    rm -r "$WORK/config/hosts/box"
+    sys 'HOST_ARG=Bad_Name; choose_host'
     [ "$status" -eq 1 ]
-    [[ $output == *"This copy has no machines in hosts/."* ]]
+    [[ $output == *"--host Bad_Name: Not a valid hostname."* ]]
 }
 
 @test "choose_host: the menu suggests the machine whose hardware matches" {
@@ -158,7 +193,7 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
     [ "$status" -eq 0 ]
     [[ $output == *"This one: laptop, intel CPU, GPUs: intel"* ]]
     [[ $output == *" 2) lap                laptop, intel CPU, GPUs: intel, keyboard: br (abnt2)  ← matches"* ]]
-    [[ $output == *" 3) a new machine, starting from a copy of one of these"* ]]
+    [[ $output == *" 3) a new machine"* ]]
     [ "${lines[-1]}" = 'HOST=lap' ]
 }
 
@@ -176,6 +211,18 @@ show_detected='detect_hardware; echo "laptop=$DETECTED_LAPTOP cpu=$DETECTED_CPU 
     [[ $output == *"hosts/new-box: new, starting from desk's settings."* ]]
     [ "${lines[-1]}" = 'HOST=new-box' ]
     [ "$(head -n 2 "$WORK/config/hosts/new-box/variables.nix")" = $'# new-box: set up by fresh-install.sh, from desk\'s settings.\n{' ]
+    # The config says who uses its machines: the new one has no user of its own yet.
+    [ ! -e "$WORK/config/hosts/new-box/user.json" ]
+}
+
+@test "pick_host: a new machine can start from the OS's standard settings instead of another's" {
+    ANSWERS=$'3\nnew-box\n3\n' detected 1 intel intel 'pick_host; echo "HOST=$HOST"'
+    [ "$status" -eq 0 ]
+    [[ $output == *"  1) desk's"* ]]
+    [[ $output == *"  3) SuccubiOS's standard settings"* ]]
+    [[ $output == *"hosts/new-box: new, starting from SuccubiOS's standard settings."* ]]
+    grep -qF 'disk = "/dev/disk/by-id/example";' "$WORK/config/hosts/new-box/variables.nix"
+    [ ! -e "$WORK/config/hosts/new-box/user.json" ]
 }
 
 # --- choose_user --------------------------------------------------------------
@@ -516,13 +563,13 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
     [ -z "$(calls '^nix')" ]
 }
 
-@test "get_age_keygen: fetched from the config's nixpkgs when the ISO has none" {
+@test "get_age_keygen: fetched from the OS's nixpkgs when the ISO has none" {
     HIDE=age-keygen sys 'get_age_keygen; echo "$AGE_KEYGEN"; "$AGE_KEYGEN" --version >/dev/null && echo works'
     [ "$status" -eq 0 ]
     [[ $output == *"Fetching age, to check the keys"* ]]
     [ "${lines[-2]}" = "$ROOTFS/nix/store/age/bin/age-keygen" ]
     [ "${lines[-1]}" = works ]
-    [ "$(calls '^nix build')" = "nix build --no-link --print-out-paths --inputs-from $WORK/config nixpkgs#age" ]
+    [ "$(calls '^nix build')" = "nix build --no-link --print-out-paths --inputs-from path:$OS_DIR nixpkgs#age" ]
 }
 
 @test "get_age_keygen: fails when it can't be fetched, or the build names no path" {
@@ -555,7 +602,7 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
 @test "find_age_key: a config with no encrypted secrets has no key to look for" {
     rm "$WORK/config/secrets/secrets.yaml"
     sys 'find_age_key; echo "KEY=[$AGE_KEY]"'
-    [[ $output == *"No age-encrypted secrets/secrets.yaml, so no key to look for."* ]]
+    [[ $output == *"This config has no age-encrypted secrets/secrets.yaml, so no key to look for."* ]]
     [ "${lines[-1]}" = 'KEY=[]' ]
 }
 

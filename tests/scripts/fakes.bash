@@ -192,12 +192,12 @@ fake_umount() {
 # --- nix ----------------------------------------------------------------
 
 # One line `NAME = VALUE;` of the machine's variables, prints VALUE: from
-# its own variables.nix first, then its own user.json, then the shared
-# variables.nix, then the user.json next to that one. What's in a
-# user.json is written the way Nix would.
+# its own variables.nix first, then its own user.json, then the config's
+# variables.nix, then the user.json next to that one, then the OS's
+# variables.nix. What's in a user.json is written the way Nix would.
 nix_variable() {
     local line='' file
-    for file in "$host_file" "${host_file%/*}/user.json" "$shared_file" "${shared_file%/*}/user.json"; do
+    for file in "$host_file" "${host_file%/*}/user.json" "$root_dir/variables.nix" "$root_dir/user.json" "$shared_file"; do
         [[ -f $file ]] || continue
         if [[ $file == *.json ]]; then
             line=$(jq -r --arg name "$1" 'select(has($name)) | .[$name]
@@ -219,11 +219,12 @@ nix_string() {
 }
 nix_list() { nix_variable "$1" | grep -oE '"[^"]*"' | tr -d '"' || true; }
 
-# The expressions host_eval asks for, answered from the two variables.nix
-# files by reading their one-line settings. A file that has the word
+# The expressions vars_eval asks for, answered from the variables.nix
+# files (the OS's in OS_DIR, the config's in ROOT_DIR, the machine's in
+# HOST_DIR) by reading their one-line settings. A file that has the word
 # BROKEN in it doesn't evaluate.
 nix_host_eval() {
-    local shared_file=$1 host_file=$2 expr=$3 laptop variant model
+    local shared_file=$1/variables.nix root_dir=$2 host_file=$3/variables.nix expr=$4 laptop variant model
     [[ -f $host_file && -f $shared_file ]] || return 1
     ! grep -q BROKEN "$host_file" || return 1
     laptop=$(nix_variable isLaptop) || return 1
@@ -261,7 +262,7 @@ nix_host_eval() {
         'builtins.toJSON {'*)
             # --describe's question: the machine as one JSON object.
             jq -cn --argjson isLaptop "$laptop" --arg cpu "$(nix_string cpu)" --arg disk "$(nix_string disk)" \
-                --arg gpus "$(nix_list gpus)" --arg disabledModules "$(nix_host_eval "$shared_file" "$host_file" v.disabledModules)" \
+                --arg gpus "$(nix_list gpus)" --arg disabledModules "$(nix_host_eval "$1" "$2" "$3" v.disabledModules)" \
                 --arg keys "$(nix_list sshAuthorizedKeys)" --arg username "$(nix_string username)" \
                 --arg userDescription "$(nix_string userDescription)" --arg timeZone "$(nix_string timeZone)" \
                 --arg defaultLocale "$(nix_string defaultLocale)" --arg consoleKeyMap "$(nix_string consoleKeyMap)" \
@@ -282,7 +283,8 @@ nix_host_eval() {
 
 # nix, for what the installer asks of it. Each kind of call has its own
 # name for $T/fail and $T/hook: nix-host (a machine's variables), nix-merge
-# (one JSON file over another), nix-inputs, nix-fetch, nix-toplevel (the
+# (one JSON file over another), nix-inputs, nix-fetch, nix-lock (the
+# flake.lock that pins the OS), nix-toplevel (the
 # evaluation), nix-core (the core's evaluation), nix-build-core (the core
 # built into the new disk), nix-age, nix-disko, nix-git.
 fake_nix() {
@@ -297,6 +299,7 @@ fake_nix() {
         build*coreSystems*) kind=build-core ;;
         eval*') // builtins.fromJSON (builtins.readFile '*) kind=merge ;;
         eval*fetchTree*) kind=fetch ;;
+        eval*'#lib.configLock') kind=lock ;;
         eval*builtins.attrNames*) kind=inputs ;;
         eval*'; v = import '*) kind=host ;;
         *) echo "fake nix: no answer for: $*" >&2 && return 1 ;;
@@ -315,9 +318,9 @@ fake_nix() {
     done
     case $kind in
         host)
-            # "let user = ...; v = import SHARED // (...) // import HOST; in EXPR"
-            expr=${expr#*; v = import }
-            nix_host_eval "${expr%% // *}" "$(sed -E 's/^.* \/\/ import ([^;]*); in .*$/\1/' <<<"$expr")" "${expr#*; in }"
+            # "let os = OS; root = ROOT; host = HOST; ...; v = import ...; in EXPR"
+            nix_host_eval "$(sed -E 's/^let os = ([^;]*); .*$/\1/' <<<"$expr")" "$(sed -E 's/^.*; root = ([^;]*); .*$/\1/' <<<"$expr")" \
+                "$(sed -E 's/^.*; host = ([^;]*); .*$/\1/' <<<"$expr")" "${expr#*\"/variables.nix\"); in }"
             ;;
         merge)
             # "builtins.fromJSON (builtins.readFile A) // builtins.fromJSON (builtins.readFile B)"
@@ -325,6 +328,9 @@ fake_nix() {
             jq -cSs '.[0] + .[1]' "${expr%%) // *}" "$(sed -E 's/^.*readFile ([^)]*)\)$/\1/' <<<"$expr")"
             ;;
         inputs) printf '%s' "${NIX_INPUTS-nixpkgs home-manager}" ;;
+        # The lock that pins the OS: of a commit, unless the test says the
+        # OS has changes nobody committed ($T/out/nix-lock).
+        lock) if [[ -f $T/out/nix-lock ]]; then cat "$T/out/nix-lock"; else printf '{"nodes":{"succubi-os":{"locked":{"type":"github","rev":"%040d"}}}}' 7; fi ;;
         fetch) printf /nix/store/fetched ;;
         toplevel) printf /nix/store/system.drv ;;
         core) printf /nix/store/core.drv ;;

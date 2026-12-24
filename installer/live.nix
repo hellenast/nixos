@@ -1,4 +1,4 @@
-{ config, lib, pkgs, inputs, modulesPath, username, defaultWallpaper, offlineContents, offlineSystems, ... }:
+{ config, lib, pkgs, modulesPath, username, defaultWallpaper, offlineContents, offlineSystems, ... }:
 
 # The install stick's ISO (`nix build .#installer-iso`, which prepare-usb.sh
 # writes): this config's own desktop, running from the stick, to look around
@@ -48,17 +48,6 @@ in
   # install needs no internet. What the file says is how many store paths
   # the largest of the core systems has: what the install window's
   # progress bar counts the paths landing on the new disk against.
-  # The repo this stick was built from: what's installed when no other
-  # copy is around (a stick with a NIXCFG partition has a newer one,
-  # prepare-usb.sh), so the ISO alone is enough.
-  environment.etc."succubios/repo".source = inputs.self.outPath;
-  # The commit it was built from. The copy above is a plain folder, without
-  # .git: an install from it writes this down, and the new machine's first
-  # check for updates makes ~/succubi-os a checkout of GitHub at this commit
-  # (succubi-updates, system/nix.nix). Empty for a stick built from a folder
-  # that isn't a git checkout.
-  environment.etc."succubios/repo-rev".text = lib.removeSuffix "-dirty" (inputs.self.rev or inputs.self.dirtyRev or "");
-
   environment.etc."succubios/offline-install".source =
     pkgs.runCommand "offline-install" {
       closures = map (system: "${pkgs.closureInfo { rootPaths = [ system ]; }}/store-paths") offlineSystems;

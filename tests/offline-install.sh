@@ -2,13 +2,14 @@
 # Checks that the live stick (installer/live.nix) holds everything an
 # install needs, so that it works with no network: for each machine in
 # hosts/, a machine nobody has seen (another name, user, keyboard, disk
-# and hardware scan, as fresh-install.sh sets one up from a copy of it),
-# and for that machine the two things an install builds: its core system
-# and the script that partitions its disk. tests/offline-install.py then
-# follows both down to what the ISO holds.
+# and hardware scan), in a config repo of its own, as fresh-install.sh
+# starts one: the template, with the OS as its input through the lock the
+# installer writes. And for that machine the two things an install builds:
+# its core system and the script that partitions its disk.
+# tests/offline-install.py then follows both down to what the ISO holds.
 #
 # What it catches: a package the install would have to download because
-# the ISO only held what the repo's own machines use (the partitioning
+# the ISO only held what the OS's own machines use (the partitioning
 # script wanted ZFS's tools, which a live session without ZFS didn't
 # have), or a build tool missing for one of the small derivations that
 # differ from machine to machine.
@@ -25,12 +26,13 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 nix=(nix --extra-experimental-features "nix-command flakes")
 
-# The repo as git has it, uncommitted changes included, twice: as it is,
-# for what the ISO holds, and with the made-up machines added. (One copy
-# for both would put the made-up machines' systems on the ISO.)
+# The OS as git has it, uncommitted changes included: what the ISO is
+# built from. And the made-up machines' config repo, next to it.
 mkdir "$work/repo" "$work/strangers"
 git -C "$repo" ls-files -z | tar -C "$repo" --null -T - -cf - | tar -C "$work/repo" -xf -
-cp -a "$work/repo/." "$work/strangers/"
+cp -r "$work/repo/templates/config/." "$work/strangers/"
+mkdir "$work/strangers/hosts"
+"${nix[@]}" eval --raw "path:$work/repo#lib.configLock" >"$work/strangers/flake.lock"
 
 strangers=()
 for host in "$repo"/hosts/*/; do
@@ -69,6 +71,14 @@ held=$("${nix[@]}" build --impure --no-link --print-out-paths --expr '
     rootPaths = live.config.isoImage.storeContents ++ [ live.config.system.build.toplevel ];
   }')
 echo "    $(wc -l <"$held/store-paths") store paths."
+
+# The OS itself is the config's one input: an install evaluates from the
+# copy on the stick, which has to be there.
+os=$(sed -n 's|.*"path": *"\(/nix/store/[^"]*\)".*|\1|p' "$work/strangers/flake.lock" | head -n 1)
+if [[ -z $os ]] || ! grep -qxF "$os" "$held/store-paths"; then
+    echo "!! The live ISO doesn't hold the OS's own source (${os:-no path in the lock}): no config could be evaluated offline." >&2
+    exit 1
+fi
 
 failed=0
 for stranger in "${strangers[@]}"; do

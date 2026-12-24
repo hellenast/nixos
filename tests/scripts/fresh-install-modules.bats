@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# fresh-install.sh's module picker, on a copy of the repo's own module
-# lists and machines ($REPO): the dependencies it follows, what it writes
-# to a machine's disabledModules, and that the repo's lists, the
-# installer's rules and every machine in hosts/ still agree with each
-# other.
+# fresh-install.sh's module picker, on a copy of the OS's own module
+# lists and machines ($REPO), standing in for a config repo too: the
+# dependencies it follows, what it writes to a machine's disabledModules,
+# and that the lists, the installer's rules and every machine in hosts/
+# still agree with each other.
 
 load helpers
 
@@ -14,31 +14,36 @@ setup() {
     : >"$T/key"
 }
 
-# The copy's hyena with every module on (`disabledModules = [ ];`): what
-# these tests start from, whatever the real desktop leaves out.
+# `all`: hosts/example with every module on (`disabledModules = [ ];`),
+# what most of these tests start from. hosts/example itself is the
+# machine with some left out.
 everything_on() {
+    mkdir -p "$T/config/hosts/all"
     awk '
         /^[[:space:]]*disabledModules = \[/ { print "  disabledModules = [ ];"; if (!/\];/) skip = 1; next }
         skip { if (/\];/) skip = 0; next }
         { print }
-    ' "$REPO/hosts/hyena/variables.nix" >"$T/config/hosts/hyena/variables.nix"
+    ' "$REPO/hosts/example/variables.nix" >"$T/config/hosts/all/variables.nix"
 }
 
 # mod HOST CODE [ARGS]: runs CODE with the installer loaded on the copy,
 # HOST picked, its modules read and the starting selection made, with an
-# age key in hand. NOKEY=1 for an install without one.
+# age key in hand. NOKEY=1 for an install without one, NOSECRETS=1 for a
+# config that has no secrets to have a key for.
 mod() {
-    local host=$1 code=$2 key="\$T/key"
+    local host=$1 code=$2 key="\$T/key" recipients=age1made-up
     shift 2
     if [[ -n ${NOKEY-} ]]; then key=''; fi
+    if [[ -n ${NOSECRETS-} ]]; then recipients=''; fi
     run bash -c "source \"\$FRESH_INSTALL\"; source '$BATS_TEST_DIRNAME/installer-stubs.bash'
-                 WORK=\$T CONFIG_DIR=\$T/config HOST=$host AGE_KEY=$key
+                 WORK=\$T CONFIG_DIR=\$T/config OS_DIR=\$T/config HOST=$host AGE_KEY=$key
+                 RECIPIENTS=$recipients
                  load_modules; init_selection; $code" _ "$@"
 }
 
 hosts() { ls "$T/config/hosts"; }
 
-# A machine of the test's own, from hyena-lt-intel's settings, with this
+# A machine of the test's own, from hosts/example's settings, with this
 # disabledModules list (the lines between the brackets).
 machine() {
     mkdir -p "$T/config/hosts/test"
@@ -46,13 +51,13 @@ machine() {
         /^[[:space:]]*disabledModules = \[/ { print "  disabledModules = ["; printf "%s", list; print "  ];"; skip = 1 }
         skip { if (/\];/) skip = 0; next }
         { print }
-    ' "$T/config/hosts/hyena-lt-intel/variables.nix" >"$T/config/hosts/test/variables.nix"
+    ' "$T/config/hosts/example/variables.nix" >"$T/config/hosts/test/variables.nix"
 }
 
 # --- The repo's lists and the installer's rules ----------------------
 
 @test "catalog: both module lists are read, in groups" {
-    mod hyena 'echo "count=${#MOD_KEYS[@]}"; module_groups
+    mod all 'echo "count=${#MOD_KEYS[@]}"; module_groups
                echo "steam=${MOD_GROUP[gaming/steam.nix]}"; echo "zen=${MOD_GROUP[home/apps/zen.nix]}"'
     [ "$status" -eq 0 ]
     count=$(grep -cE '^\s*\./[^ #]+\.nix' "$REPO/modules/default.nix" "$REPO/modules/home/default.nix" | awk -F: '{ n += $2 } END { print n }')
@@ -63,7 +68,7 @@ machine() {
 }
 
 @test "catalog: the required modules and the dependency rules only name modules in the lists" {
-    mod hyena 'for module in "${REQUIRED_MODULES[@]}" "${!MODULE_NEEDS[@]}" ${MODULE_NEEDS[@]} "$SECRETS_MODULE"; do
+    mod all 'for module in "${REQUIRED_MODULES[@]}" "${!MODULE_NEEDS[@]}" ${MODULE_NEEDS[@]} "$SECRETS_MODULE"; do
                    if [[ -z ${MOD_FILE[$module]-} ]]; then echo "not in the lists: $module"; fi
                done'
     [ "$status" -eq 0 ]
@@ -71,7 +76,7 @@ machine() {
 }
 
 @test "catalog: every module the picker offers has a description in docs/modules.md" {
-    mod hyena 'for module in "${MOD_KEYS[@]}"; do
+    mod all 'for module in "${MOD_KEYS[@]}"; do
                    if [[ -z ${MOD_DESC[$module]-} ]]; then echo "no description: $module"; fi
                done'
     [ "$status" -eq 0 ]
@@ -102,8 +107,8 @@ machine() {
 }
 
 @test "every machine: writing back an unchanged selection changes nothing" {
-    # The real desktop's list, not everything_on's.
-    cp "$REPO/hosts/hyena/variables.nix" "$T/config/hosts/hyena/variables.nix"
+    # The machines the OS has, not everything_on's.
+    rm -r "$T/config/hosts/all"
     for host in $(hosts); do
         mod "$host" 'apply_modules; cmp "$(host_file)" "$REPO/hosts/$HOST/variables.nix"'
         [ "$status" -eq 0 ]
@@ -122,21 +127,21 @@ machine() {
 # --- switch_module ---------------------------------------------------
 
 @test "switch_module: off takes what needs it along, and says so" {
-    mod hyena 'switch_module gaming/steam.nix 0; modules_off'
+    mod all 'switch_module gaming/steam.nix 0; modules_off'
     [ "$status" -eq 0 ]
     [[ $output == *"Also switched off, as they need gaming/steam: gaming/trainers, gaming/vr"* ]]
     [ "$(tail -n 3 <<<"$output")" = $'gaming/steam.nix\ngaming/trainers.nix\ngaming/vr.nix' ]
 }
 
 @test "switch_module: on brings what it needs, and only that" {
-    mod hyena 'switch_module gaming/steam.nix 0 quiet; switch_module gaming/vr.nix 1; modules_off'
+    mod all 'switch_module gaming/steam.nix 0 quiet; switch_module gaming/vr.nix 1; modules_off'
     [ "$status" -eq 0 ]
     [[ $output == *"Also switched on, as gaming/vr needs it: gaming/steam"* ]]
     [ "$(tail -n 1 <<<"$output")" = gaming/trainers.nix ]
 }
 
 @test "switch_module: the Windows VM and its audio routing go together, and need PipeWire" {
-    mod hyena 'switch_module desktop/audio.nix 0 quiet; modules_off; echo --
+    mod all 'switch_module desktop/audio.nix 0 quiet; modules_off; echo --
                switch_module virtualisation/windows-vm.nix 1 quiet; modules_off; echo --
                switch_module virtualisation/audio-routing.nix 0 quiet; modules_off'
     [ "$status" -eq 0 ]
@@ -146,7 +151,7 @@ machine() {
 }
 
 @test "switch_module: a required module stays on" {
-    mod hyena 'switch_module system/boot.nix 0; switch_module home/hyprland.nix 0 quiet; modules_off'
+    mod all 'switch_module system/boot.nix 0; switch_module home/hyprland.nix 0 quiet; modules_off'
     [ "$status" -eq 0 ]
     [[ $output == *"system/boot can't be left out"* ]]
     [[ $output != *$'\n'"system/boot.nix"* ]]
@@ -154,7 +159,7 @@ machine() {
 }
 
 @test "switch_module: a module switched to what it already is changes nothing" {
-    mod hyena-lt-intel 'before=$(modules_off); switch_module gaming/steam.nix 1; switch_module gaming/vr.nix 0
+    mod example 'before=$(modules_off); switch_module gaming/steam.nix 1; switch_module gaming/vr.nix 0
                         [[ $before == "$(modules_off)" ]] && echo same'
     [ "$output" = same ]
 }
@@ -162,7 +167,7 @@ machine() {
 # --- Without the age key ---------------------------------------------
 
 @test "no age key: the secrets and what needs them are off, and can't be switched on" {
-    NOKEY=1 mod hyena 'modules_off; echo --
+    NOKEY=1 mod all 'modules_off; echo --
                        switch_module system/secrets.nix 1; switch_module network/protonvpn.nix 1
                        for module in "${MOD_KEYS[@]}"; do switch_module "$module" 1 quiet; done
                        echo --; modules_off'
@@ -175,11 +180,19 @@ machine() {
 }
 
 @test "no age key: the list written says why each one is left out" {
-    NOKEY=1 mod hyena 'apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
+    NOKEY=1 mod all 'apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
     [ "$status" -eq 0 ]
     [[ $output == *'"system/secrets.nix"  # no age key found'* ]]
     [[ $output == *'"network/protonvpn.nix"  # needs system/secrets'* ]]
     [ "$(wc -l <<<"$output")" -eq 6 ]
+}
+
+@test "no secrets in the config: the same modules are off, and the list says that's why" {
+    NOKEY=1 NOSECRETS=1 mod all 'switch_module system/secrets.nix 1; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
+    [ "$status" -eq 0 ]
+    [[ $output == *"system/secrets can't be installed: this config has no secrets yet."* ]]
+    [[ $output == *'"system/secrets.nix"  # this config has no secrets yet'* ]]
+    [[ $output == *'"network/protonvpn.nix"  # needs system/secrets'* ]]
 }
 
 # --- init_selection --------------------------------------------------
@@ -192,7 +205,7 @@ machine() {
 }
 
 @test "init_selection: r in the picker goes back to the repo's selection" {
-    mod hyena-lt-intel 'before=$(modules_off)
+    mod example 'before=$(modules_off)
                         for module in "${MOD_KEYS[@]}"; do switch_module "$module" 1 quiet; done
                         [[ -z $(modules_off) ]] || exit 9
                         pick_modules >/dev/null < <(printf "r\n\n\n\n\n\n\n\n")
@@ -211,33 +224,33 @@ machine() {
 }
 
 @test "apply_modules: a list on one line" {
-    mod hyena 'switch_module gaming/vr.nix 0; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
+    mod all 'switch_module gaming/vr.nix 0; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
     [ "$status" -eq 0 ]
     [ "$output" = $'  disabledModules = [\n    "gaming/vr.nix"\n  ];' ]
 
     everything_on
-    sed -i 's|^  disabledModules = \[ \];|  disabledModules = [ "gaming/vr.nix" "keep/this.nix" ];|' "$T/config/hosts/hyena/variables.nix"
-    mod hyena 'switch_module gaming/vr.nix 1; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
+    sed -i 's|^  disabledModules = \[ \];|  disabledModules = [ "gaming/vr.nix" "keep/this.nix" ];|' "$T/config/hosts/all/variables.nix"
+    mod all 'switch_module gaming/vr.nix 1; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
     [ "$output" = $'  disabledModules = [\n    "keep/this.nix"\n  ];' ]
 }
 
 @test "apply_modules: the rest of the file is left as it was" {
-    mod hyena-lt-intel 'switch_module gaming/steam.nix 0 quiet; apply_modules
+    mod example 'switch_module gaming/steam.nix 0 quiet; apply_modules
                         diff <(sed "/disabledModules = \[/,/\];/d" "$REPO/hosts/$HOST/variables.nix") \
                              <(sed "/disabledModules = \[/,/\];/d" "$(host_file)") && echo same'
     [ "$output" = same ]
 }
 
 @test "apply_modules: a machine without the list stops, with its file untouched" {
-    sed -i '/disabledModules = \[/,/\];/d' "$T/config/hosts/hyena-lt-intel/variables.nix"
-    cp "$T/config/hosts/hyena-lt-intel/variables.nix" "$T/before"
-    run bash -c "source \"\$FRESH_INSTALL\"; WORK=\$T CONFIG_DIR=\$T/config HOST=hyena-lt-intel
+    sed -i '/disabledModules = \[/,/\];/d' "$T/config/hosts/example/variables.nix"
+    cp "$T/config/hosts/example/variables.nix" "$T/before"
+    run bash -c "source \"\$FRESH_INSTALL\"; WORK=\$T CONFIG_DIR=\$T/config OS_DIR=\$T/config HOST=example
                  parse_imports \"\$CONFIG_DIR/modules/default.nix\" '' System
                  for module in \"\${MOD_KEYS[@]}\"; do MOD_ON[\$module]=1; done
                  apply_modules"
     [ "$status" -ne 0 ]
     [[ $output == *"Couldn't find the disabledModules list"* ]]
-    cmp "$T/before" "$T/config/hosts/hyena-lt-intel/variables.nix"
+    cmp "$T/before" "$T/config/hosts/example/variables.nix"
 }
 
 # --- pick_modules, answered from a file ------------------------------
@@ -247,7 +260,7 @@ machine() {
     # session. In System, 1 is system/branding and 2 system/hardware:
     # both off, then (after n in the next group, and b) both on again
     # and 1 off.
-    mod hyena 'pick_modules >/dev/null < <(printf "%s\n" "1 2" "" "n" "b" "1-2, 1" "" "" "" "" "" "" ""); modules_off'
+    mod all 'pick_modules >/dev/null < <(printf "%s\n" "1 2" "" "n" "b" "1-2, 1" "" "" "" "" "" "" ""); modules_off'
     [ "$status" -eq 0 ]
     first=$(sed -n '1p' <<<"$output")
     [ "$first" = system/branding.nix ]
@@ -261,7 +274,7 @@ machine() {
 }
 
 @test "pick_modules: a in a group switches on what it can; what isn't understood is said" {
-    NOKEY=1 mod hyena-lt-intel 'pick_modules 2>&1 >/dev/null < <(printf "%s\n" "n" "b" "a what 99" "" "" "" "" "" "" ""); modules_off | grep "^system/"'
+    NOKEY=1 mod example 'pick_modules 2>&1 >/dev/null < <(printf "%s\n" "n" "b" "a what 99" "" "" "" "" "" "" ""); modules_off | grep "^system/"'
     [[ $output == *"Not understood: what"* ]]
     [[ $output == *"There's no number 99 in this group."* ]]
     [ "$(grep -c '^system/' <<<"$output")" -eq 1 ]
@@ -269,38 +282,38 @@ machine() {
 }
 
 @test "pick_modules: running out of answers stops it" {
-    mod hyena 'pick_modules >/dev/null < <(printf "\n\n"); echo not reached'
+    mod all 'pick_modules >/dev/null < <(printf "\n\n"); echo not reached'
     [ "$status" -ne 0 ]
     [[ $output == *"No input, aborting."* ]]
     [[ $output != *"not reached"* ]]
 }
 
 @test "module_changes: what's left out, and what's back in" {
-    mod hyena 'module_changes'
+    mod all 'module_changes'
     [ "$output" = "none left out" ]
-    mod hyena-lt-intel 'switch_module network/tor.nix 1 quiet; switch_module gaming/steam.nix 0 quiet; module_changes'
+    mod example 'switch_module network/tor.nix 1 quiet; switch_module gaming/steam.nix 0 quiet; module_changes'
     [[ $output == "left out: "*"gaming/steam, "*"; back in: network/tor" ]]
     [[ $output != *"left out: "*"network/tor,"* ]]
 }
 
 @test "switch_module: says what else it switched, one module or several" {
-    mod hyena 'switch_module virtualisation/audio-routing.nix 0 quiet; switch_module desktop/audio.nix 0 quiet
+    mod all 'switch_module virtualisation/audio-routing.nix 0 quiet; switch_module desktop/audio.nix 0 quiet
                switch_module virtualisation/audio-routing.nix 1'
     [[ $output == *"Also switched on, as virtualisation/audio-routing needs them: desktop/audio, virtualisation/windows-vm"* ]]
-    mod hyena 'switch_module home/apps/vesktop.nix 0'
+    mod all 'switch_module home/apps/vesktop.nix 0'
     [[ $output == *"Also switched off, as it needs home/apps/vesktop: network/tor"* ]]
 }
 
 @test "show_modules: on a narrow terminal, the descriptions are left out" {
     stub tput 'echo 45'
-    PATH="$STUBS:$PATH" mod hyena 'show_modules Gaming "Gaming (1/1)"'
+    PATH="$STUBS:$PATH" mod all 'show_modules Gaming "Gaming (1/1)"'
     [[ $output == *"gaming/steam"* ]]
     [ "$(grep -c 'gaming/steam' <<<"$output")" -eq 1 ]
     ! grep -E 'gaming/steam +[^ ]' <(sed 's/\x1b\[[0-9;]*m//g' <<<"$output")
 }
 
 @test "pick_modules: q stops the install" {
-    mod hyena 'pick_modules < <(printf "q\n"); echo not reached'
+    mod all 'pick_modules < <(printf "q\n"); echo not reached'
     [ "$status" -eq 1 ]
     [[ $output == *"Aborted; nothing was written."* ]]
     [[ $output != *"not reached"* ]]

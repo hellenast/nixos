@@ -54,6 +54,14 @@ setup() {
     [ "${lines[-1]}" = 2 ]
 }
 
+@test "choose: with no answers left it stops, instead of asking forever" {
+    ANSWERS='x' sys 'choice=$(choose 3); echo "not reached: $choice"'
+    [ "$status" -eq 1 ]
+    [[ $output == *"No input, aborting."* ]]
+    [[ $output != *"not reached"* ]]
+    [ "$(grep -c 'Enter a number from 1 to 3' <<<"$output")" -eq 1 ]
+}
+
 # --- new_password -------------------------------------------------------
 
 @test "new_password: asked twice, hashed" {

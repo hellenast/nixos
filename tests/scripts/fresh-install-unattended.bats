@@ -13,7 +13,6 @@ setup() {
     fake_machine
     D=$ROOTFS/dev
     repo "$T/stick/succubi-os"
-    core_repo "$T/stick/succubi-os"
     disk "$D/vda" disk '' 500G 500000000000 'Virtual disk' virtio 0 0 '' '' '' ''
     ln -s "$D/vda" "$D/disk/by-id/virtio-DISK1"
     cat >"$T/out/nixos-generate-config" <<'NIX'
@@ -25,23 +24,6 @@ NIX
     W=$ROOTFS/root/fresh-install
     # Not the stick, unless the test says so.
     export STICK_MARK=$T/offline-install
-}
-
-# core_repo DIR: the repo with a core (installer/core-modules.nix), as
-# this one has: what's needed to boot, and the browser.
-core_repo() {
-    mkdir -p "$1/installer"
-    cat >"$1/installer/core-modules.nix" <<'NIX'
-# What an install puts on the disk before the first boot.
-[
-  "system/disko.nix"
-  "system/boot.nix"
-  "system/base.nix"
-  # "gaming/vr.nix" isn't: a comment.
-  "home/hyprland.nix"
-  "home/apps/zen.nix"
-]
-NIX
 }
 
 # answers JSON: the answers file, over what every install here gives.
@@ -80,7 +62,7 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
     [ "$(cat "$T/chpasswd")" = $'tester:hash-of-secret\nroot:hash-of-secret' ]
     # The passwords don't outlive the run.
     [ ! -e "$T/answers.json" ]
-    grep -qF "disk = \"$D/disk/by-id/virtio-DISK1\";" "$TARGET/home/tester/succubi-os/hosts/desk/variables.nix"
+    grep -qF "disk = \"$D/disk/by-id/virtio-DISK1\";" "$TARGET/home/tester/.succubi-os/hosts/desk/variables.nix"
 }
 
 @test "--answers: each package that lands is counted, for a progress bar" {
@@ -114,7 +96,7 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
     answers '{ "modules": ["gaming/steam.nix"] }'
     unattended --answers "$T/answers.json"
     [ "$status" -eq 0 ]
-    v=$TARGET/home/tester/succubi-os/hosts/desk/variables.nix
+    v=$TARGET/home/tester/.succubi-os/hosts/desk/variables.nix
     off=$(modules_off_in "$v")
     [[ $off == *"desktop/flatpak.nix"* ]]
     [[ $off == *"gaming/vr.nix"* ]]
@@ -128,7 +110,7 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
     answers '{ "modules": ["gaming/nope.nix"] }'
     unattended --answers "$T/answers.json"
     [ "$status" -eq 1 ]
-    [[ $output == *'modules has "gaming/nope.nix", which isn'"'"'t a module of this repo'* ]]
+    [[ $output == *'modules has "gaming/nope.nix", which isn'"'"'t a module of SuccubiOS'* ]]
     [ -z "$(calls '^(nix run|nixos-install)')" ]
 }
 
@@ -139,19 +121,19 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
     INSTALLED_USER=maria unattended --answers "$T/answers.json"
     [ "$status" -eq 0 ]
     [ "$(cat "$T/chpasswd")" = $'maria:hash-of-secret\nroot:hash-of-other' ]
-    [ "$(jq -c . "$TARGET/home/maria/succubi-os/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
-    v=$TARGET/home/maria/succubi-os/hosts/desk/variables.nix
+    [ "$(jq -c . "$TARGET/home/maria/.succubi-os/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
+    v=$TARGET/home/maria/.succubi-os/hosts/desk/variables.nix
     grep -qF 'keyboardLayout = "br";' "$v"
     grep -qF 'keyboardVariant = "";' "$v"
     grep -qF 'keyboardModel = "abnt2";' "$v"
     grep -qF 'consoleKeyMap = "br-abnt2";' "$v"
 }
 
-@test "--answers: a new machine, made from one of the repo's" {
+@test "--answers: a new machine, made from one of the config's" {
     answers '{ "host": null, "newHost": { "name": "kitchen", "from": "lap" }, "laptop": false }'
     unattended --answers "$T/answers.json"
     [ "$status" -eq 0 ]
-    v=$TARGET/home/tester/succubi-os/hosts/kitchen/variables.nix
+    v=$TARGET/home/tester/.succubi-os/hosts/kitchen/variables.nix
     grep -qF 'isLaptop = false;' "$v"
     grep -qF 'keyboardLayout = "br";' "$v"
     [[ $(calls '^nix build') == *'#coreSystems."kitchen"'* ]]
@@ -312,16 +294,41 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
     [ -z "$(calls '^(nix build|nixos-install)')" ]
 }
 
-@test "--answers: with no copy of the repo on any drive, the one the live stick carries is installed" {
-    mv "$T/stick/succubi-os" "$T/built-in"
-    # As in the Nix store: nothing in it can be written to.
-    chmod -R a-w "$T/built-in"
-    answers '{ "source": null }'
-    STICK_REPO=$T/built-in unattended --answers "$T/answers.json"
-    chmod -R u+w "$T/built-in"
+@test "--answers: with no config on any drive, a new one: the machine named, from the OS's standard settings" {
+    rm -r "$T/stick"
+    mkdir "$T/stick"
+    # The OS as in the Nix store: nothing in it can be written to.
+    chmod -R a-w "$OS_DIR"
+    answers '{ "source": null, "host": null, "newHost": { "name": "kitchen" },
+               "user": { "username": "maria", "name": "Maria Silva", "timeZone": "America/Sao_Paulo", "locale": "pt_BR.UTF-8" } }'
+    INSTALLED_USER=maria unattended --answers "$T/answers.json"
+    chmod -R u+w "$OS_DIR"
     [ "$status" -eq 0 ]
-    [[ $output == *"using the copy this stick was built from"* ]]
-    grep -qF "disk = \"$D/disk/by-id/virtio-DISK1\";" "$TARGET/home/tester/succubi-os/hosts/desk/variables.nix"
+    [[ $output == *"No config repo on the drives: starting a new one, for a new machine."* ]]
+    [[ $output == *"hosts/kitchen: new, starting from SuccubiOS's standard settings."* ]]
+    n=$TARGET/home/maria/.succubi-os
+    grep -qF "disk = \"$D/disk/by-id/virtio-DISK1\";" "$n/hosts/kitchen/variables.nix"
+    [ "$(jq -r .username "$n/hosts/kitchen/user.json")" = maria ]
+    [ "$(git -C "$n" log --format=%s)" = 'kitchen, as installed' ]
+    [[ $(calls '^nix build') == *'#coreSystems."kitchen"'* ]]
+}
+
+@test "--answers: a new config with no name for its machine stops before anything is touched" {
+    rm -r "$T/stick"
+    mkdir "$T/stick"
+    answers '{ "source": null, "host": null }'
+    unattended --answers "$T/answers.json"
+    [ "$status" -eq 1 ]
+    [[ $output == *"Not a valid hostname."* ]]
+    [[ $output == *'The answers file'"'"'s "newHost.name" wasn'"'"'t accepted (above), and nobody is here to ask.'* ]]
+    [ -z "$(calls '^(nix run|nixos-install)')" ]
+}
+
+@test "--answers: a new machine copied from one that isn't in the config stops it" {
+    answers '{ "host": null, "newHost": { "name": "kitchen", "from": "nope" } }'
+    unattended --answers "$T/answers.json"
+    [ "$status" -eq 1 ]
+    [[ $output == *'--answers: newHost.from "nope" isn'"'"'t a machine in hosts/ to copy.'* ]]
 }
 
 # --- offline ----------------------------------------------------------------
@@ -418,7 +425,6 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
 
 @test "find_deferred: the modules on that aren't in the core" {
     config
-    core_repo "$WORK/config"
     sys 'HOST=desk; load_modules; init_selection; find_deferred; printf "%s" "$DEFERRED"'
     [ "$status" -eq 0 ]
     [[ $output == *"gaming/steam.nix"* ]]
@@ -427,11 +433,10 @@ modules_off_in() { sed -n '/disabledModules = \[/,/\];/p' "$1" | grep -oE '^ *"[
     [[ $output != *"home/apps/zen.nix"* ]]
 }
 
-@test "find_deferred: nothing is, with --full or in a repo without a core" {
+@test "find_deferred: nothing is, with --full or when another machine builds the system" {
     config
-    sys 'HOST=desk; load_modules; init_selection; find_deferred; echo "[$DEFERRED]"'
+    sys 'HOST=desk ELSEWHERE=1; load_modules; init_selection; find_deferred; echo "[$DEFERRED]"'
     [ "$output" = '[]' ]
-    core_repo "$WORK/config"
     sys 'HOST=desk FULL=1; load_modules; init_selection; find_deferred; echo "[$DEFERRED]"'
     [ "$output" = '[]' ]
 }
@@ -442,7 +447,7 @@ describe_run() {
     PATH="$STUBS:$PATH" run --separate-stderr bash "$INSTALLER" --describe "$@" </dev/null
 }
 
-@test "--describe: the machine, the repo's machines and modules, and the disks, as JSON" {
+@test "--describe: the machine, the config's machines, the OS's modules, and the disks, as JSON" {
     describe_run "$T/stick"
     [ "$status" -eq 0 ]
     d() { jq -r "$1" <<<"$output"; }
@@ -461,6 +466,23 @@ describe_run() {
     [ "$(d '.timeZones | index("Europe/Paris") != null')" = true ]
     [ "$(d '.locales | index("pt_BR.UTF-8") != null')" = true ]
     [ "$(d .needsAgeKey)" = true ]
+    [ "$(d .newConfig)" = false ]
+    # What a new machine starts from when it's no copy of those.
+    [ "$(d '.standard | [.isLaptop, .cpu, .keyboardLayout, .username, .timeZone] | join(" ")')" = 'false amd us user Etc/UTC' ]
+    [ "$(d '.standard.disabledModules | join(" ")')" = 'system/secrets.nix network/protonvpn.nix gaming/vr.nix' ]
+}
+
+@test "--describe: with no config on the drives: a new one, no machines, and no secrets to have a key for" {
+    rm -r "$T/stick"
+    mkdir "$T/stick"
+    PATH="$STUBS:$PATH" run --separate-stderr bash "$INSTALLER" --describe </dev/null
+    [ "$status" -eq 0 ]
+    d() { jq -r "$1" <<<"$output"; }
+    [ "$(d '[.newConfig, .source, .sourceDetails, .suggestedHost] | join("|")')" = 'true|a new config||' ]
+    [ "$(d '.hosts | length')" = 0 ]
+    [ "$(d '.standard.username')" = user ]
+    [ "$(d '[.needsAgeKey, .ageKey] | join("|")')" = 'false|' ]
+    [ "$(d '.lockedModules | join(" ")')" = 'system/secrets.nix network/protonvpn.nix' ]
 }
 
 @test "--describe: a machine with two graphics cards, and where each one is" {
@@ -476,7 +498,7 @@ describe_run() {
     describe_run "$T/stick"
     [ "$status" -eq 0 ]
     jq -e . <<<"$output" >/dev/null
-    [[ $stderr == *"Looking for the config"* ]]
+    [[ $stderr == *"Looking for a config"* ]]
     [ -z "$(calls '^(nix run|nixos-install|chpasswd|mount )')" ]
 }
 

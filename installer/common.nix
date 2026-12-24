@@ -1,11 +1,10 @@
 { pkgs, inputs, ... }:
 
 # What both of the install stick's ISOs have (iso.nix, live.nix): the
-# `fresh-install` command, and everything partitioning takes. The command
-# runs the fresh-install.sh on the stick's NIXCFG partition (see
-# fresh-install-launcher.sh), so the repo there can be refreshed without
-# building a new ISO. Nothing machine-specific is baked in: the repo and the
-# age key stay on NIXCFG.
+# `fresh-install` command, which carries the OS it installs, and everything
+# partitioning takes. Nothing of anyone's machine is baked in: a config repo and its
+# age key come on the stick's NIXCFG partition, when there are any, and a
+# machine without them gets a new config repo (templates/config).
 let
   # disko as fresh-install.sh runs it (`nix run .#disko`, built from this
   # flake's nixpkgs, the same as the ISOs'), plus everything its
@@ -23,14 +22,9 @@ let
     # and that brings a C compiler along. On the stick, it costs RAM nothing.
     ++ [ pkgs.stdenvNoCC ] ++ anyMachine.config.system.build.destroyFormatMount.nativeBuildInputs;
 
-  freshInstall = pkgs.writeShellApplication {
-    name = "fresh-install";
-    runtimeInputs = with pkgs; [ util-linux findutils coreutils ];
-    # The repo's fresh-install.sh as it was when the ISO was built, for a
-    # stick without NIXCFG.
-    text = builtins.replaceStrings [ "@builtin@" ] [ "${../fresh-install.sh}" ]
-      (builtins.readFile ./fresh-install-launcher.sh);
-  };
+  # The installer and the OS it installs, as they were when the ISO was
+  # built (flake.nix's `fresh-install` package).
+  freshInstall = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.fresh-install;
 in
 {
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
@@ -46,7 +40,12 @@ in
     pkgs.age   # age-keygen, to check the age key without downloading it
     pkgs.rsync # copying the repo around
     pkgs.jq    # fresh-install.sh's --describe and --answers, which the install window uses
+    pkgs.git   # the new machine's config is a git repo from the start
   ];
+
+  # The OS these ISOs install: the repo they were built from, to look at.
+  # (The installer has its own way to it, in the package.)
+  environment.etc."succubios/repo".source = inputs.self.outPath;
 
   # On the ISO, not installed: as installed packages, the disko wrapper's
   # bin/cryptsetup lost to the ISO's own cryptsetup when the system's

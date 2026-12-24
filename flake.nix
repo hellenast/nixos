@@ -325,12 +325,25 @@
     # machinesOf is the rest of what's known about them, for the same use.
     lib = {
       inherit machinesOf;
+      # The flake.lock of a config repo with this flake as its one input,
+      # pinned to the state this flake is in (installer/config-lock.nix).
+      configLock = import ./installer/config-lock.nix {
+        lock = builtins.fromJSON (builtins.readFile ./flake.lock);
+        inherit (inputs) self;
+      };
       mkFlake = { inputs, root }: let
         its = machinesOf { inherit root; configInputs = inputs; };
       in {
         inherit (its) nixosConfigurations;
         legacyPackages.${system} = { inherit (its) coreSystems; };
       };
+    };
+
+    # The skeleton of a config repo (`nix flake init -t github:hellenast/succubi-os`
+    # in an empty folder); fresh-install.sh starts a new machine's from it.
+    templates.default = {
+      path = ./templates/config;
+      description = "A config repo: your machines, built with SuccubiOS";
     };
 
     nixosConfigurations = machines.nixosConfigurations // {
@@ -407,6 +420,54 @@
         stdenv = nixpkgs.legacyPackages.${system}.stdenv // {
           isDarwin = nixpkgs.legacyPackages.${system}.stdenv.hostPlatform.isDarwin;
         };
+      };
+
+      # The installer, with the OS it installs: this flake as it is, and
+      # the flake.lock a config repo has with it as its one input
+      # (installer/config-lock.nix), so the machine is built with this
+      # very commit and nothing is asked of GitHub. The install stick's
+      # ISOs have it as their `fresh-install` command
+      # (installer/common.nix); on any other NixOS installer that's online:
+      #   sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install
+      fresh-install = let
+        pkgs = nixpkgs.legacyPackages.${system};
+        configLock = pkgs.runCommand "config.lock" {
+          nativeBuildInputs = [ pkgs.jq ];
+          lock = inputs.self.lib.configLock;
+          passAsFile = [ "lock" ];
+        } "jq . \"$lockPath\" > $out";
+      in pkgs.writeShellApplication {
+        name = "fresh-install";
+        # What the script may not find on an installer that isn't ours:
+        # git (the new machine's config is a git repo from the start), jq
+        # (--describe and --answers, which the install window uses) and
+        # age-keygen (to check an age key without downloading it).
+        runtimeInputs = with pkgs; [ util-linux findutils coreutils git jq age ];
+        text = ''
+          if ((EUID != 0)); then exec sudo "$0" "$@"; fi
+          STICK_REPO=${inputs.self.outPath} STICK_LOCK=${configLock} exec bash ${./fresh-install.sh} "$@"
+        '';
+      };
+
+      # Makes the install stick (prepare-usb.sh), from a machine that has
+      # Nix and no copy of the OS:
+      #   sudo nix run github:hellenast/succubi-os#prepare-usb -- [OPTIONS] [DEVICE]
+      prepare-usb = nixpkgs.legacyPackages.${system}.writeShellApplication {
+        name = "prepare-usb";
+        runtimeInputs = with nixpkgs.legacyPackages.${system}; [
+          util-linux dosfstools rsync curl coreutils diffutils findutils gawk gnused gnugrep xorriso
+        ];
+        text = ''exec bash ${inputs.self.outPath}/prepare-usb.sh "$@"'';
+      };
+
+      # Builds the system of a machine being installed, on this one, and
+      # sends it over: for a machine with too little RAM to build its own
+      # (installer/build-for.sh; fresh-install.sh says when to run it).
+      #   nix run github:hellenast/succubi-os#build-for -- ADDRESS
+      build-for = nixpkgs.legacyPackages.${system}.writeShellApplication {
+        name = "build-for";
+        runtimeInputs = with nixpkgs.legacyPackages.${system}; [ openssh coreutils gnutar gnused gnugrep ];
+        text = builtins.readFile ./installer/build-for.sh;
       };
 
       # The server's voice transcriber, to try it from the desktop

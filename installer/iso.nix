@@ -19,7 +19,8 @@
 
   services.getty.helpLine = lib.mkAfter ''
 
-    To install one of the machines in the repo on the NIXCFG partition:
+    To install SuccubiOS on this machine (a config repo on a stick's NIXCFG
+    partition is found by itself; without one, it's a new machine):
       sudo fresh-install
   '';
 }

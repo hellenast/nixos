@@ -1,0 +1,3 @@
+# What `nix build` leaves behind.
+result
+result-*

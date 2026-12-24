@@ -134,7 +134,7 @@ install_args() { calls '^nixos-install' | sed 's/^nixos-install //'; }
     echo 'if ((call >= 2)); then echo /nix/store/abc-system >"$WORK/system"; fi' >"$T/hook/sleep"
     FAKE_TTY=1 sys 'wait_for_system; echo "SYSTEM=$SYSTEM"'
     [ "$status" -eq 0 ]
-    [[ $output == *"bash installer/build-for.sh 192.168.1.7"* ]]
+    [[ $output == *"nix run github:hellenast/succubi-os#build-for -- 192.168.1.7"* ]]
     [[ $output == *"waiting for the system 2s"* ]]
     [[ $output == *"The system arrived: /nix/store/abc-system"* ]]
     [ "${lines[-1]}" = 'SYSTEM=/nix/store/abc-system' ]
@@ -144,7 +144,7 @@ install_args() { calls '^nixos-install' | sed 's/^nixos-install //'; }
     echo /somewhere/else >"$WORK/system"
     echo 'if ((call >= 1)); then mkdir -p "$TARGET/nix/store/abc-system"; : >"$TARGET/nix/store/abc-system/nixos-version"; echo /nix/store/abc-system >"$WORK/system"; fi' >"$T/hook/sleep"
     sys 'wait_for_system; echo "SYSTEM=$SYSTEM"'
-    [[ $output == *"bash installer/build-for.sh THIS-ADDRESS"* ]]
+    [[ $output == *"nix run github:hellenast/succubi-os#build-for -- THIS-ADDRESS"* ]]
     [ "${lines[-1]}" = 'SYSTEM=/nix/store/abc-system' ]
 }
 
@@ -281,10 +281,10 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     [[ $output == *"Couldn't unmount $TARGET."* ]]
 }
 
-@test "run_disko: the config's own disko, wiping and mounting at the target" {
+@test "run_disko: the OS's own disko, wiping and mounting at the target" {
     sys 'HOST=desk DISK=/dev/vda; run_disko'
     [ "$status" -eq 0 ]
-    [ "$(calls '^nix run')" = "nix run $WORK/config#disko -- --mode destroy,format,mount --yes-wipe-all-disks --root-mountpoint $TARGET --flake $WORK/config#desk" ]
+    [ "$(calls '^nix run')" = "nix run path:$OS_DIR#disko -- --mode destroy,format,mount --yes-wipe-all-disks --root-mountpoint $TARGET --flake $WORK/config#desk" ]
 }
 
 @test "run_disko: a failure can be run again, or stopped at" {
@@ -422,7 +422,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: installs the flake, keeps what it printed, checks the boot partition" {
     partitioned
     echo 'copying path foo' >"$T/out/nixos-install"
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output == *"It downloads several GiB and builds a few packages from source"* ]]
     [ "$(install_args)" = "--flake $WORK/config#desk --root $TARGET --no-root-passwd --no-channel-copy --max-jobs auto --cores 0" ]
@@ -433,7 +433,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 
 @test "install_nixos: without script, it still installs" {
     partitioned
-    HIDE=script sys 'HOST=desk; install_nixos'
+    HIDE=script sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [ "$(calls '^nixos-install' | wc -l)" -eq 1 ]
     [ ! -e "$LOGS/nixos-install-1.log" ]
@@ -451,7 +451,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: with little RAM, fewer builds at once" {
     partitioned
     ram 8000000
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [[ $output == *"With 7 GB of RAM: 1 build(s) at a time, 4 thread(s) each."* ]]
     [[ $(install_args) == *"--max-jobs 1 --cores 4" ]]
 }
@@ -459,7 +459,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: with very little RAM and two CPUs" {
     partitioned
     ram 3000000
-    NPROC=2 sys 'HOST=desk; install_nixos'
+    NPROC=2 sys 'HOST=desk FULL=1; install_nixos'
     [[ $output == *"With 2 GB of RAM: 1 build(s) at a time, 2 thread(s) each."* ]]
 }
 
@@ -467,7 +467,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     partitioned
     printf 'building foo\nerror: builder for foo failed\n       last line of its log\nerror: 1 dependencies of bar failed\n' >"$T/out/nixos-install.failed"
     fails nixos-install 1
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output == *"nixos-install stopped or failed."* ]]
     [[ $output == *"The first error (the ones after it on screen are what needed this to build):"* ]]
@@ -482,7 +482,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     partitioned
     echo 'Out of memory: Killed process 123 (cc1plus)' >"$T/out/journalctl.1"
     fails nixos-install 1
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output == *"The kernel reported, meanwhile:"* ]]
     [[ $output == *"      Out of memory: Killed process 123 (cc1plus)"* ]]
@@ -496,14 +496,14 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     ram 3000000
     echo 'Out of memory: Killed process 123 (cc1plus)' >"$T/out/journalctl.1"
     fails nixos-install 1
-    NPROC=1 sys 'HOST=desk; install_nixos'
+    NPROC=1 sys 'HOST=desk FULL=1; install_nixos'
     [[ $output == *"one build at a time, 1 thread(s)."* ]]
 }
 
 @test "install_nixos: a second failure asks; no stops, leaving it to --resume" {
     partitioned
     fails nixos-install 1 1
-    ANSWERS='n' sys 'HOST=desk; install_nixos'
+    ANSWERS='n' sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 1 ]
     [[ $output == *"Stopped. The new system stays mounted at $TARGET: \`sudo fresh-install --resume\` carries on from here"* ]]
     [ "$(calls '^nixos-install' | wc -l)" -eq 2 ]
@@ -512,7 +512,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: Ctrl+C isn't retried without asking; yes tries again" {
     partitioned
     fails nixos-install 130
-    ANSWERS='' sys 'HOST=desk; install_nixos'
+    ANSWERS='' sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output != *"Trying again once by itself"* ]]
     [ "$(calls '^nixos-install' | wc -l)" -eq 2 ]
@@ -523,14 +523,14 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     mkdir -p "$LOGS"
     : >"$LOGS/nixos-install-1.log"
     : >"$LOGS/nixos-install-2.log"
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [ -f "$LOGS/nixos-install-3.log" ]
 }
 
 @test "install_nixos: a boot partition unmounted meanwhile is mounted again first" {
     partitioned
     sed -i "\\#^$TARGET/boot|#d" "$T/mounts"
-    sys 'HOST=desk BOOT_DEV=/dev/vda1 BOOT_OPTS=rw; install_nixos'
+    sys 'HOST=desk FULL=1 BOOT_DEV=/dev/vda1 BOOT_OPTS=rw; install_nixos'
     [ "$status" -eq 0 ]
     [ "$(calls '^mount ' | head -n 1)" = "mount -t vfat -o rw /dev/vda1 $TARGET/boot" ]
 }
@@ -538,7 +538,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: a boot partition found damaged after the install is made again, and the install redone" {
     partitioned
     fails fsck.vfat 1
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output == *"nixos-install finished, but the boot partition isn't sound (fsck found errors in it)"* ]]
     [[ $output == *"Made the boot partition's filesystem again; nothing else is redone. Trying again."* ]]
@@ -550,18 +550,18 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: damaged a second time, it asks; no leaves a finished install as it is" {
     partitioned
     fails fsck.vfat 1 1
-    ANSWERS='n' sys 'HOST=desk; install_nixos'
+    ANSWERS='n' sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output == *"Left as it is."* ]]
     [ "$(calls '^mkfs.vfat' | wc -l)" -eq 1 ]
-    ANSWERS='' sys 'HOST=desk; install_nixos'
+    ANSWERS='' sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
 }
 
 @test "install_nixos: damaged a second time, yes makes it again" {
     partitioned
     fails fsck.vfat 1 1
-    ANSWERS='y' sys 'HOST=desk; install_nixos'
+    ANSWERS='y' sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [ "$(calls '^mkfs.vfat' | wc -l)" -eq 2 ]
     [ "$(calls '^nixos-install' | wc -l)" -eq 3 ]
@@ -570,7 +570,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
 @test "install_nixos: a boot partition that broke during the install is why the boot loader failed" {
     partitioned ro
     fails nixos-install 1
-    sys 'HOST=desk; install_nixos'
+    sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 0 ]
     [[ $output == *"The boot partition's filesystem broke (the kernel found it damaged and made it read-only), so the boot loader couldn't be installed."* ]]
     [ "$(calls '^mkfs.vfat' | wc -l)" -eq 1 ]
@@ -582,7 +582,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     # Read-only again by the time each attempt ends.
     echo 'sed -i "s#^\($TARGET/boot|.*|\)rw\$#\1ro#" "$T/mounts"' >"$T/hook/nixos-install"
     fails nixos-install 1 1
-    ANSWERS=$'n\nn\n' sys 'HOST=desk; install_nixos'
+    ANSWERS=$'n\nn\n' sys 'HOST=desk FULL=1; install_nixos'
     [ "$status" -eq 1 ]
     [[ $output == *"That's the boot partition damaged 2 times. Make it again and retry?"* || "$(calls '^mkfs.vfat' | wc -l)" -eq 1 ]]
     [[ $output == *"Stopped. The new system stays mounted"* ]]
@@ -604,7 +604,7 @@ summary='HOST=desk USERNAME=tester SOURCE_DESC="the stick"; load_modules; init_s
     [ "$status" -eq 0 ]
     [[ $output == *"Resuming the install of desk on /dev/vda"* ]]
     [[ $output == *"Set for tester and root."* ]]
-    [[ $output == *"/home/tester/succubi-os: the repo as installed (the copy had no .git)."* ]]
+    [[ $output == *"/home/tester/.succubi-os: the config as installed (the copy had no .git)."* ]]
     [[ $output == *"Not rebooting."* ]]
     [ "$(cat "$T/chpasswd")" = $'tester:hashU\nroot:hashR' ]
 }
@@ -649,7 +649,7 @@ new_system() {
     echo "tester:x:$(id -u):$(id -g)::/home/tester:/bin/sh" >"$TARGET/etc/passwd"
 }
 
-@test "place_config: ~/succubi-os with its history, and the new machine's files made known to git" {
+@test "place_config: ~/.succubi-os with its history, and the new machine's files made known to git" {
     new_system
     git -C "$WORK/repo" init --quiet
     git -C "$WORK/repo" add -A
@@ -657,49 +657,93 @@ new_system() {
     mkdir "$WORK/config/hosts/new-box"
     echo '{ }' >"$WORK/config/hosts/new-box/variables.nix"
     echo '# patched' >>"$WORK/config/hosts/desk/variables.nix"
+    # The copy that was built has the lock that pins the OS on the stick.
+    echo '{ "built": true }' >"$WORK/config/flake.lock"
     sys 'USERNAME=tester; place_config'
     [ "$status" -eq 0 ]
-    [[ $output == *"/home/tester/succubi-os: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."* ]]
-    n=$TARGET/home/tester/succubi-os
+    [[ $output == *"/home/tester/.succubi-os: the config with its history; \`git status\` and \`git diff\` there show what this script changed."* ]]
+    n=$TARGET/home/tester/.succubi-os
     [ "$(stat -c %a "$TARGET/home/tester")" = 700 ]
     [ "$(git -C "$n" ls-files hosts/new-box)" = hosts/new-box/variables.nix ]
+    # Its own lock stays: which commit of the OS its machines run is its owner's.
     [ "$(git -C "$n" status --porcelain | sort)" = $' A hosts/new-box/variables.nix\n M hosts/desk/variables.nix' ]
+    [ "$(cat "$n/flake.lock")" = '{ "own": true }' ]
     # The commit, for the bar's count: the system built from a copy
-    # without .git doesn't know it.
-    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$(git -C "$WORK/repo" rev-parse HEAD)" ]
-    [[ $output == *"Installed from commit $(git -C "$WORK/repo" rev-parse --short=7 HEAD), written down for the bar's count of updates."* ]]
+    # without .git doesn't know it. With what the install changed on top.
+    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$(git -C "$WORK/repo" rev-parse HEAD)-dirty" ]
+    [ "$(stat -c %a "$TARGET/home/tester/.local/state")" = 755 ]
     [ "$(calls '^chown')" = "chown -R $(id -u):$(id -g) $n"$'\n'"chown $(id -u):$(id -g) $TARGET/home/tester/.local/state/succubi-updates/deployed" ]
 }
 
-@test "place_config: the live stick's own copy has no .git, so the commit it was built from is written down instead" {
+@test "place_config: a config with its history and nothing changed is deployed as its commit" {
     new_system
-    rev=0123456789abcdef0123456789abcdef01234567
-    mkdir "$T/stick"
-    echo "$rev" >"$T/stick-rev"
-    sys 'USERNAME=tester SOURCE_DIR=$T/stick STICK_REPO=$T/stick STICK_REV=$T/stick-rev; place_config'
+    git -C "$WORK/repo" init --quiet
+    git -C "$WORK/repo" add -A
+    git -C "$WORK/repo" commit --quiet -m first
+    sys 'USERNAME=tester; place_config'
     [ "$status" -eq 0 ]
-    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$rev" ]
-    [ "$(stat -c %a "$TARGET/home/tester/.local/state")" = 755 ]
+    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$(git -C "$WORK/repo" rev-parse HEAD)" ]
 }
 
-@test "place_config: no commit to write down from another copy without .git, or a stick that names none" {
+# new_config: what copy_source and choose_host leave of a config made
+# from the template: one machine, and the lock it was built with.
+new_config() {
+    rm -rf "$WORK/repo" "$WORK/config"
+    mkdir -p "$WORK/repo/hosts"
+    cp "$OS_DIR/templates/config/flake.nix" "$OS_DIR/templates/config/.gitignore" "$WORK/repo/"
+    cp -r "$WORK/repo" "$WORK/config"
+    mkdir "$WORK/config/hosts/box"
+    cp "$OS_DIR"/hosts/example/* "$WORK/config/hosts/box/"
+    echo '{ "built": true }' >"$WORK/config/flake.lock"
+}
+
+@test "place_config: a new config becomes a git repo with one commit, the machine as installed" {
     new_system
-    echo 0123456789abcdef0123456789abcdef01234567 >"$T/stick-rev"
-    sys 'USERNAME=tester SOURCE_DIR=$T/elsewhere STICK_REPO=$T/stick STICK_REV=$T/stick-rev; place_config'
+    new_config
+    # As on the ISO: git has been told no name to commit under.
+    unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+    sys 'USERNAME=tester HOST=box NEW_CONFIG=1 LOCK_PINNED=1; place_config'
     [ "$status" -eq 0 ]
-    [ ! -e "$TARGET/home/tester/.local/state/succubi-updates/deployed" ]
-    : >"$T/stick-rev"
-    sys 'USERNAME=tester SOURCE_DIR=$T/stick STICK_REPO=$T/stick STICK_REV=$T/stick-rev; place_config'
+    n=$TARGET/home/tester/.succubi-os
+    [[ $output == *"/home/tester/.succubi-os: this machine's config, a new git repo. The settings window and \`deploy\` work from it."* ]]
+    [ "$(git -C "$n" log --format='%s|%an|%ae')" = 'box, as installed|SuccubiOS|succubios@localhost' ]
+    [ "$(git -C "$n" branch --show-current)" = main ]
+    [ -z "$(git -C "$n" status --porcelain)" ]
+    [ "$(git -C "$n" ls-files | sort | paste -sd' ' -)" = '.gitignore flake.lock flake.nix hosts/box/hardware-configuration.nix hosts/box/user.json hosts/box/variables.nix' ]
+    # The lock it was built with: the first deploy goes on from this system.
+    [ "$(cat "$n/flake.lock")" = '{ "built": true }' ]
+    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$(git -C "$n" rev-parse HEAD)" ]
+}
+
+@test "place_config: a lock that only this stick can follow isn't the new config's" {
+    new_system
+    new_config
+    sys 'USERNAME=tester HOST=box NEW_CONFIG=1 LOCK_PINNED=0; place_config'
     [ "$status" -eq 0 ]
+    n=$TARGET/home/tester/.succubi-os
+    [ ! -e "$n/flake.lock" ]
+    [ -z "$(git -C "$n" status --porcelain)" ]
+}
+
+@test "place_config: a new config without git to make it a repo says what to do" {
+    new_system
+    new_config
+    fails nix-git 1
+    HIDE=git sys 'USERNAME=tester HOST=box NEW_CONFIG=1 LOCK_PINNED=1; place_config'
+    [ "$status" -eq 0 ]
+    [[ $output == *"Couldn't make ~/.succubi-os a git repo; in it, before the first \`deploy\`: git init -b main && git add -A && git commit -m \"box, as installed\""* ]]
+    [ -f "$TARGET/home/tester/.succubi-os/hosts/box/variables.nix" ]
     [ ! -e "$TARGET/home/tester/.local/state/succubi-updates/deployed" ]
 }
 
 @test "place_config: without history, and why" {
     new_system
     sys 'USERNAME=tester; place_config; NO_HISTORY=1; place_config'
-    [[ $output == *"/home/tester/succubi-os: the repo as installed (the copy had no .git)."* ]]
-    [[ $output == *"/home/tester/succubi-os: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."* ]]
-    [ -f "$TARGET/home/tester/succubi-os/flake.nix" ]
+    [[ $output == *"/home/tester/.succubi-os: the config as installed (the copy had no .git)."* ]]
+    [[ $output == *"/home/tester/.succubi-os: the config as installed, without git history (the copy's .git pointed at a repo outside it)."* ]]
+    [ -f "$TARGET/home/tester/.succubi-os/flake.nix" ]
+    [ ! -e "$TARGET/home/tester/.succubi-os/.git" ]
+    [ ! -e "$TARGET/home/tester/.local/state/succubi-updates/deployed" ]
 }
 
 @test "place_config: a git that can't take the new files, and a system without the user" {
@@ -707,10 +751,10 @@ new_system() {
     mkdir "$WORK/repo/.git"
     sys 'USERNAME=tester; place_config'
     [ "$status" -eq 0 ]
-    [[ $output == *"Couldn't tell git about the new files in ~/succubi-os; \`git add\` them there before the first \`deploy\`."* ]]
+    [[ $output == *"Couldn't tell git about the new files in ~/.succubi-os; \`git add\` them there before the first \`deploy\`."* ]]
     sys 'USERNAME=nobody-here; place_config'
     [ "$status" -eq 0 ]
-    [[ $output == *"No user nobody-here in the new system, so no ~/succubi-os."* ]]
+    [[ $output == *"No user nobody-here in the new system, so no ~/.succubi-os."* ]]
 }
 
 @test "carry_network_connections: the ones made in the ISO" {
@@ -792,9 +836,12 @@ new_system() {
 }
 
 @test "finish: without the key, with tokens still on the stick, and not rebooting" {
-    ANSWERS='n' sys 'DISK=/dev/vda PERSONAL_FOUND=env; finish'
+    ANSWERS='n' sys 'DISK=/dev/vda PERSONAL_FOUND=env RECIPIENTS=age1made-up; finish'
     [[ $output == *"Without the age key, system/secrets and what needs it were left out"* ]]
     [[ $output == *"The stick still holds the tokens (env) in plain text, in personal-secrets/."* ]]
     [[ $output == *"Not rebooting. The new system is still mounted at $TARGET"* ]]
     [ -z "$(calls '^reboot')" ]
+    # A config with no secrets has no key to miss.
+    ANSWERS='n' sys 'DISK=/dev/vda; finish'
+    [[ $output != *"Without the age key"* ]]
 }

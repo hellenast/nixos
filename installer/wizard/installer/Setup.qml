@@ -5,8 +5,9 @@ import Quickshell
 import Quickshell.Io
 
 // What the install window knows and does, for its pages: what
-// `fresh-install --describe` found here (the repo's machines and modules,
-// this machine's disks), what's been chosen so far, and the install
+// `fresh-install --describe` found here (the machines of a config repo, if
+// the stick carries one, the OS's modules, this machine's disks), what's
+// been chosen so far, and the install
 // itself, which is `fresh-install --answers FILE` with those choices. The
 // script is the one place that knows how to install; nothing here does
 // more than ask and show.
@@ -31,8 +32,9 @@ Singleton {
 
     // --- The choices ---
 
-    // The machine in hosts/ this is, or the one a new machine starts as a
-    // copy of.
+    // The machine in the config's hosts/ this is, or the one a new machine
+    // starts as a copy of. Empty: a new machine with the OS's standard
+    // settings, which is all there is when no config repo was found.
     property string host
     property bool newMachine
     property string newName
@@ -76,7 +78,10 @@ Singleton {
     property int copied
     property int total
 
-    readonly property var hostInfo: info?.hosts.find(h => h.name === host) ?? null
+    // No config repo, or one without machines yet: a new one is all
+    // there is to set up.
+    readonly property bool firstMachine: (info?.hosts.length ?? 0) === 0
+    readonly property var hostInfo: info ? (info.hosts.find(h => h.name === host) ?? info.standard) : null
     readonly property var diskInfo: info?.disks.find(d => d.device === disk) ?? null
 
     // A few common keyboards, each with its console keymap; the machine's
@@ -140,18 +145,20 @@ Singleton {
     // The ones picked that come after the first boot.
     readonly property int deferred: (info?.modules ?? []).filter(m => !m.core && isOn(m.key)).length
 
-    // --- From one machine of the repo to another ---
+    // --- From one machine of the config to another ---
 
     // Everything a machine in hosts/ says about itself becomes the
-    // starting choice: who uses it, the keyboard, the modules.
+    // starting choice: who uses it, the keyboard, the modules. No name is
+    // the OS's standard machine, which is nobody's: who uses it is left
+    // to be typed.
     function pickHost(name: string): void {
-        const h = info.hosts.find(h => h.name === name);
+        const h = name ? info.hosts.find(h => h.name === name) : info.standard;
         if (!h)
             return;
         host = name;
         laptop = newMachine ? info.hardware.laptop : h.isLaptop;
-        username = h.username;
-        fullName = h.userDescription;
+        username = name ? h.username : "";
+        fullName = name ? h.userDescription : "";
         timeZone = h.timeZone;
         locale = h.defaultLocale;
         ssh = h.sshAuthorizedKeys.length > 0;
@@ -160,7 +167,7 @@ Singleton {
         let known = keyboards.find(same);
         if (!known) {
             known = {
-                name: `As ${name} has it (${[h.keyboardLayout, h.keyboardVariant, h.keyboardModel].filter(s => s).join(", ")})`,
+                name: `As ${name || "standard"} has it (${[h.keyboardLayout, h.keyboardVariant, h.keyboardModel].filter(s => s).join(", ")})`,
                 layout: h.keyboardLayout,
                 variant: h.keyboardVariant,
                 model: h.keyboardModel,
@@ -195,7 +202,7 @@ Singleton {
         if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(newName))
             return "A name is lowercase letters, digits and hyphens, and neither starts nor ends with a hyphen.";
         if (info.hosts.some(h => h.name === newName))
-            return `The repo already has a machine called ${newName}: pick it from the list instead.`;
+            return `There's already a machine called ${newName}: pick it from the list instead.`;
         return "";
     }
     readonly property string userProblem: {
@@ -245,8 +252,8 @@ Singleton {
     // header lists them all).
     function answers(): var {
         const h = hostInfo;
-        // Not which copy of the repo: the script finds the one it
-        // described again, the same way.
+        // Not which config repo: the script finds the one it described
+        // again, the same way.
         const a = {
             laptop: laptop,
             ssh: ssh,
@@ -260,7 +267,7 @@ Singleton {
             modules: info.modules.filter(m => !forced[m.key] && isOn(m.key)).map(m => m.key)
         };
         if (newMachine)
-            a.newHost = { name: newName, from: host };
+            a.newHost = host ? { name: newName, from: host } : { name: newName };
         else
             a.host = host;
         if (username !== h.username || fullName !== h.userDescription || timeZone !== h.timeZone || locale !== h.defaultLocale)
@@ -392,7 +399,7 @@ Singleton {
             }
             root.info = found;
             root.error = "";
-            root.newMachine = false;
+            root.newMachine = found.hosts.length === 0;
             root.pickHost(found.suggestedHost);
             const free = found.disks.filter(d => !d.holdsConfig && !d.removable);
             root.disk = free.length === 1 ? free[0].device : "";

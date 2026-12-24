@@ -267,18 +267,24 @@ origin() {
 
 # --- Searching the drives -----------------------------------------------------
 
-@test "search_dir: the copies of the repo and the age keys, each named by where it is" {
+@test "search_dir: the config repos and the age keys, each named by where it is" {
     repo "$T/stick/succubi-os"
     repo "$T/stick/old/succubi-os"
     mkdir -p "$T/stick/half" && echo '{ }' >"$T/stick/half/flake.nix"
+    # A flake with hosts/ that isn't built with SuccubiOS, and the OS itself.
+    mkdir -p "$T/stick/other/hosts" && echo '{ outputs = _: { }; }' >"$T/stick/other/flake.nix"
+    os_repo "$T/stick/os"
+    mkdir -p "$T/stick/personal-secrets"
     cp "$T/age-key.txt" "$T/stick/key.txt"
     sys 'search_dir "$T/stick" "/dev/sdb1 \"STICK\""; search_dir "$T/stick/succubi-os"
-         for c in "${CANDIDATES[@]}" "${KEY_FILES[@]}"; do echo "${c//$SEP/ | }"; done | LC_ALL=C sort'
+         for c in "${CANDIDATES[@]}" "${KEY_FILES[@]}"; do echo "${c//$SEP/ | }"; done | LC_ALL=C sort
+         echo "old=${OLD_COPIES[*]} personal=${PERSONAL_DIRS[*]}"'
     # (Sorted: the order they're found in is the filesystem's.)
     [ "${lines[0]}" = "$T/stick/key.txt | /dev/sdb1 \"STICK\" → /key.txt" ]
     [ "${lines[1]}" = "$T/stick/old/succubi-os | /dev/sdb1 \"STICK\" → /old/succubi-os" ]
     [ "${lines[2]}" = "$T/stick/succubi-os | /dev/sdb1 \"STICK\" → /succubi-os" ]
-    [ "${#lines[@]}" -eq 3 ]
+    [ "${#lines[@]}" -eq 4 ]
+    [ "${lines[3]}" = "old=/dev/sdb1 \"STICK\" → /os personal=$T/stick/personal-secrets" ]
 }
 
 @test "search_dir: a copy or a key thrown away isn't one: Windows' Recycle Bin, a desktop's trash" {
@@ -430,7 +436,28 @@ origin() {
     mkdir "$T/empty"
     sys 'SOURCE_ARG=$T/empty; find_repo'
     [ "$status" -eq 1 ]
-    [[ $output == *"No copy of this repo found"* ]]
+    [[ $output == *"No config repo in $T/empty"* ]]
+}
+
+@test "find_repo: no config repo on any drive: a new one, for a new machine" {
+    disk /dev/sdb disk '' 8G 1 '' usb 1 1 vfat 'EMPTY' '' ''
+    sys 'SCAN_ROOT=$T/scan; find_repo; echo "NEW=$NEW_CONFIG DIR=[$SOURCE_DIR] DESC=[$SOURCE_DESC] DISK=[$SOURCE_DISK]"'
+    [ "$status" -eq 0 ]
+    [[ $output == *"None on USB sticks; trying the other drives."* ]]
+    [[ $output == *"No config repo on the drives: starting a new one, for a new machine."* ]]
+    [ "${lines[-1]}" = 'NEW=1 DIR=[] DESC=[a new config] DISK=[]' ]
+}
+
+@test "find_repo: the OS with machines inside it, as it used to be installed from, is said and not used" {
+    os_repo "$T/devices/sdb1/succubi-os"
+    mkdir -p "$T/devices/sdb1/succubi-os/hosts/old-machine"
+    disk /dev/sdb disk '' 8G 1 '' usb 1 1 '' '' '' ''
+    disk /dev/sdb1 part /dev/sdb 8G 1 '' '' '' '' vfat NIXCFG '' ''
+    sys 'SCAN_ROOT=$T/scan; find_repo; echo "NEW=$NEW_CONFIG"'
+    [ "$status" -eq 0 ]
+    [[ $output == *'Not used: /dev/sdb1 "NIXCFG" → /succubi-os is SuccubiOS as it was when machines lived inside it.'* ]]
+    [[ $output == *"docs/migrating.md"* ]]
+    [ "${lines[-1]}" = 'NEW=1' ]
 }
 
 @test "find_repo: a git URL as SOURCE is cloned" {
@@ -447,7 +474,7 @@ origin() {
     disk /dev/sdb disk '' 8G 1 '' usb 1 1 vfat 'EMPTY' '' ''
     sys 'SCAN_ROOT=$T/scan; find_repo; echo "DESC=$SOURCE_DESC"'
     [ "$status" -eq 0 ]
-    [[ $output == *"Nothing on USB sticks; trying the other drives."* ]]
+    [[ $output == *"None on USB sticks; trying the other drives."* ]]
     [ "${lines[-1]}" = 'DESC=/dev/nvme0n1p1 → /home/me/succubi-os' ]
 }
 
@@ -457,7 +484,7 @@ origin() {
     find "$T/stick/old" -type f -exec touch -d '2020-01-01' {} +
     find "$T/stick/new" -type f -exec touch -d '2024-01-01' {} +
     ANSWERS='' sys 'SOURCE_ARG=$T/stick; find_repo; echo "DIR=$SOURCE_DIR"'
-    [[ $output == *"Found 2 copies:"* ]]
+    [[ $output == *"Found 2 of them:"* ]]
     [ "${lines[-1]}" = "DIR=$T/stick/new" ]
     # The older one, by the number it was listed under (the order is the
     # filesystem's).
@@ -468,7 +495,7 @@ origin() {
 
 # --- The copy it installs from ----------------------------------------------------
 
-@test "copy_source: the whole copy for ~/succubi-os, and one without .git to build" {
+@test "copy_source: the whole copy for ~/.succubi-os, and one without .git to build" {
     repo "$T/stick/succubi-os"
     git -C "$T/stick/succubi-os" init --quiet
     git -C "$T/stick/succubi-os" add -A
@@ -483,14 +510,60 @@ origin() {
     [ -d "$WORK/repo/.git" ] && [ ! -e "$WORK/config/.git" ]
     [ ! -e "$WORK/repo/result" ] && [ ! -e "$WORK/repo/result-man" ] && [ ! -e "$WORK/config/key.txt" ]
     [ -f "$WORK/config/hosts/desk/variables.nix" ]
+    # Built with the lock that pins the OS being installed; the config's
+    # own lock stays in the copy that's kept.
+    grep -q '"succubi-os"' "$WORK/config/flake.lock"
+    [ "$(cat "$WORK/repo/flake.lock")" = '{ "own": true }' ]
 }
 
-@test "copy_source: a copy with no flake.lock is said" {
-    repo "$T/stick/succubi-os"
-    rm "$T/stick/succubi-os/flake.lock"
-    sys 'SOURCE_DIR=$T/stick/succubi-os SOURCE_DESC="the stick"; copy_source'
+@test "copy_source: a new config is the OS's template, with no machines yet" {
+    chmod -R a-w "$OS_DIR/templates"
+    sys 'NEW_CONFIG=1 SOURCE_DESC="a new config"; copy_source; echo "PINNED=$LOCK_PINNED"'
+    chmod -R u+w "$OS_DIR/templates"
     [ "$status" -eq 0 ]
-    [[ $output == *"This copy has no flake.lock: every input gets locked to its latest version."* ]]
+    [[ $output == *"A new config, in $WORK."* ]]
+    [ "${lines[-1]}" = PINNED=1 ]
+    cmp "$OS_DIR/templates/config/flake.nix" "$WORK/repo/flake.nix"
+    [ -f "$WORK/repo/.gitignore" ] && [ ! -e "$WORK/repo/.git" ] && [ ! -e "$WORK/repo/flake.lock" ]
+    [ -d "$WORK/config/hosts" ] && [ -z "$(ls "$WORK/config/hosts")" ]
+    # Out of a store nothing can be written in, into a copy that can.
+    [ "$(stat -c %a "$WORK/config/flake.nix")" = 644 ] && [ "$(stat -c %a "$WORK/config/hosts")" = 755 ]
+    grep -q '"succubi-os"' "$WORK/config/flake.lock"
+}
+
+@test "build_lock: the ISO's ready-made lock when the OS is the ISO's, else the OS works it out" {
+    config
+    echo '{ "from": "the stick" }' >"$T/stick.lock"
+    sys 'STICK_REPO=$OS_DIR STICK_LOCK=$T/stick.lock; build_lock; echo "PINNED=$LOCK_PINNED"'
+    [ "$status" -eq 0 ]
+    [ "$output" = PINNED=1 ]
+    [ "$(cat "$WORK/config/flake.lock")" = '{ "from": "the stick" }' ]
+    [ -z "$(calls nix-lock)" ]
+    # A lock lying around for another copy of the OS isn't this one's.
+    sys 'STICK_REPO=$T/elsewhere STICK_LOCK=$T/stick.lock; build_lock'
+    [ "$status" -eq 0 ]
+    [ "$(calls '^nix eval --raw')" = "nix eval --raw path:$OS_DIR#lib.configLock" ]
+    grep -q '"rev"' "$WORK/config/flake.lock"
+}
+
+@test "build_lock: an OS with changes nobody committed gives a lock for this machine only" {
+    config
+    echo '{"nodes":{"succubi-os":{"locked":{"type":"path","path":"/nix/store/x-source"}}}}' >"$T/out/nix-lock"
+    sys 'build_lock; echo "PINNED=$LOCK_PINNED"'
+    [ "$status" -eq 0 ]
+    [ "$output" = PINNED=0 ]
+    # As jq writes the ISO's.
+    printf '{\n  "locked": {\n    "type": "path"\n  }\n}\n' >"$T/stick.lock"
+    sys 'STICK_REPO=$OS_DIR STICK_LOCK=$T/stick.lock; build_lock; echo "PINNED=$LOCK_PINNED"'
+    [ "$output" = PINNED=0 ]
+}
+
+@test "build_lock: an OS that can't say its lock stops the install" {
+    config
+    fails nix-lock 1
+    sys 'build_lock'
+    [ "$status" -eq 1 ]
+    [[ $output == *"Couldn't work out the flake.lock that builds a machine with the SuccubiOS in $OS_DIR"* ]]
 }
 
 @test "fix_modes: on an ISO without git, it's fetched to ask for the modes" {
@@ -498,12 +571,12 @@ origin() {
     repo "$d"
     git -C "$d" init --quiet
     git -C "$d" add -A
-    git -C "$d" update-index --chmod=+x prepare-usb.sh
+    git -C "$d" update-index --chmod=+x tool.sh
     git -C "$d" commit --quiet -m first
     chmod -R 777 "$d"
     HIDE=git sys 'fix_modes "$T/copy"'
     [ "$status" -eq 0 ]
     [[ $output == *"No git on this ISO: fetching it to restore the file modes git recorded"* ]]
-    [ "$(stat -c %a "$d/prepare-usb.sh")" = 755 ]
+    [ "$(stat -c %a "$d/tool.sh")" = 755 ]
     [ "$(stat -c %a "$d/flake.nix")" = 644 ]
 }

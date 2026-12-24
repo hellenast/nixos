@@ -1,0 +1,7 @@
+{
+  "username": "user",
+  "userDescription": "User",
+  "timeZone": "UTC",
+  "defaultLocale": "en_US.UTF-8",
+  "sshAuthorizedKeys": []
+}

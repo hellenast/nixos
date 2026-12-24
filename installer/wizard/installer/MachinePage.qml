@@ -7,14 +7,15 @@ import qs.components
 import qs.components.controls
 import qs.services
 
-// Which machine of the repo this one is: each has its own settings in
-// hosts/. Or a new one, which starts as a copy of the closest.
+// Which machine of the config repo this one is: each has its own settings
+// in hosts/. Or a new one, which starts as a copy of the closest. Without
+// a config repo (most installs), only the new machine's name is asked.
 Page {
     id: root
 
     readonly property var hw: Setup.info.hardware
 
-    title: "Which machine is this?"
+    title: Setup.firstMachine ? "Name this computer" : "Which machine is this?"
     subtitle: `This computer: ${hw.laptop ? "a laptop" : "a desktop"}${hw.maker ? ` by ${hw.maker}` : ""}, ${hw.cpu || "unknown"} processor, ${hw.gpus.length > 0 ? `${hw.gpus.join(" + ")} graphics` : "no graphics card recognised"}, ${Math.round(Setup.info.ramMib / 1024)} GB of memory.`
 
     Repeater {
@@ -33,6 +34,7 @@ Page {
 
     SwitchRow {
         Layout.topMargin: Tokens.spacing.medium
+        visible: !Setup.firstMachine
         title: "It's a new machine"
         subtitle: `Not one of those: it gets a name of its own and starts with ${Setup.host}'s settings, with this computer's processor and graphics in place of that one's.`
         checked: Setup.newMachine
@@ -45,7 +47,7 @@ Page {
     StyledTextField {
         Layout.fillWidth: true
         visible: Setup.newMachine
-        placeholderText: "The new machine's name"
+        placeholderText: Setup.firstMachine ? "This computer's name" : "The new machine's name"
         supportingText: "Lowercase letters, digits and hyphens: it's the name it has on the network."
         leadingIcon: "badge"
         text: Setup.newName

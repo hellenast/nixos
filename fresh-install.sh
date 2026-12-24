@@ -6,28 +6,37 @@
 # What it does, in order:
 #   1. Checks the ISO was booted in UEFI mode (boot.nix uses systemd-boot)
 #      and is online, offering to join a Wi-Fi network through nmcli if not.
-#   2. Looks for this repo (flake.nix next to variables.nix, modules/ and
-#      hosts/, up to 4 folders deep) on every USB stick (or a VM's disc
-#      labelled NIXCFG, from prepare-usb.sh --vm), mounting each
-#      filesystem read-only, then on the other drives if the sticks have
-#      none. Age private keys get collected on the way. With more than one
-#      copy it asks which, showing each one's last commit or change. The
-#      chosen copy goes to RAM, so the stick can come out after.
-#   3. Asks which machine in hosts/ this is, suggesting the one whose
-#      hardware matches (laptop or not, CPU, GPUs) — or sets up a new one,
-#      starting from a copy of another. Shows who it would be installed for
-#      (user.json: username, name, time zone, language) and asks whether
-#      that's right; if not, asks for each, and they become the machine's
-#      own hosts/<name>/user.json. Asks whether it's a laptop, and
-#      brings the machine's cpu, vendor (a laptop's maker), gpus and NVIDIA
-#      PRIME bus IDs in line with what's actually there. Then asks whether
-#      the keys in sshAuthorizedKeys (the desktop's) may log in to it over
-#      SSH: kept for a machine already in hosts/, off by default for a new
-#      one; off empties its sshAuthorizedKeys, so it runs no SSH server.
+#   2. Looks for a config repo: the folder that says what someone's
+#      machines are (a flake.nix with SuccubiOS as its input next to
+#      hosts/, up to 4 folders deep), which an installed machine keeps as
+#      ~/.succubi-os. On every USB stick (or a VM's disc labelled NIXCFG,
+#      from prepare-usb.sh --vm), mounting each filesystem read-only, then
+#      on the other drives if the sticks have none. Age private keys get
+#      collected on the way. With more than one it asks which, showing each
+#      one's last commit or change. The chosen one goes to RAM, so the
+#      stick can come out after. With none, which is how most machines are
+#      installed, it starts a new one from the OS's templates/config.
+#      The OS itself is never what's looked for: it's the copy this script
+#      comes with (the flake's `fresh-install` package, which the ISOs
+#      have as their command), and every install is built with that one,
+#      whatever commit a config repo's flake.lock pins.
+#   3. Asks which machine in the config's hosts/ this is, suggesting the
+#      one whose hardware matches (laptop or not, CPU, GPUs) — or sets up a
+#      new one, starting from a copy of another or from the OS's
+#      hosts/example; a new config has no machines, so there it's always a
+#      new one. Shows who it would be installed for (user.json: username,
+#      name, time zone, language) and asks whether that's right; if not,
+#      asks for each, and they become the machine's own
+#      hosts/<name>/user.json. Asks whether it's a laptop, and brings the
+#      machine's cpu, vendor (a laptop's maker), gpus and NVIDIA PRIME bus
+#      IDs in line with what's actually there. Then asks whether the keys
+#      in sshAuthorizedKeys may log in to it over SSH: kept for a machine
+#      already in hosts/, off by default for a new one; off empties its
+#      sshAuthorizedKeys, so it runs no SSH server.
 #   4. Switches the ISO's keyboard to the machine's keymap (the laptops'
 #      ABNT2), so passwords typed here are the ones it'll expect.
-#   5. Checks the age keys against the recipient in secrets/secrets.yaml. A
-#      match is installed to /var/lib/sops-nix/key.txt before nixos-install,
+#   5. Checks the age keys against the recipient in the config's
+#      secrets/secrets.yaml, if it has one. A match is installed to /var/lib/sops-nix/key.txt before nixos-install,
 #      so system/secrets.nix and network/protonvpn.nix work from the first
 #      boot. No match: both are left out of this install (docs/installing.md
 #      has how to add them back). Someone's own tokens, collected in the
@@ -57,16 +66,17 @@
 #      (installer/build-for.sh), then only puts it in place.
 #  12. Copies the collected tokens to ~/.config/sops/incoming, where `secrets init`
 #      takes them in after the first login (modules/home/secrets.nix),
-#      and the whole repo, .git included if the stick had it, to ~/succubi-os,
-#      where `git status`/`git diff` show what this script changed (not a
-#      .git that only points at a repo elsewhere, as in a git worktree:
-#      that copy is installed without history). Carries
-#      over network connections made in the ISO, makes the new install the
+#      and the config repo to ~/.succubi-os. One found on a stick keeps its
+#      .git, so `git status`/`git diff` there show what this script changed
+#      (not a .git that only points at a repo elsewhere, as in a git
+#      worktree: that copy is installed without history). A new one becomes
+#      a git repo with one commit, the machine as installed. Carries over
+#      network connections made in the ISO, makes the new install the
 #      next boot, and offers to reboot.
 #
 # What's installed before the first boot is the machine's core (the desktop
 # itself: installer/core-modules.nix), built straight into the new disk.
-# From the repo's live stick (installer/live.nix) that's a copy of what
+# From the live stick (installer/live.nix) that's a copy of what
 # the stick holds: a few minutes, with no internet. The other modules
 # picked come with the machine's first deploy, which starts by itself
 # after the first login (installer/first-boot.nix). --full installs all
@@ -76,7 +86,7 @@
 # --describe prints what there is to choose from, as JSON, and
 # --answers FILE runs the install with what was chosen, asking nothing.
 #
-# Usage: sudo bash fresh-install.sh [--dry-run] [--full] [--host NAME] [--disk DEVICE] [--age-key FILE] [SOURCE]
+# Usage: sudo bash fresh-install.sh [--dry-run] [--full] [--host NAME] [--disk DEVICE] [--age-key FILE] [CONFIG]
 # (--help explains them). docs/installing.md covers the whole reinstall.
 
 set -euo pipefail
@@ -128,10 +138,6 @@ declare -gA MODULE_NEEDS=(
     [network/tor.nix]="home/apps/vesktop.nix"     # its launcher is "Vesktop (Tor)"
 )
 
-# Left out on the repo's own machines only, not on other people's: a new
-# machine copied from one of them gets these back.
-OWNER_ONLY_OFF=(desktop/flatpak-store.nix)
-
 # Where disko mounts the new system (its default root mountpoint), and
 # so where everything is installed.
 TARGET=/mnt
@@ -164,11 +170,13 @@ die() {
 # install window runs (installer/wizard), and an install nobody watches
 # can use it too. What it may hold (docs/installing.md has an example):
 #
-#   source            the repo to install, as SOURCE on the command line
+#   source            the config repo to install a machine of, as CONFIG
+#                     on the command line
 #   host              the machine in hosts/ this is; or, for a new one,
-#   newHost           { "name": ..., "from": the machine to copy }
+#   newHost           { "name": ..., "from": the machine to copy }; without
+#                     "from", it starts from the OS's standard settings
 #   user              { "username", "name", "timeZone", "locale" }: who
-#                     it's for, when not who the repo says
+#                     it's for, when not who the config says
 #   laptop            true or false; as detected when left out
 #   keyboard          { "layout", "variant", "model", "console" }: the
 #                     machine's keyboardLayout, keyboardVariant,
@@ -179,7 +187,7 @@ die() {
 #   smallDisk, failingDisk   true to install on a disk under 64 GB, or
 #                     one SMART says is failing
 #   modules           the modules to install, of those that can be left
-#                     out; as the repo has the machine when left out
+#                     out; as the config has the machine when left out
 #   password, rootPassword   root's is the user's when left out
 #   luksPassphrase    the disk's passphrase, typed at every boot
 #   buildElsewhere, full     as --build-elsewhere and --full
@@ -197,7 +205,7 @@ ANSWER_KEYS=(source host newHost.name newHost.from user.username user.name user.
 
 load_answers() {
     local key value
-    command -v jq >/dev/null || die "--answers needs jq, which this system doesn't have (the repo's own ISOs do)."
+    command -v jq >/dev/null || die "--answers needs jq, which this system doesn't have (the SuccubiOS ISOs do)."
     jq -e 'type == "object"' "$ANSWER_FILE" >/dev/null 2>&1 || die "--answers $ANSWER_FILE: not a JSON object."
     for key in "${ANSWER_KEYS[@]}"; do
         # Absent and null are both "no answer"; false is an answer (as
@@ -275,7 +283,9 @@ confirm() {
 choose() {
     local count=$1 default=${2-} reply
     while true; do
-        reply=$(ask "Choice (1-$count)" "$default")
+        # (A command substitution doesn't stop the script when what's in
+        # it dies: with no input left, this would ask forever.)
+        reply=$(ask "Choice (1-$count)" "$default") || exit 1
         if [[ $reply =~ ^[0-9]+$ ]] && ((10#$reply >= 1 && 10#$reply <= count)); then
             printf '%s\n' "$((10#$reply))"
             return 0
@@ -369,7 +379,9 @@ fetch_inputs() {
     local lock=$CONFIG_DIR/flake.lock expr names name i=0 count
     [[ -f $lock ]] || return 0
     ((ONLINE)) || return 0
-    expr="let lock = builtins.fromJSON (builtins.readFile $lock); root = lock.nodes.\${lock.root}.inputs; in"
+    # The OS's inputs: the lock is a config repo's, where the OS is the
+    # one input and everything else is below it (build_lock).
+    expr="let lock = builtins.fromJSON (builtins.readFile $lock); root = (lock.nodes.succubi-os or lock.nodes.\${lock.root}).inputs; in"
     # Direct inputs only (a list instead of a node name is a `follows`).
     names=$(nix eval --impure --raw --expr "$expr toString (builtins.filter (name: builtins.isString root.\${name}) (builtins.attrNames root))" 2>/dev/null) || return 0
     count=$(wc -w <<<"$names")
@@ -470,17 +482,19 @@ DRY_RUN=0 RESUME=0 ELSEWHERE=0 NO_SSH=0 FULL=0 DESCRIBE=0 HOST_ARG='' DISK_ARG='
 
 usage() {
     cat <<'EOF'
-Usage: sudo bash fresh-install.sh [options] [SOURCE]
+Usage: sudo bash fresh-install.sh [options] [CONFIG]
 
-Installs SuccubiOS from this repo onto a disk of your choice, from the live ISO.
-It asks everything up front; nothing is written to any disk until you type
-YES.
+Installs SuccubiOS onto a disk of your choice, from the live ISO. It asks
+everything up front; nothing is written to any disk until you type YES.
 
-SOURCE    the repo to install: a directory (or a folder holding it), or a
-          git URL to clone. Default: search USB sticks, then other drives.
+CONFIG    a config repo to install a machine of (the folder an installed
+          machine keeps as ~/.succubi-os): a directory (or a folder holding
+          it), or a git URL to clone. Default: search USB sticks, then
+          other drives, and start a new one when there is none.
 
 Options:
   --host NAME       install hosts/NAME instead of asking which machine this is
+                    (in a new config, which has none: the new machine's name)
   --disk DEVICE     install on DEVICE (e.g. /dev/nvme0n1) instead of asking
   --age-key FILE    use this age private key instead of searching for one
   --no-ssh          no remote access: nothing logs in to the machine over SSH
@@ -496,8 +510,8 @@ Options:
                     top of the "Answers given up front" part of this script
                     lists them). What the live stick's install window runs.
   --describe        install nothing: print what an install would be choosing
-                    from (this repo's machines and modules, this machine's
-                    hardware and disks) as JSON, for that window
+                    from (the config's machines, the OS's modules, this
+                    machine's hardware and disks) as JSON, for that window
   --build-elsewhere have another machine build the system and send it over
                     (installer/build-for.sh there), instead of building it
                     here. For a machine with little RAM; asked by itself
@@ -548,7 +562,7 @@ parse_args() {
                 ;;
             -*) die "Unknown option $1 (see --help)." ;;
             *)
-                [[ -z $SOURCE_ARG ]] || die "Only one SOURCE, please (see --help)."
+                [[ -z $SOURCE_ARG ]] || die "Only one CONFIG, please (see --help)."
                 SOURCE_ARG=$1
                 # Relative to where it was started; it works from / below.
                 if [[ -e $SOURCE_ARG ]]; then SOURCE_ARG=$(realpath "$SOURCE_ARG"); fi
@@ -577,8 +591,8 @@ setup() {
     # Its answers come from the keyboard; piped in (curl | bash), the
     # prompts would read the script itself.
     if ((!DRY_RUN && !UNATTENDED)) && [[ ! -t 0 ]]; then die "Run it from a terminal: it has questions to ask."; fi
-    SRC_COPY=$WORK/repo     # the chosen copy, whole (becomes ~/succubi-os)
-    CONFIG_DIR=$WORK/config # the one that's patched and built, without .git
+    SRC_COPY=$WORK/repo     # the config repo chosen, whole (becomes ~/.succubi-os)
+    CONFIG_DIR=$WORK/config # the copy of it that's patched and built, without .git
     mkdir -p "$WORK"
     rm -rf "$WORK/asked"
     trap unmount_scans EXIT
@@ -627,8 +641,8 @@ choose_builder() {
     ((total_mib < 6144)) || return 0
     step "Where the system gets built"
     warn "This machine has $((total_mib / 1024)) GB of RAM: building its system here can take many hours, or freeze it."
-    info "Another machine that has this repo can build it and send it over the network"
-    info "(bash installer/build-for.sh there, when this install says so)."
+    info "Another machine with Nix can build it and send it over the network"
+    info "(a command to run there, which this install shows when it's time)."
     if confirm "Have another machine build it?" y; then ELSEWHERE=1; fi
 }
 
@@ -646,8 +660,8 @@ wait_for_system() {
     }
     if system_arrived; then return 0; fi
     address=$(own_address)
-    info "The disk is ready. Now, on the machine that builds (in its copy of this repo):"
-    info "  ${BOLD}bash installer/build-for.sh ${address:-THIS-ADDRESS}${RESET}"
+    info "The disk is ready. Now, on the machine that builds:"
+    info "  ${BOLD}nix run github:hellenast/succubi-os#build-for -- ${address:-THIS-ADDRESS}${RESET}"
     info "It logs in here as nixos: give that user a password first, on another"
     info "console (Alt+F2, then: passwd). Ctrl+C stops the wait; --resume comes back to it."
     until system_arrived; do
@@ -669,17 +683,42 @@ online() { curl -sf --max-time 10 -o /dev/null https://cache.nixos.org/nix-cache
 # machine's core system and what the rest of an install is built with, so
 # a core install from it downloads nothing.
 STICK_MARK=${STICK_MARK:-/etc/succubios/offline-install}
-# And the repo it was built from, which it carries too, and that repo's
-# commit (the copy itself has no .git).
-STICK_REPO=${STICK_REPO:-/etc/succubios/repo}
-STICK_REV=${STICK_REV:-$STICK_REPO-rev}
+# The OS this installer comes with, and the flake.lock a config repo has
+# with that very copy as its OS: the `fresh-install` command says where
+# both are (flake.nix's package of that name, which an ISO is built with).
+STICK_REPO=${STICK_REPO-}
+STICK_LOCK=${STICK_LOCK-}
 ONLINE=1
 
+# The OS being installed: its modules, the template of a config repo, the
+# machine a new one starts from, the partitioning tool. The folder this
+# script is in when that's a copy of the OS (a checkout, for trying things
+# out), else the one it was packaged with. OS_FLAKE is the same as Nix
+# takes it.
+OS_DIR=${OS_DIR-}
+OS_FLAKE=''
+
+is_os() { [[ -f $1/flake.nix && -f $1/modules/default.nix && -f $1/templates/config/flake.nix && -f $1/hosts/example/variables.nix ]]; }
+
+find_os() {
+    local here
+    if [[ -z $OS_DIR ]]; then
+        here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+        if is_os "$here"; then OS_DIR=$here; else OS_DIR=$STICK_REPO; fi
+    fi
+    if [[ -z $OS_DIR ]] || ! is_os "$OS_DIR"; then
+        die "No copy of SuccubiOS to install (looked in ${OS_DIR:-no folder}). Run \`fresh-install\` on the SuccubiOS installer ISO; on another NixOS installer: sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install"
+    fi
+    # Where it really is (the ISO's is a link into the store): Nix then
+    # reads it in place instead of copying it at every call.
+    OS_DIR=$(realpath "$OS_DIR")
+    OS_FLAKE=path:$OS_DIR
+}
+
 # A core install: only the core modules now (installer/core-modules.nix),
-# the rest of the machine with its first deploy. Not with --full, not when
-# another machine builds the system (it builds all of it), and not from a
-# copy of the repo from before there was a core.
-core_install() { ((!FULL && !ELSEWHERE)) && [[ -f $CONFIG_DIR/installer/core-modules.nix ]]; }
+# the rest of the machine with its first deploy. Not with --full, and not
+# when another machine builds the system (it builds all of it).
+core_install() { ((!FULL && !ELSEWHERE)); }
 
 # A core install from the live stick: the one that needs no internet.
 from_stick() { [[ -e $STICK_MARK ]] && core_install; }
@@ -718,10 +757,12 @@ connect_wifi() {
     nmcli --ask device wifi connect "$ssid" || warn "Couldn't connect to $ssid."
 }
 
-# --- Finding the repo and the age key ---
+# --- Finding the config repo and the age key ---
 
-CANDIDATES=()  # "dir<SEP>where": copies of this repo found
-KEY_FILES=()   # "file<SEP>where": files holding an age private key
+CANDIDATES=()    # "dir<SEP>where": config repos found
+OLD_COPIES=()    # where: copies of the OS from when machines lived inside it
+KEY_FILES=()     # "file<SEP>where": files holding an age private key
+PERSONAL_DIRS=() # personal-secrets/ folders (find_personal_secrets)
 SCAN_MOUNTS=() # mount points this script created
 MOUNTED_AT=''
 
@@ -787,7 +828,15 @@ key_text() {
     tr -d '\0\377\376\357\273\277' <"$1"
 }
 
-# search_dir DIR [WHERE] — records the repo copies and age keys under DIR.
+# is_config DIR — DIR is a config repo: a flake with SuccubiOS as an input
+# and machines in hosts/. Not the OS itself, which mentions its own name
+# and has a hosts/ too (it has this script).
+is_config() {
+    [[ -f $1/flake.nix && -d $1/hosts && ! -f $1/fresh-install.sh ]] && grep -q 'succubi-os' "$1/flake.nix" 2>/dev/null
+}
+
+# search_dir DIR [WHERE] — records the config repos, the age keys and the
+# personal-secrets/ folders under DIR.
 search_dir() {
     local dir=$1 where=${2-} file repo
     # Not what was thrown away: Windows' Recycle Bin on a drive (and the
@@ -797,10 +846,17 @@ search_dir() {
         -o -name '.Trash-*' -o -name .Trashes \) -prune -o)
     while IFS= read -r -d '' file; do
         repo=${file%/flake.nix}
-        if [[ -f $repo/variables.nix && -f $repo/modules/default.nix && -d $repo/hosts ]]; then
+        if is_config "$repo"; then
             add_candidate "$repo" "$(located "$repo" "$dir" "$where")"
+        elif [[ -f $repo/fresh-install.sh && -f $repo/modules/default.nix && -d $repo/hosts ]]; then
+            # The OS with machines in its own hosts/, as it was installed
+            # from before: said, not used (find_repo).
+            OLD_COPIES+=("$(located "$repo" "$dir" "$where")")
         fi
     done < <(find "$dir" -maxdepth 4 "${prune[@]}" -name flake.nix -type f -print0 2>/dev/null)
+    while IFS= read -r -d '' file; do
+        PERSONAL_DIRS+=("$file")
+    done < <(find "$dir" -maxdepth 4 "${prune[@]}" -name personal-secrets -type d -print0 2>/dev/null)
     while IFS= read -r -d '' file; do
         if grep -qE '^AGE-SECRET-KEY-(PQ-)?1' <(key_text "$file" 2>/dev/null) 2>/dev/null; then
             KEY_FILES+=("$file$SEP$(located "$file" "$dir" "$where")")
@@ -896,8 +952,9 @@ describe_repo() {
 }
 
 find_repo() {
-    step "Looking for the config"
-    local i dir time best=1 best_time=-1 choice=1
+    step "Looking for a config"
+    local i dir time best=1 best_time=-1 choice=1 where
+    SOURCE_DIR='' SOURCE_DESC='' SOURCE_DISK=''
     if [[ -n $SOURCE_ARG ]]; then
         if [[ $SOURCE_ARG =~ ^(https?|ssh|git):// || $SOURCE_ARG =~ ^[^/]+@[^/]+: ]]; then
             clone_repo "$SOURCE_ARG"
@@ -905,24 +962,28 @@ find_repo() {
             [[ -d $SOURCE_ARG ]] || die "$SOURCE_ARG isn't a directory."
             search_dir "$SOURCE_ARG"
         fi
+        if ((${#CANDIDATES[@]} == 0)); then
+            die "No config repo in $SOURCE_ARG (a flake.nix with succubi-os as its input, next to hosts/, at most 4 folders deep). Without one, leave it out: the install starts a new config."
+        fi
     else
         scan_devices usb
         if ((${#CANDIDATES[@]} == 0)); then
-            info "Nothing on USB sticks; trying the other drives."
+            info "None on USB sticks; trying the other drives."
             scan_devices other
         fi
-        # The live stick carries the copy it was built from: with no other
-        # around, the stick alone is enough to install.
-        if ((${#CANDIDATES[@]} == 0)) && [[ -f $STICK_REPO/flake.nix ]]; then
-            info "None there either: using the copy this stick was built from."
-            add_candidate "$STICK_REPO" "the copy this stick was built from"
-        fi
     fi
+    for where in "${OLD_COPIES[@]}"; do
+        info "Not used: $where is SuccubiOS as it was when machines lived inside it."
+        info "docs/migrating.md there or on GitHub says how to move its machines to a config repo."
+    done
     if ((${#CANDIDATES[@]} == 0)); then
-        die "No copy of this repo found (flake.nix, variables.nix, modules/ and hosts/, at most 4 folders deep). Put it on a USB stick, or give its path or git URL: sudo bash fresh-install.sh <path|url>"
+        NEW_CONFIG=1
+        SOURCE_DESC='a new config'
+        ok "No config repo on the drives: starting a new one, for a new machine."
+        return 0
     fi
 
-    if ((${#CANDIDATES[@]} > 1)); then info "Found ${#CANDIDATES[@]} copies:"; fi
+    if ((${#CANDIDATES[@]} > 1)); then info "Found ${#CANDIDATES[@]} of them:"; fi
     for i in "${!CANDIDATES[@]}"; do
         dir=${CANDIDATES[i]%%"$SEP"*}
         printf '  %2d) %s\n      %s%s%s\n' $((i + 1)) "${CANDIDATES[i]#*"$SEP"}" "$DIM" "$(describe_repo "$dir")" "$RESET"
@@ -933,19 +994,18 @@ find_repo() {
     SOURCE_DIR=${CANDIDATES[choice - 1]%%"$SEP"*}
     SOURCE_DESC=${CANDIDATES[choice - 1]#*"$SEP"}
 
-    # The disk the copy is on (through any LUKS/LVM layers), to point it
-    # out in the disk list. findmnt shows a btrfs subvolume as dev[/subvol].
+    # The disk it's on (through any LUKS/LVM layers), to point it out in
+    # the disk list. findmnt shows a btrfs subvolume as dev[/subvol].
     local source_dev
     source_dev=$(findmnt -nro SOURCE -T "$SOURCE_DIR" 2>/dev/null) || source_dev=''
     source_dev=${source_dev%%\[*}
-    SOURCE_DISK=''
     if [[ $source_dev == /dev/* ]]; then
         SOURCE_DISK=$(lsblk -nsrpo NAME,TYPE "$source_dev" 2>/dev/null | awk '$2 == "disk" { print $1; exit }') || SOURCE_DISK=''
     fi
 }
 
 # Files copied off a FAT/exFAT stick all come out executable, which would
-# show up in ~/succubi-os as a mode change on every file. Restores the modes git
+# show up in ~/.succubi-os as a mode change on every file. Restores the modes git
 # recorded, or plain 644 (755 for scripts) without git.
 fix_modes() {
     local dir=$1 entry asked=''
@@ -964,7 +1024,7 @@ fix_modes() {
                 if [[ $entry == 100755\ * && -f $dir/${entry#*$'\t'} ]]; then chmod 755 "$dir/${entry#*$'\t'}"; fi
             done <"$WORK/modes"
         else
-            warn "Couldn't ask git for the file modes it recorded: only *.sh files are made executable, so \`git status\` in ~/succubi-os may show mode changes."
+            warn "Couldn't ask git for the file modes it recorded: only *.sh files are made executable, so \`git status\` in ~/.succubi-os may show mode changes."
         fi
         rm -f "$WORK/modes"
     fi
@@ -1002,7 +1062,7 @@ age_key_files() {
 # An age private key kept in the repo folder on the stick (find_age_key
 # reads it from there) must not come along: the build copy is copied into
 # the world-readable Nix store when it's evaluated, and the whole copy
-# becomes ~/succubi-os, one `git add` away from a public repo.
+# becomes ~/.succubi-os, one `git add` away from a repo someone else reads.
 strip_age_keys() {
     local dir=$1 file
     # Without -P the search would find nothing and say nothing, and the
@@ -1024,7 +1084,7 @@ strip_age_keys() {
 # instead, unless the file names a folder inside the repo folder
 # itself (git init --separate-git-dir), which comes along: the
 # pointer, which git writes as a full path, is then rewritten
-# relative to the copy, so it still works in ~/succubi-os.
+# relative to the copy, so it still works in ~/.succubi-os.
 drop_foreign_git() {
     local copy=$1 source=$2
     local gitdir='' inside=''
@@ -1053,25 +1113,65 @@ drop_foreign_git() {
     fi
 }
 
+# The config repo to build: the one found, or a new one from the OS's
+# template (which has no machines yet; choose_host makes the first).
+NEW_CONFIG=0
+
 copy_source() {
     rm -rf "$SRC_COPY" "$CONFIG_DIR"
     mkdir -p "$SRC_COPY"
-    cp -a "$SOURCE_DIR"/. "$SRC_COPY"/
-    rm -f "$SRC_COPY"/result "$SRC_COPY"/result-*
-    drop_foreign_git "$SRC_COPY" "$SOURCE_DIR"
-    strip_age_keys "$SRC_COPY"
+    if ((NEW_CONFIG)); then
+        cp -r "$OS_DIR/templates/config"/. "$SRC_COPY"/
+        # Out of the Nix store, where nothing can be written to.
+        chmod -R u+w "$SRC_COPY"
+        mkdir -p "$SRC_COPY/hosts"
+    else
+        cp -a "$SOURCE_DIR"/. "$SRC_COPY"/
+        rm -f "$SRC_COPY"/result "$SRC_COPY"/result-*
+        drop_foreign_git "$SRC_COPY" "$SOURCE_DIR"
+        strip_age_keys "$SRC_COPY"
+    fi
     fix_modes "$SRC_COPY"
     # Built without .git: a git flake only sees tracked files, and this has
     # to build whatever is on the stick.
     cp -a "$SRC_COPY" "$CONFIG_DIR"
     rm -rf "$CONFIG_DIR/.git"
-    if [[ ! -f $CONFIG_DIR/flake.lock ]]; then
-        warn "This copy has no flake.lock: every input gets locked to its latest version."
+    build_lock
+    if ((NEW_CONFIG)); then
+        ok "A new config, in $WORK."
+    else
+        ok "Using $SOURCE_DESC, copied to $WORK."
     fi
-    ok "Using $SOURCE_DESC, copied to $WORK."
     if ((!ONLINE)) && ! core_install; then
         die "Not online, and this install downloads the whole system${ELSEWHERE:+ (or waits for another machine to send it)}: connect to a network first (nmtui)."
     fi
+}
+
+# The flake.lock the machine is built with: the one that makes the OS
+# this script is part of the config's succubi-os input (the package this
+# runs from carries it; from a checkout, the OS works it out:
+# installer/config-lock.nix).
+# Whatever commit the config's own flake.lock pins isn't asked of GitHub,
+# so an install needs no internet and is the OS on the stick, the one
+# whose modules were just offered. The config's own lock is left as it is
+# in the copy that's installed (place_config).
+#
+# LOCK_PINNED: that lock names a commit GitHub has, and so is one a new
+# config repo can keep. Built from a tree with changes that were never
+# committed, it points at a copy in this system's store instead (the one
+# node of "type": "path" a lock of ours can have).
+LOCK_PINNED=0
+build_lock() {
+    local lock=$CONFIG_DIR/flake.lock
+    rm -f "$lock"
+    if [[ -n $STICK_LOCK && -f $STICK_LOCK && $OS_DIR == "$(realpath "$STICK_REPO" 2>/dev/null)" ]]; then
+        cat "$STICK_LOCK" >"$lock"
+    else
+        nix eval --raw "$OS_FLAKE#lib.configLock" >"$lock" 2>"$WORK/lock.log" \
+            || die "Couldn't work out the flake.lock that builds a machine with the SuccubiOS in $OS_DIR ($WORK/lock.log has why)."
+    fi
+    LOCK_PINNED=1
+    if grep -qE '"type": ?"path"' "$lock"; then LOCK_PINNED=0; fi
 }
 
 # --- The machine ---
@@ -1081,12 +1181,17 @@ HOST='' # the machine being installed: its folder in hosts/
 # host_file — the machine's own variables.nix.
 host_file() { printf '%s\n' "$CONFIG_DIR/hosts/$HOST/variables.nix"; }
 
-# host_eval EXPR — prints EXPR (a string), with `v` bound to the machine's
-# variables: variables.nix overlaid with its hosts/<name>/user.json, if it
-# has one, and its hosts/<name>/variables.nix, as flake.nix merges them.
-host_eval() {
-    nix eval --impure --raw --expr "let user = $CONFIG_DIR/hosts/$HOST/user.json; v = import $CONFIG_DIR/variables.nix // (if builtins.pathExists user then builtins.fromJSON (builtins.readFile user) else { }) // import $(host_file); in $1" 2>/dev/null
+# vars_eval DIR EXPR — prints EXPR (a string), with `v` bound to the
+# variables of the machine whose folder is DIR, merged as flake.nix does
+# (hostVars): the OS's variables.nix, then the config's own user.json and
+# variables.nix, when it has them, then the machine's user.json and its
+# variables.nix.
+vars_eval() {
+    nix eval --impure --raw --expr "let os = $OS_DIR; root = $CONFIG_DIR; host = $1; json = file: if builtins.pathExists file then builtins.fromJSON (builtins.readFile file) else { }; nix = file: if builtins.pathExists file then import file else { }; v = import (os + \"/variables.nix\") // json (root + \"/user.json\") // nix (root + \"/variables.nix\") // json (host + \"/user.json\") // import (host + \"/variables.nix\"); in $2" 2>/dev/null
 }
+
+# host_eval EXPR — the same for the machine being installed.
+host_eval() { vars_eval "$CONFIG_DIR/hosts/$HOST" "$1"; }
 
 # set_host_line NAME VALUE — rewrites the machine's one-line `NAME = ...;`
 # to `NAME = VALUE;` (VALUE in Nix syntax: true, "amd", [ "amd" ], ...).
@@ -1103,21 +1208,21 @@ set_host_line() {
 
 # pin_host_key — makes the new system's SSH host key now, instead of
 # leaving it to sshd's first start, and pins it as the machine's
-# sshHostKey: the desktop's deploy-laptops only accepts a machine holding
-# its pinned key (modules/system/ssh.nix). Only on a machine that runs an
+# sshHostKey: what logs in to it checks it by that key
+# (modules/system/ssh.nix). Only on a machine that runs an
 # SSH server (a non-empty sshAuthorizedKeys); sshd keeps an existing key.
 pin_host_key() {
     local key=$TARGET/etc/ssh/ssh_host_ed25519_key
     [[ $(host_eval 'toString (builtins.length v.sshAuthorizedKeys)') != 0 ]] || return 0
     if ! grep -qE '^[[:space:]]*sshHostKey = .*;[[:space:]]*$' "$(host_file)"; then
-        warn "hosts/$HOST/variables.nix has no 'sshHostKey = ...;' line, so its SSH host key isn't pinned; deploy-laptops will skip it until it is."
+        warn "hosts/$HOST/variables.nix has no 'sshHostKey = ...;' line, so its SSH host key isn't pinned."
         return 0
     fi
     mkdir -p "$TARGET/etc/ssh"
     rm -f "$key" "$key.pub"
     ssh-keygen -q -t ed25519 -N '' -C "root@$HOST" -f "$key"
     set_host_line sshHostKey "\"$(cut -d' ' -f1,2 "$key.pub")\""
-    ok "hosts/$HOST: sshHostKey pinned. Commit and push it, then deploy the desktop, so its deploy-laptops accepts this machine."
+    ok "hosts/$HOST: sshHostKey pinned. The machines that log in to this one check it by that key once they have this change too."
 }
 
 # What this machine actually has, read from sysfs.
@@ -1182,19 +1287,15 @@ detect_hardware() {
 
 # One line about a machine in hosts/: laptop or desktop, CPU, GPUs, keyboard.
 describe_host() {
-    local saved=$HOST description
-    HOST=$1
-    description=$(host_eval '(if v.isLaptop then "laptop" else "desktop") + ", " + v.cpu + " CPU, GPUs: " + toString v.gpus + ", keyboard: " + v.keyboardLayout + (if v.keyboardVariant != "" then " " + v.keyboardVariant else "") + (if v.keyboardModel != "" then " (" + v.keyboardModel + ")" else "")') || description='(its variables.nix does not evaluate)'
-    HOST=$saved
+    local description
+    description=$(vars_eval "$CONFIG_DIR/hosts/$1" '(if v.isLaptop then "laptop" else "desktop") + ", " + v.cpu + " CPU, GPUs: " + toString v.gpus + ", keyboard: " + v.keyboardLayout + (if v.keyboardVariant != "" then " " + v.keyboardVariant else "") + (if v.keyboardModel != "" then " (" + v.keyboardModel + ")" else "")') || description='(its variables.nix does not evaluate)'
     printf '%s\n' "$description"
 }
 
 # How closely a machine in hosts/ matches the detected hardware (0-4).
 host_score() {
-    local saved=$HOST facts score=0
-    HOST=$1
-    facts=$(host_eval '(if v.isLaptop then "1" else "0") + " " + v.cpu + " " + toString (builtins.sort builtins.lessThan v.gpus)') || facts=''
-    HOST=$saved
+    local facts score=0
+    facts=$(vars_eval "$CONFIG_DIR/hosts/$1" '(if v.isLaptop then "1" else "0") + " " + v.cpu + " " + toString (builtins.sort builtins.lessThan v.gpus)') || facts=''
     if [[ ${facts%% *} == "$DETECTED_LAPTOP" ]]; then score=$((score + 1)); fi
     facts=${facts#* }
     if [[ ${facts%% *} == "$DETECTED_CPU" ]]; then score=$((score + 1)); fi
@@ -1202,26 +1303,38 @@ host_score() {
     printf '%s\n' "$score"
 }
 
-# Sets up hosts/NAME as a copy of hosts/TEMPLATE's variables. Its
-# hardware-configuration.nix is generated later (check_hardware_config).
+# The machine a new one starts from when it isn't a copy of one of the
+# config's own: the OS's hosts/example.
+STANDARD="SuccubiOS's standard settings"
+
+# new_host NAME [TEMPLATE] — sets up hosts/NAME as a copy of
+# hosts/TEMPLATE's variables, or of the OS's hosts/example without one.
+# Its hardware-configuration.nix is generated later (check_hardware_config).
 new_host() {
-    local name=$1 template=$2
+    local name=$1 template=${2-} from label
+    if [[ -n $template ]]; then
+        from=$CONFIG_DIR/hosts/$template label="$template's settings"
+    else
+        from=$OS_DIR/hosts/example template=example label=$STANDARD
+    fi
     mkdir -p "$CONFIG_DIR/hosts/$name"
     # The template's opening "# name: description" paragraph, if it has
-    # one, is about the template: replaced with one about the copy. What
-    # only the repo's own machines leave out (OWNER_ONLY_OFF) isn't copied.
-    awk -v name="$name" -v template="$template" -v owner_only="${OWNER_ONLY_OFF[*]}" '
-        BEGIN { n = split(owner_only, list, " "); for (i = 1; i <= n; i++) drop["\"" list[i] "\""] = 1 }
+    # one, is about the template: replaced with one about the copy.
+    awk -v name="$name" -v template="$template" -v label="$label" '
         NR == 1 && index($0, "# " template ": ") == 1 {
-            print "# " name ": set up by fresh-install.sh, from " template "'"'"'s settings."
+            print "# " name ": set up by fresh-install.sh, from " label "."
             skip = 1; next
         }
         skip && /^# / { next }
         { skip = 0 }
-        $1 in drop { next }
         { print }
-    ' "$CONFIG_DIR/hosts/$template/variables.nix" >"$CONFIG_DIR/hosts/$name/variables.nix"
-    ok "hosts/$name: new, starting from $template's settings."
+    ' "$from/variables.nix" >"$CONFIG_DIR/hosts/$name/variables.nix"
+    # Who uses it, to start with: the template's user, unless the config
+    # says who uses all of its machines (a user.json of its own).
+    if [[ -f $from/user.json && ! -f $CONFIG_DIR/user.json ]]; then
+        cat "$from/user.json" >"$CONFIG_DIR/hosts/$name/user.json"
+    fi
+    ok "hosts/$name: new, starting from $label."
     NEW_HOST=1
 }
 
@@ -1238,15 +1351,17 @@ list_hosts() {
 choose_host() {
     step "Which machine this is"
     local hosts=("$CONFIG_DIR"/hosts/*/variables.nix)
-    ((${#hosts[@]})) || die "This copy has no machines in hosts/."
     detect_hardware
     info "This one: $( ((DETECTED_LAPTOP)) && echo laptop || echo desktop), ${DETECTED_CPU:-unknown} CPU, GPUs: ${DETECTED_GPUS:-none found}"
 
-    if [[ -n $HOST_ARG ]]; then
+    if [[ -n ${GIVEN[newHost.name]+x} ]]; then
+        given_new_host
+    elif [[ -n $HOST_ARG && ${#hosts[@]} == 0 ]]; then
+        # A config with no machines yet: the name is the new one's.
+        named_new_host "$HOST_ARG" "--host $HOST_ARG"
+    elif [[ -n $HOST_ARG ]]; then
         [[ -f $CONFIG_DIR/hosts/$HOST_ARG/variables.nix ]] || die "--host $HOST_ARG: there's no hosts/$HOST_ARG/variables.nix."
         HOST=$HOST_ARG
-    elif [[ -n ${GIVEN[newHost.name]+x} ]]; then
-        given_new_host
     else
         pick_host
     fi
@@ -1265,49 +1380,65 @@ hostname_problem() {
     fi
 }
 
-# The new machine an answers file asks for (its newHost).
-given_new_host() {
-    local name=${GIVEN[newHost.name]} template=${GIVEN[newHost.from]-} problem
+# named_new_host NAME SAID [TEMPLATE] — the new machine NAME, as an option
+# or an answers file (SAID, for the error) asks for it.
+named_new_host() {
+    local name=$1 said=$2 template=${3-} problem
     problem=$(hostname_problem "$name")
-    [[ -z $problem ]] || die "--answers: newHost.name \"$name\": $problem"
-    [[ -n $template && -f $CONFIG_DIR/hosts/$template/variables.nix ]] \
-        || die "--answers: newHost.from \"$template\" isn't a machine in hosts/ to copy."
+    [[ -z $problem ]] || die "$said: $problem"
     new_host "$name" "$template"
     HOST=$name
 }
 
-# The machine menu, or a new machine.
+# The new machine an answers file asks for (its newHost): a copy of the
+# machine `from` names, or of the OS's standard one without it.
+given_new_host() {
+    local name=${GIVEN[newHost.name]} template=${GIVEN[newHost.from]-}
+    [[ -z $template || -f $CONFIG_DIR/hosts/$template/variables.nix ]] \
+        || die "--answers: newHost.from \"$template\" isn't a machine in hosts/ to copy."
+    named_new_host "$name" "--answers: newHost.name \"$name\"" "$template"
+}
+
+# The machine menu, or a new machine. A config with no machines yet goes
+# straight to the new one.
 pick_host() {
     local -a hosts=()
-    local name i n score best=1 best_score=-1 choice template problem
+    local name i n score best=1 best_score=-1 choice template='' problem
     mapfile -t hosts < <(list_hosts)
 
-    for i in "${!hosts[@]}"; do
-        score=$(host_score "${hosts[i]}")
-        if ((score > best_score)); then best=$((i + 1)) best_score=$score; fi
-    done
-    for i in "${!hosts[@]}"; do
-        printf '  %2d) %-18s %s%s\n' $((i + 1)) "${hosts[i]}" "$(describe_host "${hosts[i]}")" \
-            "$([[ $((i + 1)) == "$best" && $best_score == 4 ]] && echo "  ← matches")"
-    done
-    n=$((${#hosts[@]} + 1))
-    printf '  %2d) %s\n' "$n" "a new machine, starting from a copy of one of these"
-    choice=$(Q=hostChoice choose "$n" "$best")
+    if ((${#hosts[@]})); then
+        for i in "${!hosts[@]}"; do
+            score=$(host_score "${hosts[i]}")
+            if ((score > best_score)); then best=$((i + 1)) best_score=$score; fi
+        done
+        for i in "${!hosts[@]}"; do
+            printf '  %2d) %-18s %s%s\n' $((i + 1)) "${hosts[i]}" "$(describe_host "${hosts[i]}")" \
+                "$([[ $((i + 1)) == "$best" && $best_score == 4 ]] && echo "  ← matches")"
+        done
+        n=$((${#hosts[@]} + 1))
+        printf '  %2d) %s\n' "$n" "a new machine"
+        choice=$(Q=hostChoice choose "$n" "$best")
 
-    if ((choice < n)); then
-        HOST=${hosts[choice - 1]}
-        return 0
+        if ((choice < n)); then
+            HOST=${hosts[choice - 1]}
+            return 0
+        fi
+    else
+        info "This config has no machines yet: this is its first."
     fi
     while true; do
-        name=$(ask "Name for it (its hostname too: lowercase letters, digits, dashes)")
+        name=$(Q=newHost.name ask "Name for it (its hostname too: lowercase letters, digits, dashes)")
         problem=$(hostname_problem "$name")
         [[ -n $problem ]] || break
         warn "$problem"
     done
-    info "Start from which machine's settings (keyboard, monitors, modules left out)?"
-    for i in "${!hosts[@]}"; do printf '  %2d) %s\n' $((i + 1)) "${hosts[i]}"; done
-    choice=$(Q=templateChoice choose "${#hosts[@]}" "$best")
-    template=${hosts[choice - 1]}
+    if ((${#hosts[@]})); then
+        info "Start from which settings (keyboard, monitors, modules left out)?"
+        for i in "${!hosts[@]}"; do printf '  %2d) %s\n' $((i + 1)) "${hosts[i]}'s"; done
+        printf '  %2d) %s\n' "$n" "$STANDARD"
+        choice=$(Q=templateChoice choose "$n" "$best")
+        if ((choice < n)); then template=${hosts[choice - 1]}; fi
+    fi
     new_host "$name" "$template"
     HOST=$name
 }
@@ -1344,13 +1475,13 @@ read_user() {
     USERNAME=${values[0]} FULL_NAME=${values[1]} TIME_ZONE=${values[2]} LOCALE=${values[3]}
 }
 
-# Shows who the machine would be installed for (the shared user.json's
-# user, unless the machine has a user.json of its own) and asks whether
+# Shows who the machine would be installed for (its own user.json's user,
+# or the one in a user.json the config's machines share) and asks whether
 # that's right: yes by default for a machine already in hosts/, no for a
-# new one, which may well be someone else's. On a no it asks for each of
-# the four, and they become the machine's own hosts/<name>/user.json: only
-# this machine changes, in a file the repo's owner never touches. Once
-# installed, `succubi-settings` changes all but the username.
+# new one, which starts as a copy. On a no it asks for each of the four,
+# and they become the machine's own hosts/<name>/user.json: only this
+# machine changes. Once installed, `succubi-settings` changes all but the
+# username.
 choose_user() {
     local answer=y username name zone locale list close file merged
     step "Who uses this machine"
@@ -1521,10 +1652,10 @@ NEW_HOST=0
 SSH_STATUS=''
 
 # choose_remote_access — whether the keys in the machine's
-# sshAuthorizedKeys (the desktop's, from the shared user.json) may log
-# in to it over SSH, as the user and as root (modules/system/ssh.nix). Yes
-# by default for a machine already in hosts/; no for a new one, which may
-# well be someone else's. No (or --no-ssh) empties the machine's own
+# sshAuthorizedKeys (from its user.json, or the one the config's machines
+# share) may log in to it over SSH, as the user and as root
+# (modules/system/ssh.nix). Yes by default for a machine already in
+# hosts/; no for a new one, which starts as a copy. No (or --no-ssh) empties the machine's own
 # sshAuthorizedKeys, so it runs no SSH server at all.
 choose_remote_access() {
     local count keys names answer=y
@@ -1539,7 +1670,7 @@ choose_remote_access() {
     step "Remote access"
     info "hosts/$HOST lets these SSH keys log in to the machine, as $USERNAME and as root,"
     info "with no password: ${names:-$count key(s)}."
-    info "That's for helping from afar, and for the desktop's deploy-laptops."
+    info "That's for helping from afar, and for deploying to it from another machine."
     if ((NEW_HOST)); then answer=n; fi
     if ((!NO_SSH)) && Q=ssh confirm "Allow remote access over SSH?" "$answer"; then
         SSH_STATUS="on, for: $names"
@@ -1599,7 +1730,7 @@ AGE_KEY_FROM='' # where it was found
 AGE_KEYGEN=''
 RECIPIENTS=''
 
-# age-keygen isn't on the ISO: built from the config's own pinned nixpkgs.
+# age-keygen isn't on the ISO: built from the OS's own pinned nixpkgs.
 get_age_keygen() {
     local out
     if [[ -n $AGE_KEYGEN ]]; then return 0; fi
@@ -1609,7 +1740,7 @@ get_age_keygen() {
     fi
     info "Fetching age, to check the keys (this downloads nixpkgs, which the install needs anyway):"
     with_progress "fetching age" "$WORK/age.log" \
-        nix build --no-link --print-out-paths --inputs-from "$CONFIG_DIR" nixpkgs#age || return 1
+        nix build --no-link --print-out-paths --inputs-from "$OS_FLAKE" nixpkgs#age || return 1
     out=$(grep -m 1 '^/nix/store/' "$WORK/age.log") || return 1
     AGE_KEYGEN=$out/bin/age-keygen
 }
@@ -1639,7 +1770,7 @@ find_age_key() {
     # Both kinds of recipient: age1... and the post-quantum age1pq1....
     RECIPIENTS=$(grep -oE 'age1pq1[0-9a-z]+|age1[0-9a-z]{58}' "$CONFIG_DIR/secrets/secrets.yaml" 2>/dev/null | sort -u) || true
     if [[ -z $RECIPIENTS ]]; then
-        info "No age-encrypted secrets/secrets.yaml, so no key to look for."
+        info "This config has no age-encrypted secrets/secrets.yaml, so no key to look for."
         return 0
     fi
     info "secrets/secrets.yaml is encrypted for ${RECIPIENTS//$'\n'/, }"
@@ -1666,21 +1797,29 @@ find_age_key() {
 
 # --- Someone's own tokens ---
 
-# The stick's personal-secrets/ folder, next to the repo's (prepare-usb.sh
-# makes it): where the tokens of the person the machine is for (an
-# ~/.npmrc, KEY=value lines) are collected before the old system is
-# erased. Next to the repo and not in it, so they never become part of
-# ~/succubi-os. They ride along in RAM and end up in the new home, for
-# `secrets init` there (modules/home/secrets.nix).
+# The stick's personal-secrets/ folder (prepare-usb.sh makes it): where
+# the tokens of the person the machine is for (an ~/.npmrc, KEY=value
+# lines) are collected before the old system is erased. Next to a config
+# repo and never in one, so they don't become part of ~/.succubi-os. They
+# ride along in RAM and end up in the new home, for `secrets init` there
+# (modules/home/secrets.nix).
 PERSONAL_NAMES=(env npmrc) # one file per entry of the secrets file
 PERSONAL_DIR=''            # the copy in RAM, when the stick had any
 PERSONAL_FOUND=''          # which of them, for the summary
 
 find_personal_secrets() {
-    local from name
-    from=$(dirname "$SOURCE_DIR")/personal-secrets
+    local from='' name dir
+    # The one next to the config repo chosen; with a new config, or none
+    # there, the first one the search came across.
+    if [[ -n ${SOURCE_DIR-} ]]; then from=$(dirname "$SOURCE_DIR")/personal-secrets; fi
+    if [[ ! -d $from ]]; then
+        from=''
+        for dir in "${PERSONAL_DIRS[@]}"; do
+            if [[ -d $dir ]]; then from=$dir && break; fi
+        done
+    fi
     PERSONAL_DIR='' PERSONAL_FOUND=''
-    [[ -d $from ]] || return 0
+    [[ -n $from ]] || return 0
     for name in "${PERSONAL_NAMES[@]}"; do
         # Something in it besides blank space.
         grep -q '[^[:space:]]' "$from/$name" 2>/dev/null || continue
@@ -1989,7 +2128,7 @@ parse_imports() {
 
 # One-line descriptions, straight from docs/modules.md.
 load_descriptions() {
-    local doc=$CONFIG_DIR/docs/modules.md line prefix='' text
+    local doc=$OS_DIR/docs/modules.md line prefix='' text
     # shellcheck disable=SC2016 # backticks are literal: markdown code spans
     local re_section='^## `([^`]*)`' re_item='^- \*\*`([^`]+)`\*\* — (.*)$'
     [[ -f $doc ]] || return 0
@@ -2011,8 +2150,8 @@ load_descriptions() {
 
 load_modules() {
     local module disabled
-    parse_imports "$CONFIG_DIR/modules/default.nix" "" "System"
-    parse_imports "$CONFIG_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
+    parse_imports "$OS_DIR/modules/default.nix" "" "System"
+    parse_imports "$OS_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
     load_descriptions
     ((${#MOD_KEYS[@]})) || die "Found no imports in modules/default.nix."
     # Where the machine is now: everything but its disabledModules.
@@ -2060,10 +2199,12 @@ dependents_of() {
     done
 }
 
-# The starting selection: as in the repo, plus the required modules, minus
-# what can't be installed (the secrets without the age key).
+# The starting selection: as the config has the machine, plus the required
+# modules, minus what can't be installed: the secrets without the age key
+# they're encrypted for, or in a config that has none (a new one).
 init_selection() {
-    local module dep changed=1
+    local module dep changed=1 why='no age key found'
+    if [[ -z $RECIPIENTS ]]; then why='this config has no secrets yet'; fi
     MOD_LOCKED=()
     for module in "${MOD_KEYS[@]}"; do
         MOD_ON[$module]=${MOD_REPO[$module]}
@@ -2073,7 +2214,7 @@ init_selection() {
         while IFS= read -r module; do
             MOD_ON[$module]=0
             if [[ $module == "$SECRETS_MODULE" ]]; then
-                MOD_LOCKED[$module]='no age key found'
+                MOD_LOCKED[$module]=$why
             else
                 MOD_LOCKED[$module]="needs $(short "$SECRETS_MODULE")"
             fi
@@ -2210,7 +2351,7 @@ toggle_number() {
 # still follow across groups.
 pick_modules() {
     step "Modules for $HOST"
-    info "One group at a time. Toggle modules by number (\"3 7-9\" works too); a = all in the group, n = none in the group, r = everything as in the repo, b = previous group, Enter = next group."
+    info "One group at a time. Toggle modules by number (\"3 7-9\" works too); a = all in the group, n = none in the group, r = everything as the config has it, b = previous group, Enter = next group."
     printf '\n'
     show_required
     local reply token i g=0 back
@@ -2265,14 +2406,14 @@ given_modules() {
     done
     while IFS= read -r module; do
         [[ -n $module ]] || continue
-        [[ -n ${MOD_FILE[$module]-} ]] || die "--answers: modules has \"$module\", which isn't a module of this repo (as in \"gaming/steam.nix\")."
+        [[ -n ${MOD_FILE[$module]-} ]] || die "--answers: modules has \"$module\", which isn't a module of SuccubiOS (as in \"gaming/steam.nix\")."
         switch_module "$module" 1 quiet
     done <<<"$GIVEN_MODULES"
 }
 
 # The core's modules (installer/core-modules.nix), one a line: what a core
 # install puts on the disk. Read as text: the file is a plain list.
-core_modules() { grep -v '^[[:space:]]*#' "$CONFIG_DIR/installer/core-modules.nix" | grep -oE '"[^"]+\.nix"' | tr -d '"' || true; }
+core_modules() { grep -v '^[[:space:]]*#' "$OS_DIR/installer/core-modules.nix" | grep -oE '"[^"]+\.nix"' | tr -d '"' || true; }
 
 # The modules switched on that aren't in the core: what the first deploy
 # brings, after a core install. Sets DEFERRED, one a line.
@@ -2479,7 +2620,7 @@ store_free_mib() { df -Pm /nix/store 2>/dev/null | awk 'NR == 2 { print $4 }'; }
 # that's where the answers file's goes.
 disko_once() {
     # shellcheck disable=SC2054 # "destroy,format,mount" is one argument
-    local -a disko=(nix run "$CONFIG_DIR#disko" -- --mode destroy,format,mount --yes-wipe-all-disks
+    local -a disko=(nix run "$OS_FLAKE#disko" -- --mode destroy,format,mount --yes-wipe-all-disks
         --root-mountpoint "$TARGET" --flake "$CONFIG_DIR#$HOST")
     if ((UNATTENDED)); then
         printf '%s\n%s\n' "${GIVEN[luksPassphrase]}" "${GIVEN[luksPassphrase]}" | "${disko[@]}"
@@ -2491,15 +2632,15 @@ disko_once() {
 run_disko() {
     local free
     step "Partitioning, encrypting and mounting $DISK (disko)"
-    # disko as the config's flake builds it (its `disko` package): the
-    # version flake.lock pins, same as its NixOS module in the config, and
-    # built from the config's nixpkgs — on the repo's installer ISO,
-    # already there, so nothing is downloaded into the ISO's RAM.
+    # disko as the OS's flake builds it (its `disko` package): the version
+    # its flake.lock pins, same as its NixOS module in the machine, and
+    # built from the OS's nixpkgs — on the installer ISO, already there,
+    # so nothing is downloaded into the ISO's RAM.
     # --yes-wipe-all-disks: the wipe was just confirmed above.
     until disko_once; do
         free=$(store_free_mib)
         if [[ -n $free ]] && ((free < 200)); then
-            die "disko failed: the live ISO's Nix store is out of space (${free} MiB left; it lives in RAM). $DISK wasn't touched if this happened while fetching disko. Boot the repo's installer ISO (prepare-usb.sh), which has disko and its tools built in, or a machine with more RAM."
+            die "disko failed: the live ISO's Nix store is out of space (${free} MiB left; it lives in RAM). $DISK wasn't touched if this happened while fetching disko. Boot the SuccubiOS installer ISO (prepare-usb.sh), which has disko and its tools built in, or a machine with more RAM."
         fi
         ((!UNATTENDED)) || die "disko failed; $DISK may be partly wiped. Running the install again starts over."
         warn "disko failed. (A mistyped passphrase confirmation stops it too.)"
@@ -2655,7 +2796,7 @@ rebuild_boot_partition() {
 #     the machine has no network, which here is the very case that needs it.
 #   - require-sigs off: the evaluation happens in the live system's store,
 #     and what it writes there (the derivations, and the files they take
-#     from the repo) is signed by nobody. Copying those to the new disk is
+#     from the config and the OS) is signed by nobody. Copying those to the new disk is
 #     this same machine handing itself its own files; with the check on,
 #     Nix refuses them ("lacks a signature by a trusted key").
 #   - substituters, offline, is the live system alone: no binary cache is
@@ -2838,7 +2979,7 @@ save_state() {
     local name
     (
         umask 077
-        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS ELSEWHERE FULL ONLINE DEFERRED; do
+        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR OS_DIR OS_FLAKE NEW_CONFIG LOCK_PINNED PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS ELSEWHERE FULL ONLINE DEFERRED; do
             printf '%s=%q\n' "$name" "${!name-}"
         done >"$WORK/state"
     )
@@ -2881,71 +3022,86 @@ set_passwords() {
 
 place_config() {
     step "Putting the config in place"
-    local home=$TARGET/home/$USERNAME owner
+    local home=$TARGET/home/$USERNAME repo owner dir rev='' changes
+    repo=$home/.succubi-os
     owner=$(awk -F: -v user="$USERNAME" '$1 == user { print $3 ":" $4 }' "$TARGET/etc/passwd")
     if [[ -z $owner ]]; then
-        warn "No user $USERNAME in the new system, so no ~/succubi-os."
+        warn "No user $USERNAME in the new system, so no ~/.succubi-os."
         return 0
     fi
     if [[ ! -d $home ]]; then install -d -m 700 -o "${owner%:*}" -g "${owner#*:}" "$home"; fi
-    mkdir -p "$home/succubi-os"
-    cp -a "$SRC_COPY"/. "$home/succubi-os"/
-    cp -a "$CONFIG_DIR"/. "$home/succubi-os"/
+    mkdir -p "$repo"
+    cp -a "$SRC_COPY"/. "$repo"/
+    cp -a "$CONFIG_DIR"/. "$repo"/
+    # flake.lock in the copy that was built is the one that pins the OS
+    # this install put on the disk (build_lock). A config that came with a
+    # lock of its own keeps that one: which commit of the OS its machines
+    # run is its owner's choice, and the first deploy follows it. A new
+    # config starts from the lock it was built with, so its first deploy
+    # goes on from this very system instead of downloading another;
+    # unless that lock only makes sense on this stick (LOCK_PINNED), and
+    # then the first deploy writes one, for GitHub's latest.
+    if [[ -f $SRC_COPY/flake.lock ]]; then
+        cp -a "$SRC_COPY/flake.lock" "$repo/flake.lock"
+    elif ((!LOCK_PINNED)); then
+        rm -f "$repo/flake.lock"
+    fi
     # `deploy` builds what git has (docs/deploying.md), and a file git has
     # never heard of is left out: a new machine's hosts/<name>/ folder,
     # which this script has just written, would make the first deploy fail
-    # for not finding the machine. Marked as "to be added" (-N), nothing
-    # more: they still show as changes in `git status` and `git diff`.
-    # Before the chown, which hands git's own files over too. On an ISO
-    # without git it's fetched (run_git), and without the internet either,
-    # the warning below says what to do by hand.
-    if [[ -e $home/succubi-os/.git ]]; then
+    # for not finding the machine. In a repo that came with its history
+    # they're marked as "to be added" (-N), nothing more: they still show
+    # as changes in `git status` and `git diff`, for its owner to commit.
+    # A new config becomes a repo here, with one commit: the machine as
+    # installed. Before the chown, which hands git's own files over too.
+    # On an ISO without git it's fetched (run_git), and without the
+    # internet either, the warnings below say what to do by hand.
+    local -a as_root=(-c safe.directory='*' -C "$repo")
+    if [[ -e $repo/.git ]]; then
         local entry
         local -a tracked=('*.nix')
-        for entry in flake.lock modules hosts secrets; do
-            if [[ -e $home/succubi-os/$entry ]]; then tracked+=("$entry"); fi
+        for entry in flake.lock user.json modules hosts secrets; do
+            if [[ -e $repo/$entry ]]; then tracked+=("$entry"); fi
         done
-        run_git -c safe.directory='*' -C "$home/succubi-os" add -N -- "${tracked[@]}" 2>/dev/null \
-            || warn "Couldn't tell git about the new files in ~/succubi-os; \`git add\` them there before the first \`deploy\`."
+        run_git "${as_root[@]}" add -N -- "${tracked[@]}" 2>/dev/null \
+            || warn "Couldn't tell git about the new files in ~/.succubi-os; \`git add\` them there before the first \`deploy\`."
+    elif ((NEW_CONFIG)); then
+        # In the name deploy-from-bar commits under, when git has been
+        # told no other (modules/system/nix.nix).
+        { run_git "${as_root[@]}" init --quiet --initial-branch=main \
+            && run_git "${as_root[@]}" add -A \
+            && run_git "${as_root[@]}" -c user.name=SuccubiOS -c user.email=succubios@localhost \
+                commit --quiet -m "$HOST, as installed"; } >/dev/null 2>&1 \
+            || warn "Couldn't make ~/.succubi-os a git repo; in it, before the first \`deploy\`: git init -b main && git add -A && git commit -m \"$HOST, as installed\""
     fi
-    chown -R "$owner" "$home/succubi-os"
-    if [[ -e $SRC_COPY/.git ]]; then
-        ok "/home/$USERNAME/succubi-os: the repo with its history; \`git status\` and \`git diff\` there show what this script changed."
+    # The commit the machine was installed from, for its checks for updates
+    # (succubi-updates, modules/system/nix.nix): the system was built from
+    # a copy without .git (copy_source), so it doesn't know its config's
+    # commit (`nixos-version --configuration-revision` says "unknown").
+    # With -dirty when what was built has changes that aren't committed
+    # (a new machine in a config that came with its history), as `deploy`
+    # writes it.
+    if [[ -e $repo/.git ]]; then
+        rev=$(run_git "${as_root[@]}" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || rev=''
+        changes=$(run_git "${as_root[@]}" status --porcelain --untracked-files=no 2>/dev/null) || changes=''
+    fi
+    chown -R "$owner" "$repo"
+    if [[ $rev =~ ^[0-9a-f]{40}$ ]]; then
+        for dir in "$home/.local" "$home/.local/state" "$home/.local/state/succubi-updates"; do
+            [[ -d $dir ]] || install -d -m 755 -o "${owner%:*}" -g "${owner#*:}" "$dir"
+        done
+        echo "$rev${changes:+-dirty}" >"$home/.local/state/succubi-updates/deployed"
+        chown "$owner" "$home/.local/state/succubi-updates/deployed"
+    fi
+    if ((NEW_CONFIG)); then
+        ok "/home/$USERNAME/.succubi-os: this machine's config, a new git repo. The settings window and \`deploy\` work from it."
+    elif [[ -e $SRC_COPY/.git ]]; then
+        ok "/home/$USERNAME/.succubi-os: the config with its history; \`git status\` and \`git diff\` there show what this script changed."
+    elif [[ -n ${NO_HISTORY-} ]]; then
+        ok "/home/$USERNAME/.succubi-os: the config as installed, without git history (the copy's .git pointed at a repo outside it)."
     else
-        if [[ -n ${NO_HISTORY-} ]]; then
-            ok "/home/$USERNAME/succubi-os: the repo as installed, without git history (the copy's .git pointed at a repo outside it)."
-        else
-            ok "/home/$USERNAME/succubi-os: the repo as installed (the copy had no .git)."
-        fi
+        ok "/home/$USERNAME/.succubi-os: the config as installed (the copy had no .git)."
     fi
-    record_installed_commit "$home" "$owner"
-}
-
-# record_installed_commit HOME OWNER — the commit ~/succubi-os was
-# installed from, where the new machine's checks for updates
-# (succubi-updates, modules/system/nix.nix) find it. The system is built
-# from a copy without .git (copy_source), so it doesn't know its own
-# commit (`nixos-version --configuration-revision` says "unknown"), and the
-# bar would count from wherever ~/succubi-os is: a `git pull` made without
-# deploying would read as "Up to date!". The commit is the copy's HEAD
-# when it's a git checkout, else the one the live stick's copy came from
-# (installer/live.nix writes it next to the copy); with this, the first
-# check also makes such a ~/succubi-os a checkout of GitHub's at that
-# commit. Any other copy without .git has none to record.
-record_installed_commit() {
-    local home=$1 owner=$2 rev='' dir
-    if [[ -e $home/succubi-os/.git ]]; then
-        rev=$(run_git -c safe.directory='*' -C "$home/succubi-os" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || rev=''
-    elif [[ ${SOURCE_DIR-} == "$STICK_REPO" && -f $STICK_REV ]]; then
-        rev=$(tr -d '[:space:]' <"$STICK_REV")
-    fi
-    [[ $rev =~ ^[0-9a-f]{40}$ ]] || return 0
-    for dir in "$home/.local" "$home/.local/state" "$home/.local/state/succubi-updates"; do
-        [[ -d $dir ]] || install -d -m 755 -o "${owner%:*}" -g "${owner#*:}" "$dir"
-    done
-    echo "$rev" >"$home/.local/state/succubi-updates/deployed"
-    chown "$owner" "$home/.local/state/succubi-updates/deployed"
-    info "Installed from commit ${rev:0:7}, written down for the bar's count of updates."
 }
 
 # NetworkManager connections made in the ISO (the Wi-Fi joined above, say),
@@ -3000,15 +3156,15 @@ install_trouble() {
 finish() {
     step "Installed"
     rm -f "$WORK/age-key.txt"
-    if [[ -z $AGE_KEY ]]; then
+    if [[ -z $AGE_KEY && -n $RECIPIENTS ]]; then
         warn "Without the age key, $(short "$SECRETS_MODULE") and what needs it were left out; docs/installing.md has how to add them back."
     fi
     if [[ -n $DEFERRED ]]; then
         info "What's on the disk is the core. After the first login, once the machine is online,"
         info "the rest downloads by itself ($(grep -c . <<<"$DEFERRED") modules); the bar's update icon shows it."
     fi
-    info "Still to do after the first boot (docs/installing.md): restore /home and, if you"
-    info "kept them, the Windows VM disk and Waydroid's data; then docs/manual-setup.md."
+    info "Still to do after the first boot (docs/installing.md): put back what was kept"
+    info "from the old system (its /home, mostly); then docs/manual-setup.md."
     install_trouble
     if [[ -n $PERSONAL_FOUND ]]; then
         warn "The stick still holds the tokens ($PERSONAL_FOUND) in plain text, in personal-secrets/. Once \`secrets init\` has taken them in on the new system, empty those files."
@@ -3032,28 +3188,33 @@ finish() {
 # --- What an install would choose from (--describe) ---
 
 # Prints, as one JSON object, everything the questions above are about, and
-# installs nothing: the copy of the repo found, its machines (each with who
-# uses it, its keyboard and the modules it leaves out) and its modules,
-# this machine's hardware and disks, and whether the age key is here. The
+# installs nothing: the config repo found, or that a new one would be
+# made, its machines (each with who uses it, its keyboard and the modules
+# it leaves out), the machine a new one starts from when it's no copy of
+# those (`standard`, the OS's hosts/example), the OS's modules, this
+# machine's hardware and disks, and whether the age key is here. The
 # live stick's install window (installer/wizard) shows its pages from it,
 # then runs the install with --answers. What the steps say on the way
 # goes to stderr; only the JSON is on stdout.
 describe() {
     local name host row disk size model tran hotplug mounts module dep bytes
-    local all_hosts='[]' all_disks='[]' all_modules='[]' locked='[]' best='' best_score=-1 score facts
-    command -v jq >/dev/null || die "--describe needs jq, which this system doesn't have (the repo's own ISOs do)."
+    local all_hosts='[]' all_disks='[]' all_modules='[]' locked='[]' best='' best_score=-1 score facts standard
+    # What a machine says about itself.
+    local about='builtins.toJSON { inherit (v) isLaptop cpu gpus username userDescription timeZone defaultLocale disk disabledModules consoleKeyMap keyboardLayout keyboardVariant keyboardModel sshAuthorizedKeys; }'
+    command -v jq >/dev/null || die "--describe needs jq, which this system doesn't have (the SuccubiOS ISOs do)."
     exec 3>&1 >&2
 
     local uefi=false online=false
     if [[ -d /sys/firmware/efi ]]; then uefi=true; fi
     if online; then online=true; else ONLINE=0; fi
 
+    find_os
     find_repo
     copy_source
     detect_hardware
     while IFS= read -r name; do
         HOST=$name
-        facts=$(host_eval 'builtins.toJSON { inherit (v) isLaptop cpu gpus username userDescription timeZone defaultLocale disk disabledModules consoleKeyMap keyboardLayout keyboardVariant keyboardModel sshAuthorizedKeys; }') || {
+        facts=$(host_eval "$about") || {
             warn "hosts/$name/variables.nix doesn't evaluate: left out."
             continue
         }
@@ -3062,7 +3223,7 @@ describe() {
         all_hosts=$(jq -c --arg name "$name" --arg description "$(describe_host "$name")" --argjson score "$score" --argjson facts "$facts" \
             '. + [{ name: $name, description: $description, score: $score } + $facts]' <<<"$all_hosts")
     done < <(list_hosts)
-    [[ $all_hosts != '[]' ]] || die "This copy has no machine in hosts/ whose variables.nix evaluates."
+    standard=$(vars_eval "$OS_DIR/hosts/example" "$about") || die "The OS's hosts/example/variables.nix doesn't evaluate."
 
     # Which modules can't be installed here (the secrets without the age
     # key), from a machine's point of view: any, the rule is the same.
@@ -3070,11 +3231,11 @@ describe() {
     find_age_key
     find_personal_secrets
     unmount_scans
-    parse_imports "$CONFIG_DIR/modules/default.nix" "" "System"
-    parse_imports "$CONFIG_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
+    parse_imports "$OS_DIR/modules/default.nix" "" "System"
+    parse_imports "$OS_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
     load_descriptions
-    local core=''
-    if [[ -f $CONFIG_DIR/installer/core-modules.nix ]]; then core=$'\n'$(core_modules)$'\n'; fi
+    local core
+    core=$'\n'$(core_modules)$'\n'
     for module in "${MOD_KEYS[@]}"; do
         dep=$(tr ' ' '\n' <<<"${MODULE_NEEDS[$module]-}" | jq -Rnc '[inputs | select(. != "")]')
         all_modules=$(jq -c --arg key "$module" --arg group "${MOD_GROUP[$module]}" --arg description "${MOD_DESC[$module]-}" \
@@ -3082,7 +3243,7 @@ describe() {
             --argjson core "$([[ $core == *$'\n'"$module"$'\n'* ]] && echo true || echo false)" \
             '. + [{ key: $key, group: $group, description: $description, needs: $needs, required: $required, core: $core }]' <<<"$all_modules")
     done
-    if [[ -z $AGE_KEY && -n $RECIPIENTS && -n ${MOD_FILE[$SECRETS_MODULE]-} ]]; then
+    if [[ -z $AGE_KEY && -n ${MOD_FILE[$SECRETS_MODULE]-} ]]; then
         locked=$(dependents_of "$SECRETS_MODULE" | jq -Rnc '[inputs]')
     fi
 
@@ -3103,7 +3264,8 @@ describe() {
     for vendor in "${!DETECTED_BUS_IDS[@]}"; do
         buses=$(jq -c --arg vendor "$vendor" --arg id "${DETECTED_BUS_IDS[$vendor]}" '.[$vendor] = $id' <<<"$buses")
     done
-    jq -n --arg source "$SOURCE_DESC" --arg sourceDetails "$(describe_repo "$SOURCE_DIR")" \
+    jq -n --arg source "$SOURCE_DESC" --arg sourceDetails "$( ((NEW_CONFIG)) || describe_repo "$SOURCE_DIR")" \
+        --argjson newConfig "$( ((NEW_CONFIG)) && echo true || echo false)" --argjson standard "$standard" \
         --argjson uefi "$uefi" --argjson online "$online" \
         --argjson stick "$([[ -e $STICK_MARK ]] && echo true || echo false)" \
         --argjson coreInstall "$(core_install && echo true || echo false)" \
@@ -3115,10 +3277,10 @@ describe() {
         --argjson needsAgeKey "$([[ -n $RECIPIENTS ]] && echo true || echo false)" --arg ageKey "$AGE_KEY_FROM" \
         --arg tokens "$PERSONAL_FOUND" \
         --argjson timeZones "$(zones | jq -Rnc '[inputs]')" --argjson locales "$(locales | jq -Rnc '[inputs]')" \
-        '{ source: $source, sourceDetails: $sourceDetails, uefi: $uefi, online: $online, stick: $stick, coreInstall: $coreInstall,
+        '{ source: $source, sourceDetails: $sourceDetails, newConfig: $newConfig, uefi: $uefi, online: $online, stick: $stick, coreInstall: $coreInstall,
            ramMib: $ramMib,
            hardware: { laptop: $laptop, cpu: $cpu, gpus: $gpus, gpuBusIds: $gpuBusIds, maker: $maker },
-           suggestedHost: $suggested, hosts: $hosts, modules: $modules, lockedModules: $locked, disks: $disks,
+           suggestedHost: $suggested, hosts: $hosts, standard: $standard, modules: $modules, lockedModules: $locked, disks: $disks,
            needsAgeKey: $needsAgeKey, ageKey: $ageKey, tokens: $tokens, timeZones: $timeZones, locales: $locales }' >&3
     rm -f "$WORK/age-key.txt"
 }
@@ -3133,6 +3295,7 @@ main() {
     printf '%sFresh SuccubiOS install.%s Questions first; nothing is written to any disk until you type YES.\n' "$BOLD" "$RESET"
     if ((DRY_RUN)); then info "Dry run: it stops before touching any disk."; fi
 
+    find_os
     check_uefi
     check_memory
     check_network

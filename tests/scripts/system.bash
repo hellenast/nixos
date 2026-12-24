@@ -87,6 +87,9 @@ ZONES
     done
     INSTALLER=$(installer_copy)
     export INSTALLER
+    # The OS the installer is part of, and no ISO's ready-made lock.
+    export OS_DIR=$T/os STICK_REPO=$T/no-stick-repo STICK_LOCK=$T/no-stick-lock
+    os_repo "$OS_DIR"
 }
 
 # fails NAME STATUS...: the statuses NAME's next calls end with.
@@ -117,7 +120,7 @@ sys() {
         done
     done
     PATH=$path run bash -c "source \"\$INSTALLER\"
-        SRC_COPY=\$WORK/repo CONFIG_DIR=\$WORK/config
+        SRC_COPY=\$WORK/repo CONFIG_DIR=\$WORK/config OS_FLAKE=path:\$OS_DIR
         $code" _ "$@" <<<"${ANSWERS-}"
 }
 
@@ -138,32 +141,16 @@ gpu() {
     if [[ ${3-} == boot ]]; then echo 1; else echo 0; fi >"$ROOTFS/sys/bus/pci/devices/$1/boot_vga"
 }
 
-# repo DIR: a small copy of "this repo" in DIR: two machines (desk, a
-# desktop; lap, a laptop with an ABNT2 keyboard), a few modules, and
-# secrets encrypted for the key in $T/age-key.txt.
-repo() {
-    local dir=$1 host
-    mkdir -p "$dir"/{modules/home,docs,secrets,hosts/desk,hosts/lap}
+# os_repo DIR: a small copy of the OS in DIR: a few modules, its core, the
+# template of a config repo and the machine a new one starts from.
+os_repo() {
+    local dir=$1
+    mkdir -p "$dir"/{modules/home,docs,installer,templates/config,hosts/example}
     echo '{ }' >"$dir/flake.nix"
     echo '{ }' >"$dir/flake.lock"
-    echo 'echo hello' >"$dir/prepare-usb.sh"
-    cat >"$dir/user.json" <<'JSON'
-{
-  "username": "tester",
-  "userDescription": "Tester",
-  "timeZone": "Europe/Lisbon",
-  "defaultLocale": "en_US.UTF-8",
-  "sshAuthorizedKeys": [
-    "ssh-ed25519 AAAAdesktop tester@desk"
-  ]
-}
-JSON
+    echo 'echo hello' >"$dir/fresh-install.sh"
     cat >"$dir/variables.nix" <<'NIX'
-let
-  user = builtins.fromJSON (builtins.readFile ./user.json);
-in
 {
-  inherit (user) username userDescription timeZone defaultLocale sshAuthorizedKeys;
   lowMemory = false;
 }
 NIX
@@ -200,6 +187,84 @@ NIX
 - **`steam.nix`** — Steam, with [Proton](https://example.org).
 - **`vr.nix`** — VR streaming.
 MD
+    cat >"$dir/installer/core-modules.nix" <<'NIX'
+# What an install puts on the disk before the first boot.
+[
+  "system/disko.nix"
+  "system/boot.nix"
+  "system/base.nix"
+  # "gaming/vr.nix" isn't: a comment.
+  "home/hyprland.nix"
+  "home/apps/zen.nix"
+]
+NIX
+    cat >"$dir/templates/config/flake.nix" <<'NIX'
+{
+  inputs.succubi-os.url = "github:hellenast/succubi-os";
+  outputs = inputs: inputs.succubi-os.lib.mkFlake { inherit inputs; root = ./.; };
+}
+NIX
+    echo result >"$dir/templates/config/.gitignore"
+    cat >"$dir/hosts/example/user.json" <<'JSON'
+{
+  "username": "user",
+  "userDescription": "User",
+  "timeZone": "Etc/UTC",
+  "defaultLocale": "en_US.UTF-8",
+  "sshAuthorizedKeys": []
+}
+JSON
+    cat >"$dir/hosts/example/variables.nix" <<'NIX'
+# example: nobody's machine.
+# Its second line.
+{
+  isLaptop = false;
+  vendor = "";
+  cpu = "amd";
+  gpus = [ "amd" ];
+  gpuBusIds = { };
+  disk = "/dev/disk/by-id/example";
+  sshHostKey = null;
+  consoleKeyMap = "us";
+  keyboardLayout = "us";
+  keyboardVariant = "";
+  keyboardModel = "";
+  monitors = [ ];
+  disabledModules = [
+    "system/secrets.nix"  # secrets of your own
+    "network/protonvpn.nix"
+    "gaming/vr.nix"
+  ];
+}
+NIX
+    printf '# Placeholder\n{ }\n' >"$dir/hosts/example/hardware-configuration.nix"
+}
+
+# repo DIR: a small config repo in DIR: two machines (desk, a desktop;
+# lap, a laptop with an ABNT2 keyboard), who uses them, and secrets
+# encrypted for the key in $T/age-key.txt.
+repo() {
+    local dir=$1 host
+    mkdir -p "$dir"/{secrets,hosts/desk,hosts/lap}
+    cat >"$dir/flake.nix" <<'NIX'
+{
+  inputs.succubi-os.url = "github:hellenast/succubi-os";
+  outputs = inputs: inputs.succubi-os.lib.mkFlake { inherit inputs; root = ./.; };
+}
+NIX
+    echo '{ "own": true }' >"$dir/flake.lock"
+    echo 'echo hello' >"$dir/tool.sh"
+    cat >"$dir/user.json" <<'JSON'
+{
+  "username": "tester",
+  "userDescription": "Tester",
+  "timeZone": "Europe/Lisbon",
+  "defaultLocale": "en_US.UTF-8",
+  "sshAuthorizedKeys": [
+    "ssh-ed25519 AAAAdesktop tester@desk"
+  ]
+}
+JSON
     if [[ ! -f $T/age-key.txt ]]; then age-keygen -o "$T/age-key.txt" 2>/dev/null; fi
     printf 'secret: ENC[...]\nsops:\n    age:\n        - recipient: %s\n' "$(age-keygen -y "$T/age-key.txt")" >"$dir/secrets/secrets.yaml"
     cat >"$dir/hosts/desk/variables.nix" <<'NIX'
@@ -246,8 +311,8 @@ NIX
     done
 }
 
-# config: the repo, as copy_source leaves it for the steps after: the
-# whole copy in $WORK/repo and the one that's patched in $WORK/config.
+# config: the config repo, as copy_source leaves it for the steps after:
+# the whole copy in $WORK/repo and the one that's patched in $WORK/config.
 config() {
     rm -rf "$WORK/repo" "$WORK/config"
     repo "$WORK/repo"

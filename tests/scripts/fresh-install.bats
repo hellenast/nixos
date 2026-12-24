@@ -153,8 +153,8 @@ keys_found() {
 }
 
 @test "search_dir: finds key files (plain, UTF-16, post-quantum) and repo copies" {
-    mkdir -p "$d/succubi-os/modules" "$d/succubi-os/hosts" "$d/keys"
-    touch "$d/succubi-os/flake.nix" "$d/succubi-os/variables.nix" "$d/succubi-os/modules/default.nix"
+    mkdir -p "$d/succubi-os/hosts" "$d/keys"
+    echo 'inputs.succubi-os.url = "github:hellenast/succubi-os";' >"$d/succubi-os/flake.nix"
     fake_key >"$d/keys/key.txt"
     fake_key | iconv -t UTF-16 >"$d/keys/win-key.txt"
     fake_pq_key >"$d/keys/pq-key.txt"
@@ -353,29 +353,29 @@ NIX
     [ "$status" -eq 0 ]
 }
 
-@test "new_host: what only the repo's own machines leave out isn't copied" {
+@test "new_host: the modules the template leaves out are the copy's too" {
     host_fixture
     cat >>"$d/hosts/one/variables.nix" <<'EOF'
   disabledModules = [
     "gaming/vr.nix"  # stays left out
-    "desktop/flatpak-store.nix"         # for other people's machines
+    "desktop/flatpak-store.nix"
   ];
 EOF
     inst 'CONFIG_DIR=$1; new_host three one >/dev/null; cat "$1/hosts/three/variables.nix"' "$d"
     [ "$status" -eq 0 ]
     [[ $output == *'"gaming/vr.nix"  # stays left out'* ]]
-    [[ $output != *flatpak-store* ]]
+    [[ $output == *'"desktop/flatpak-store.nix"'* ]]
 }
 
-@test "new_host: a copy of one of the repo's machines gets Bazaar back, and nothing else" {
-    cp -r --no-preserve=mode "$REPO" "$T/config"
-    inst 'CONFIG_DIR=$1; new_host friend hyena-lt-intel >/dev/null' "$T/config"
+@test "new_host: the template's user is the copy's, unless the config says who uses its machines" {
+    host_fixture
+    echo '{ "username": "one" }' >"$d/hosts/one/user.json"
+    inst 'CONFIG_DIR=$1; new_host three one >/dev/null; cat "$1/hosts/three/user.json"' "$d"
+    [ "$output" = '{ "username": "one" }' ]
+    echo '{ "username": "shared" }' >"$d/user.json"
+    inst 'CONFIG_DIR=$1; new_host four one >/dev/null' "$d"
     [ "$status" -eq 0 ]
-    list() { sed -n '/disabledModules = \[/,/\];/p' "$1"; }
-    grep -q flatpak-store "$T/config/hosts/hyena-lt-intel/variables.nix"
-    ! grep -q flatpak-store "$T/config/hosts/friend/variables.nix"
-    diff <(list "$T/config/hosts/hyena-lt-intel/variables.nix" | grep -v flatpak-store) \
-         <(list "$T/config/hosts/friend/variables.nix")
+    [ ! -e "$d/hosts/four/user.json" ]
 }
 
 @test "list_hosts: sorted so a name comes before the longer ones starting with it" {
@@ -420,7 +420,7 @@ EOF
     [[ $output == *"Unknown option --wipe-everything"* ]]
     inst 'parse_args one two'
     [ "$status" -ne 0 ]
-    [[ $output == *"Only one SOURCE"* ]]
+    [[ $output == *"Only one CONFIG"* ]]
 }
 
 @test "parse_args: --help prints the usage and does nothing else" {

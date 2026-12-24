@@ -1,6 +1,6 @@
 # Secrets
 
-Two kinds: the machines' secrets, below, and [your own](#your-own-secrets-homesecretsnix) (work and personal tokens).
+Two kinds: the machines' secrets, below, which live in the machine's config repo (`~/.succubi-os/secrets/`, [getting-started.md](getting-started.md)), and [your own](#your-own-secrets-homesecretsnix) (work and personal tokens). A new install has none of the first kind, and `system/secrets.nix` left out, until [you start them](#starting-a-configs-secrets).
 
 ## Which secret goes where
 
@@ -14,11 +14,11 @@ Two kinds: the machines' secrets, below, and [your own](#your-own-secrets-homese
 
 Not covered by any of these: a project's own `.env` files, which stay plain text in the project's folder. Keep long-lived secrets out of them where the project allows (an `NPM_TOKEN`-style variable from your own secrets' `env` instead), and leave them out of git.
 
-Secrets are managed with [sops-nix](https://github.com/Mic92/sops-nix) (`modules/system/secrets.nix`, which also installs the `sops` and `age-keygen` commands used below). Currently there's one: the ProtonVPN WireGuard config ([protonvpn.md](protonvpn.md)), in `secrets/secrets.yaml`.
+Secrets are managed with [sops-nix](https://github.com/Mic92/sops-nix) (`modules/system/secrets.nix`, which also installs the `sops` and `age-keygen` commands used below). SuccubiOS's own modules read one: the ProtonVPN WireGuard config ([protonvpn.md](protonvpn.md)), in `secrets/secrets.yaml`. A module of your own can declare more.
 
 ## How it works
 
-`secrets/secrets.yaml` is encrypted for one age public key, declared in `.sops.yaml`. It's safe to keep in a public repo — only the matching private key can decrypt it, and that key never touches the repo. At system activation, sops-nix decrypts each secret into a root-only file under `/run/secrets/` (a tmpfs, gone on reboot), so nothing secret ever lands in the world-readable Nix store.
+The config repo's `secrets/secrets.yaml` is encrypted for one age public key, declared in its `.sops.yaml`. It's safe to keep in a repo others can read — only the matching private key can decrypt it, and that key never touches the repo. At system activation, sops-nix decrypts each secret into a root-only file under `/run/secrets/` (a tmpfs, gone on reboot), so nothing secret ever lands in the world-readable Nix store.
 
 Because decryption happens during activation, the private key must already be on disk at `/var/lib/sops-nix/key.txt` (root-only, `0400`) **before** the first rebuild that uses it. Nix can't put it there. On a fresh install, `fresh-install.sh` puts it there if it finds it on the install stick, and otherwise leaves the secrets modules out until the key is back ([installing.md](installing.md)).
 
@@ -32,6 +32,26 @@ sudo install -D -m 0400 -o root -g root <age-key-file> /var/lib/sops-nix/key.txt
 
 Check it's the right one: `sudo age-keygen -y /var/lib/sops-nix/key.txt` should print the public key in `.sops.yaml`.
 
+## Starting a config's secrets
+
+In the config repo (`cd ~/.succubi-os`), once:
+
+```
+nix shell nixpkgs#age nixpkgs#sops     # the two commands, until system/secrets.nix is installed
+age-keygen -o key.txt                  # prints the public key: age1...
+sudo install -D -m 0400 -o root -g root key.txt /var/lib/sops-nix/key.txt
+```
+
+Keep a copy of `key.txt` somewhere safe that isn't this disk (a password manager, the install stick), then delete it here: nothing in the repo may hold it. Say which key the files are for, in `.sops.yaml`:
+
+```yaml
+creation_rules:
+  - path_regex: secrets/.*\.yaml$
+    age: age1...the public key...
+```
+
+Make the file with its first secret (`mkdir secrets`, then `sops secrets/secrets.yaml`: [Editing a secret](#editing-a-secret)); for ProtonVPN that's `protonvpn-conf` ([protonvpn.md](protonvpn.md)). Then take `system/secrets.nix`, and the modules that need it, out of the machine's `disabledModules`, `git add` the new files and `deploy`.
+
 ## New machine or lost key
 
 1. Generate a new keypair (`age-keygen -o key.txt`) and install the private key as above.
@@ -44,20 +64,7 @@ Check it's the right one: `sudo age-keygen -y /var/lib/sops-nix/key.txt` should 
 SOPS_AGE_KEY_FILE=/path/to/key.txt sops secrets/secrets.yaml
 ```
 
-(or without the variable if the key is at sops' default lookup path). It opens the decrypted file in `$EDITOR` and re-encrypts on save. Deploy as usual afterwards — the deploy command copies `secrets/` too ([deploying.md](deploying.md)).
-
-## The home Wi-Fi names
-
-`secrets/home-network.yaml` holds the Wi-Fi names the laptops treat as home (`modules/network/home-network.nix`): on those, and only those, they open SSH, mDNS and Steam's discovery. One name per line under `home-wifi`, exactly as `nmcli -t -f NAME connection show` lists them. A separate file, so it can be rewritten with the public key alone, from any machine:
-
-```fish
-cd ~/succubi-os
-printf 'home-wifi: |\n  First-Name\n  Second-Name\n' > /tmp/hn.yaml
-sops --filename-override secrets/home-network.yaml -e /tmp/hn.yaml > secrets/home-network.yaml
-rm /tmp/hn.yaml
-```
-
-That replaces the whole list, so give every name each time. Or edit it in place with the machine key, as above: `sudo env SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops secrets/home-network.yaml`. Deploy afterwards; a laptop already at home re-checks at its next connect, or right away with `sudo home-network-firewall`.
+(or without the variable if the key is at sops' default lookup path). It opens the decrypted file in `$EDITOR` and re-encrypts on save. Deploy as usual afterwards ([deploying.md](deploying.md)).
 
 ## Your own secrets (`home/secrets.nix`)
 

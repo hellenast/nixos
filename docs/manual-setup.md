@@ -10,7 +10,6 @@ Topic pages:
 - [VMs and containers](virtualisation.md) — Windows VM / Dubbing AI, Waydroid
 - [Macro pad](macropad.md) — writing the layout to the pad, the soundboard keybinds in Dubbing AI
 - [Soundboard](soundpad.md) — the sound files, picking its virtual microphone in the apps
-- [Self-hosted Beeper bridges](beeper-bridges.md) — bridge and transcriber logins, the Oracle VM
 - [Backups](backups.md) — signing in to Proton Drive, keeping a copy of the backup's password
 
 ## Every fresh install / new machine
@@ -43,11 +42,6 @@ Topic pages:
 - Log in once with `claude` → `/login`, with a claude.ai account (remote control needs a subscription login, not an API key). After that, `claude rc` in any project directory starts a session that can be picked up from the Claude app or claude.ai/code.
 - Its VSCodium extension comes with `home/apps/vscodium.nix` and uses the same login.
 - A machine with environments has one more login per environment, from inside its folders ([environments.md](environments.md#setting-one-up)).
-
-## Shared Claude memory (`apps/ai-memory.nix`)
-
-- Nothing to set up: the token is a sops secret, and every activation wires Claude Code up. Restart any Claude Code session that was open during the deploy, so it loads the hooks and the MCP server.
-- `ai-memory status` on a laptop should show the server answering. If it can't reach `hyena.local`, check that the desktop is on and on the home network ([ai-memory.md](ai-memory.md)).
 
 ## Tailscale (`network/tailscale.nix`)
 

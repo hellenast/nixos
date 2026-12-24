@@ -4,9 +4,8 @@
 
 - Which apps get a VPN launcher is the `apps` list near the top of `protonvpn.nix` (Vesktop and qBittorrent are there already). Edit it and redeploy; each entry gets a "<Name> (VPN)" launcher next to its normal one.
 - The tunnel comes up by itself at every boot (`protonvpn-netns` and `protonvpn-wg` are both wanted by `multi-user.target`).
-- The tunnel is the namespace's only connection. If it's down, a VPN app has no network at all; it can't fall back to my real address. Nothing links the namespace to the normal network: WireGuard sends its encrypted packets from the host, where the interface is made before it's moved in.
-- Name lookups go through the tunnel too, to ProtonVPN's DNS. `protonvpn-run` hides the system's lookup service (nscd) from what it starts: that service runs outside the namespace and would ask my normal connection's DNS, showing my internet provider every site a VPN app looks up.
-- Whole devices (the TV, a phone) go through ProtonVPN another way: the Raspberry Pi's gateway, with a config of its own ([raspberry-pi.md](raspberry-pi.md#the-vpn-gateway)).
+- The tunnel is the namespace's only connection. If it's down, a VPN app has no network at all; it can't fall back to your real address. Nothing links the namespace to the normal network: WireGuard sends its encrypted packets from the host, where the interface is made before it's moved in.
+- Name lookups go through the tunnel too, to ProtonVPN's DNS. `protonvpn-run` hides the system's lookup service (nscd) from what it starts: that service runs outside the namespace and would ask your normal connection's DNS, showing your internet provider every site a VPN app looks up.
 - The WireGuard config (private key included) lives encrypted in `secrets/secrets.yaml` and is decrypted at activation into `/run/protonvpn/protonvpn.conf` (root-only, gone on reboot) by `modules/system/secrets.nix`. That needs the age private key installed first — see [secrets.md](secrets.md).
 
 The rest of this page is the one-time setup, and how to swap in a new config later.
@@ -15,18 +14,18 @@ The rest of this page is the one-time setup, and how to swap in a new config lat
 
 1. Log into [account.proton.me](https://account.proton.me) (or the ProtonVPN dashboard) in a browser.
 2. Go to **Downloads -> WireGuard configuration**.
-3. Set the platform to "Router" or "GNU/Linux" (any generic option works — I'm not using their native app).
+3. Set the platform to "Router" or "GNU/Linux" (any generic option works: this doesn't use their native app).
 4. Choose the country/server you want to route through. Note some locations require a paid plan, not the free tier.
 5. Give the config a name if asked, then click **Create**. It downloads a `.conf` file, e.g. `protonvpn-XX-XX-123.conf`.
 
 ## 2. Encrypt it into secrets.yaml
 
 ```
-cd ~/succubi-os
+cd ~/.succubi-os
 SOPS_AGE_KEY_FILE=/path/to/your/age/private/key sops secrets/secrets.yaml
 ```
 
-This opens the decrypted contents in `$EDITOR`. Replace the `protonvpn-conf` value with the downloaded file's contents (keep the `|` block-literal form, indented the same as before), save, and quit — `sops` re-encrypts it on write. Delete the downloaded `.conf` file afterwards; it has my private key in plaintext and doesn't need to exist outside `secrets.yaml` once it's in there.
+A config repo that has no secrets yet starts them first ([secrets.md](secrets.md#starting-a-configs-secrets)). This opens the decrypted contents in `$EDITOR`. Put the downloaded file's contents under `protonvpn-conf` (a `protonvpn-conf: |` line, then the file's lines indented under it; replace the old value when there is one), save, and quit — `sops` re-encrypts it on write. Delete the downloaded `.conf` file afterwards; it has your private key in plaintext and doesn't need to exist outside `secrets.yaml` once it's in there.
 
 ## 3. Deploy
 
@@ -53,7 +52,7 @@ protonvpn-run curl -s ifconfig.me
 protonvpn-run id
 ```
 
-`wg show` should list a "latest handshake" a few seconds or minutes old. `curl` should print the ProtonVPN server's IP, not my real one, and `id` my own user and groups, not root: `protonvpn-run` only borrows root to get into the namespace.
+`wg show` should list a "latest handshake" a few seconds or minutes old. `curl` should print the ProtonVPN server's IP, not your real one, and `id` your own user and groups, not root: `protonvpn-run` only borrows root to get into the namespace.
 
 Name lookups: this name answers with the address of whichever DNS server asked for it. Inside the VPN that should be a ProtonVPN address, and differ from the one outside:
 
@@ -62,7 +61,7 @@ protonvpn-run getent ahostsv4 whoami.akamai.net | head -1
 getent ahostsv4 whoami.akamai.net | head -1
 ```
 
-To see the tunnel really is the only way out, stop it and try again; the request should fail instead of showing my real IP:
+To see the tunnel really is the only way out, stop it and try again; the request should fail instead of showing your real IP:
 
 ```
 sudo systemctl stop protonvpn-wg

@@ -20,9 +20,9 @@ Until step 1 is done on a machine, its nightly run does nothing.
 
 - The home folder, **without** what can be downloaded or rebuilt again: the `Downloads` folder, disk images (`~/isos`), caches, installed games and the Wine/Proton builds that run them, Flatpak apps, language toolchains (mise's, rustup's) and npm/cargo download caches, `node_modules` and build folders in projects.
 - Game saves and settings are kept: Steam's `userdata`, and every Wine/Proton prefix minus its copy of Windows and `Program Files`.
-- The age key (`/var/lib/sops-nix`), the Beeper bridges' and transcriber's data (`/var/lib/beeper-bridges`, `/var/lib/beeper-transcriber`), and Claude's shared memory (`/var/lib/ai-memory`, [ai-memory.md](ai-memory.md)).
+- The age key (`/var/lib/sops-nix`), and any folder the config repo adds with `backupPaths` in its `variables.nix` (a service's data under `/var/lib`, say).
 
-**Not in it**: the Windows VM's disk (`/var/lib/libvirt/images`, about 40 GB) and Waydroid's data. To add something, put its path in `paths` at the top of `backup.nix`; to leave something out, add a line to `excludes` there. Both lists say what each entry is.
+**Not in it**: the Windows VM's disk (`/var/lib/libvirt/images`, about 40 GB) and Waydroid's data. To add something, put its path in `backupPaths` ([machines.md](machines.md#the-machines-variables)). What's left out is the `excludes` list at the top of `backup.nix`, which says what each entry is.
 
 Anything kept in `Downloads` is not backed up. Move what matters out of it.
 
@@ -32,7 +32,7 @@ Snapshots are kept for a week (one a day), then a month (one a week), then half 
 
 ```
 backup snapshots                 # every snapshot, with its date
-backup restic ls latest /home/hyena/Documents
+backup restic ls latest /home/maria/Documents
 backup restic stats              # how much the snapshots hold
 journalctl -u backup             # the nightly runs
 ```
@@ -99,10 +99,10 @@ Besides the nightly backup, `/home` has a snapshot on the disk itself every hour
 
 ```
 snapper -c home list                                    # the snapshots, numbered, with their dates
-ls /home/.snapshots/42/snapshot/hyena/Documents         # browse one: read-only, as it was then
-cp -a /home/.snapshots/42/snapshot/hyena/notes.txt ~/notes.restored.txt
+ls /home/.snapshots/42/snapshot/maria/Documents         # browse one: read-only, as it was then
+cp -a /home/.snapshots/42/snapshot/maria/notes.txt ~/notes.restored.txt
 snapper -c home status 42..0                            # what changed since snapshot 42 (0 is now)
-snapper -c home undochange 42..0 /home/hyena/notes.txt  # put that file back as it was in 42
+snapper -c home undochange 42..0 /home/maria/notes.txt  # put that file back as it was in 42
 ```
 
 No sudo needed for any of these. `undochange` overwrites the current file, so copying it out first is the safer habit.
@@ -134,7 +134,6 @@ A restore of the age key (`/var/lib/sops-nix/key.txt`) is what lets a fresh inst
 ## Limits
 
 - It's one copy, online. A backup on a second disk at home would make it two.
-- The cloud server isn't in it. Once the Beeper bridges move there, their data is backed up only by the copy brought back by hand ([beeper-bridges.md](beeper-bridges.md#moving-over-from-the-desktop)).
 - Proton's client is new (0.9 in October 2026) and its commands may still change. If an update breaks the upload, the snapshots on this disk are unaffected and the upload catches up once it's fixed.
 - The repository on this disk takes about as much space as the backup itself.
 - The monthly check reads the repository on this disk, not the copy on the Drive. Each night's upload compares the two by file name and uploads whatever is missing there, but nothing reads the Drive's files back.

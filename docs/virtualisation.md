@@ -75,4 +75,4 @@ To change the size, re-run the `prop set` commands with other numbers and restar
 
 ### State
 
-Only `/var/lib/waydroid/data` is worth backing up — Android's `/data`: installed apps, their data, signed-in accounts. It lives on the root subvolume, so a reformat wipes it. `/var/lib/waydroid/images` and `rootfs` are the downloaded Android build (`waydroid init` recreates them), and `waydroid.cfg` (including the resolution props above) is quick to redo. For the restore order after a reinstall, see [installing.md](installing.md#in-a-terminal-fresh-installsh).
+Only `/var/lib/waydroid/data` is worth backing up — Android's `/data`: installed apps, their data, signed-in accounts. It lives on the root subvolume, so a reformat wipes it. `/var/lib/waydroid/images` and `rootfs` are the downloaded Android build (`waydroid init` recreates them), and `waydroid.cfg` (including the resolution props above) is quick to redo. For the restore order after a reinstall, see [installing.md](installing.md#in-a-terminal-fresh-install).

@@ -6,15 +6,9 @@ A machine with a `~/.succubi-os` already is done: this isn't for it.
 
 Nothing is reinstalled and no file of yours is touched. It's a few commands and a deploy, and until the deploy the machine goes on as before.
 
-## 1. Bring it up to date first
+**Don't pull `~/succubi-os` first.** The OS's repo no longer has anyone's machines in it, and on a machine whose folder was committed there, a pull takes the folder away. (If that already happened: `git -C ~/succubi-os checkout ORIG_HEAD -- hosts user.json` right after the pull brings it back.)
 
-The commands that know about config repos came with an update. Get it, the way the machine always did, with the bar's **Deploy** button or:
-
-```
-cd ~/succubi-os && git pull && deploy
-```
-
-## 2. Make the config repo
+## 1. Make the config repo
 
 ```
 mkdir ~/.succubi-os && cd ~/.succubi-os
@@ -39,17 +33,22 @@ git add -A
 git -c user.name="$USER" -c user.email="$USER@localhost" commit -m "$(hostname), moved to its own repo"
 ```
 
-## 3. Deploy
+## 2. Deploy from it
 
 ```
-deploy
+nixos-rebuild switch --flake ~/.succubi-os# --elevate sudo
 ```
 
-It builds the machine from `~/.succubi-os` now, with the latest SuccubiOS, and writes which commit that was to `flake.lock`. The system that comes out should be the one you had: `deploy` lists what changed between the two, and it's a short list.
+This once, by hand: a `deploy` from before config repos only knows the old folder. It builds the machine from `~/.succubi-os`, with the latest SuccubiOS, and writes which commit that was to `flake.lock`. Then commit that file, so the repo is whole:
 
-From here on, the bar's Deploy button and `deploy` update the OS by moving that line of `flake.lock`, and commit it in `~/.succubi-os` for you.
+```
+cd ~/.succubi-os && git add flake.lock
+git -c user.name="$USER" -c user.email="$USER@localhost" commit -m "SuccubiOS, as first deployed"
+```
 
-## 4. Remove the old repo
+From here on it's `deploy` and the bar's Deploy button again: they build from `~/.succubi-os`, and the button updates the OS by moving that line of `flake.lock`, committing it for you.
+
+## 3. Remove the old repo
 
 Once the machine has restarted fine from the new one:
 
@@ -65,7 +64,7 @@ Anything you had changed in there outside your machine's folder (a module edited
 
 ## Giving the machine another name on the way
 
-The machine's name is its folder's name in `hosts/`. To change it while moving, copy the folder under the new name in step 2, and tell the running system the new name before step 3, so `deploy` builds that one:
+The machine's name is its folder's name in `hosts/`. To change it while moving, copy the folder under the new name in step 1, and tell the running system the new name before step 2, so the build picks that one:
 
 ```
 cp -r ~/succubi-os/hosts/$(hostname) hosts/newname
@@ -76,4 +75,4 @@ sudo hostname newname
 
 ## If something goes wrong
 
-Until step 4, going back is removing the new folder: `rm -rf ~/.succubi-os`, then `deploy`, which builds from `~/succubi-os` again. An earlier system is also in the boot menu, as after any deploy ([recovery.md](recovery.md)).
+Until step 3, going back is removing the new folder: `rm -rf ~/.succubi-os`, then `nixos-rebuild switch --flake ~/succubi-os# --elevate sudo`, which builds from the old one again. An earlier system is also in the boot menu, as after any deploy ([recovery.md](recovery.md)).

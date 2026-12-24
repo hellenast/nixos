@@ -4,52 +4,62 @@
 
 [NixOS](https://nixos.org) + [Hyprland](https://hypr.land) + [caelestia-shell](https://github.com/caelestia-dots/shell) + mods.
 
-This is my personal flake config for it, for three machines — a desktop and two laptops — built to be forkable: who uses them (username, time zone, language) lives in `user.json`, what else they share (cursor theme) in `variables.nix`, and what makes each one different (laptop or not, GPUs, keyboard, monitors, modules left out) in its own `hosts/<name>/variables.nix`. It's declarative except for a handful of things that genuinely can't be (accounts, pairing, stateful data), all listed in the docs.
+It's an operating system you install from a USB stick and keep up to date from the bar: a whole desktop, with the apps, the gaming setup and the theming already wired together. It's declarative except for a handful of things that genuinely can't be (accounts, pairing, stateful data), all listed in the docs.
 
-## Layout
+## Installing
+
+Make the install stick (`prepare-usb.sh` on Linux, `prepare-usb.ps1` on Windows), boot it, and its install window asks the rest: [docs/installing.md](docs/installing.md).
+
+## How a machine is set up
+
+The OS is this repo. A machine's own settings aren't in it: they're in a small **config repo** on the machine, `~/.succubi-os`, which the installer makes. It holds the machine's hardware, who uses it and which modules it leaves out, and names this repo as the OS it's built with:
 
 ```
-flake.nix            inputs, and one configuration per machine in hosts/
-user.json            who uses the machines: username, name, time zone, language, SSH keys
-variables.nix        what else every machine shares: cursor, first wallpaper
-hosts/<name>/        each machine: its variables.nix and hardware-configuration.nix
+~/.succubi-os/
+  flake.nix            "my machines, built with SuccubiOS"
+  flake.lock           the SuccubiOS commit this machine runs
+  hosts/<name>/        each machine: variables.nix, user.json, hardware-configuration.nix
+```
+
+The settings window changes those files, and the bar's Deploy button moves the machine to the latest SuccubiOS. Several machines can share one config repo, which can also hold modules, secrets and settings of its own ([docs/getting-started.md](docs/getting-started.md)).
+
+## Layout of this repo
+
+```
+flake.nix            inputs, what a config repo's machines are built from (lib.mkFlake), the install stick's ISOs, the tests
+variables.nix        the defaults of every setting a machine has
+hosts/               the example machines: what a new machine starts from, and what the ISO and the tests are built from
+templates/config/    what a config repo starts as
 prepare-usb.sh       makes the install stick: the live ISO, and a machine's own config repo with its age key when there is one (or, with --vm, two ISOs for a VM; with --folder, the files in a folder)
 prepare-usb.ps1      the same, from Windows
 fresh-install.sh     from-scratch install, run from that stick: by its install window, or `sudo fresh-install`
 installer/           the stick's ISOs: the live desktop with its install window (nix build .#installer-iso), and a minimal text one
-templates/config/    what a machine's own config repo starts as (~/.succubi-os, which the installer makes)
-secrets/             sops-encrypted secrets (safe to commit)
 modules/
   default.nix        the list of system modules
-  system/            disk, boot, name and logo, GPU, hardware, users, nix (+ the deploy command), the settings command, memory, CPU scheduler, power, disk health, snapshots, SSH between the machines, secrets, backups
-  desktop/           Hyprland session, audio, caelestia (system side), Thunar, GNOME Disks, Mission Center, Flatpak, macro pad
-  apps/              dev tooling, Claude Code and its shared memory, Amazfit watch, self-hosted Beeper bridges
+  system/            disk, boot, name and logo, GPU, hardware, users, nix (+ the deploy command), the settings command, memory, CPU scheduler, power, disk health, snapshots, SSH, secrets, backups
+  desktop/           Hyprland session, audio, caelestia (system side), Thunar, GNOME Disks, Mission Center, Flatpak, macro pad, soundboard
+  apps/              dev tooling, Claude Code, Amazfit watch
   gaming/            Steam (+ Millennium theme), Heroic (+ caelestia theme), ProtonPlus, Minecraft, Roblox (+ anti-AFK), CrossMacro, Input Remapper, OpenRazer, trainers, VR, VRChat avatar tools, Niflheim
   virtualisation/    Windows VM + its virtual mic, Waydroid
-  network/           ProtonVPN split tunnel, Tor, Tailscale, the laptops' home-network-only ports
+  network/           ProtonVPN split tunnel, Tor, Tailscale
   home/              home-manager: caelestia, Hyprland config, terminal, your own secrets, environments, apps
-server/              the Oracle Cloud server, for the self-hosted Beeper bridges
-pi/                  the Raspberry Pi at home: Pi-hole, VPN gateway (nix build path:.#pi-sd-image)
 tests/               the boot test, the scripts' tests, the linters (docs/deploying.md)
-.github/             the checks GitHub runs on every push, and the weekly input bump
+.github/             the checks GitHub runs on every push, the weekly input bump, the ISO's release
 docs/
 ```
 
 ## Docs
 
-- [Getting started](docs/getting-started.md) — adapting this repo to your own machines
-- [Machines](docs/machines.md) — the desktop and the laptops, and what each machine's variables do
-- [Self-hosted Beeper bridges](docs/beeper-bridges.md) — Beeper's bridges and voice message transcription on the desktop, later an Oracle Cloud VM
-- [Shared Claude memory](docs/ai-memory.md) — one long-term memory for Claude Code on every machine, served from the desktop
-- [Raspberry Pi](docs/raspberry-pi.md) — Pi-hole for the home network on a Pi 3B, installed from an SD card image that already has SSH
-- [Deploying and updating](docs/deploying.md) — the `deploy` command, keeping things up to date, the checks on GitHub (every machine built, the desktop boot-tested) and the weekly input bump
+- [Installing](docs/installing.md) — the install stick, the install window, and what ends up on the disk
+- [Getting started](docs/getting-started.md) — your machine's config repo: changing it, adding machines, modules of your own
+- [Machines](docs/machines.md) — every setting a machine has, laptops, NVIDIA
+- [Modules](docs/modules.md) — what every module does
+- [Deploying and updating](docs/deploying.md) — the `deploy` command and the bar's Deploy button, and, for work on the OS, the checks on GitHub and the weekly input bump
 - [Backups](docs/backups.md) — nightly, encrypted, to Proton Drive; restoring
 - [When something breaks](docs/recovery.md) — going back to an earlier system, from the desktop, the boot menu or the install stick
-- [Keyboard shortcuts](docs/keybinds.md) — every shortcut of the desktop, and which ones this repo changes
-- [Installing](docs/installing.md) — the install stick, the install window, and what ends up on the disk
+- [Keyboard shortcuts](docs/keybinds.md) — every shortcut of the desktop, and which ones SuccubiOS changes
 - [Moving a machine to a config repo](docs/migrating.md) — for a machine installed when its settings still lived in this repo
-- [Modules](docs/modules.md) — what every module does
-- [Manual setup](docs/manual-setup.md) — everything `nixos-rebuild` can't do for you
+- [Manual setup](docs/manual-setup.md) — everything a rebuild can't do for you
   - [Secrets](docs/secrets.md) — sops-nix and the age key
   - [Environments](docs/environments.md) — a job's tokens, Claude account and cloud sign-ins, kept to its own folders
   - [ProtonVPN](docs/protonvpn.md) — WireGuard config, per-app VPN
@@ -65,7 +75,7 @@ docs/
 deploy
 ```
 
-It builds the system straight from the git repo in `~/succubi-os` (as you, without a password), switches to it (that part asks for the password) and lists what changed. See [docs/deploying.md](docs/deploying.md) for what goes into the build, and for the same step by hand on a machine that doesn't have the command yet.
+It builds the system from the machine's config repo, `~/.succubi-os`, with the SuccubiOS commit its `flake.lock` names (as you, without a password), switches to it (that part asks for the password) and lists what changed. The bar's Deploy button does the same after moving to the latest SuccubiOS. See [docs/deploying.md](docs/deploying.md).
 
 ## License
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # A machine nobody has: made up the way fresh-install.sh makes a new one,
-# with its hardware and its modules picked at random, then evaluated
-# whole, as the installer does before it wipes a disk.
+# in a config repo of its own, with its hardware and its modules picked at
+# random, then evaluated whole, as the installer does before it wipes a
+# disk.
 #
-# The machines in hosts/ only ever try three selections of modules, and
+# The machines in hosts/ only ever try a few selections of modules, and
 # the installer lets anyone pick any other. Each run here tries a few
 # more: every module is on in about half of them and off in the other
 # half, next to a different set of others each time, so over the runs
@@ -14,8 +15,8 @@
 #
 # It goes through the installer's own functions (new_host, set_host_line,
 # the picker's switch_module, apply_modules, evaluate), sourced from
-# fresh-install.sh, on a copy of the repo: nothing here is changed, and
-# nothing is built.
+# fresh-install.sh, with a copy of this repo as the OS and a config repo
+# made from its template: nothing here is changed, and nothing is built.
 #
 #   tests/random-machine.sh             four machines, from a new seed
 #   tests/random-machine.sh SEED        the machine a run named SEED made
@@ -32,7 +33,7 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-new_machine=hyena-random
+new_machine=random-machine
 count='' out='' first_seed=''
 
 while (($#)); do
@@ -125,18 +126,24 @@ machine() {
     WORK=$root/$SEED
     CONFIG_DIR=$WORK/config
     HOST=$new_machine
-    mkdir -p "$WORK"
-    cp -r "$root/repo" "$CONFIG_DIR"
+    # A new config repo, as the installer starts one (copy_source), built
+    # with the copy of the OS.
+    mkdir -p "$CONFIG_DIR/hosts"
+    cp -r "$OS_DIR/templates/config/." "$CONFIG_DIR/"
+    cp "$root/flake.lock" "$CONFIG_DIR/flake.lock"
 
     step "Machine $SEED"
 
-    # A new machine, from one of the real ones' settings (its keyboard,
-    # monitors and so on), as "a new machine" in the installer does it.
-    mapfile -t templates < <(list_hosts)
+    # A new machine, from the settings of one of the machines here (its
+    # keyboard, monitors and so on), as "a new machine" in the installer
+    # does it from a machine the config already has.
+    mapfile -t templates < <(list_hosts "$OS_DIR")
     pick "${templates[@]}"
     template=$REPLY
+    cp -r "$OS_DIR/hosts/$template" "$CONFIG_DIR/hosts/$template"
     new_host "$HOST" "$template" >/dev/null
     cp "$CONFIG_DIR/hosts/$template/hardware-configuration.nix" "$CONFIG_DIR/hosts/$HOST/"
+    rm -rf "${CONFIG_DIR:?}/hosts/$template"
 
     # Its hardware: what check_machine would set from what it detects.
     pick true false
@@ -167,8 +174,13 @@ machine() {
     # One install in four finds no age key, and leaves the secrets out.
     rand 4
     key=$([[ $REPLY == 0 ]] && echo no || echo yes)
+    # With one, the config has secrets: this repo's own files, which is
+    # all an evaluation asks for (it decrypts nothing).
     AGE_KEY=''
-    if [[ $key == yes ]]; then AGE_KEY=$WORK/age-key; fi
+    if [[ $key == yes ]]; then
+        AGE_KEY=$WORK/age-key
+        cp -r "$OS_DIR/secrets" "$CONFIG_DIR/secrets"
+    fi
 
     # The modules: the picker's own rules, with a coin for each one it
     # offers. A module switched on brings what it needs; one switched off
@@ -204,6 +216,12 @@ machine() {
 }
 
 copy_repo
+# The copy is the OS the machines are built with: where the installer
+# finds its modules and the template, and what the config's flake.lock
+# names (build_lock does the same for an install).
+OS_DIR=$root/repo
+find_os
+nix eval --raw "$OS_FLAKE#lib.configLock" >"$root/flake.lock"
 failed=()
 for ((i = 0; i < count; i++)); do
     SEED=$((first_seed + i))

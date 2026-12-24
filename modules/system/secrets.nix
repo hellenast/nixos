@@ -1,6 +1,7 @@
-{ inputs, pkgs, ... }:
+{ inputs, pkgs, configRoot, ... }:
 
-# sops-nix: decrypts secrets/secrets.yaml (age-encrypted, safe to commit)
+# sops-nix: decrypts the config repo's secrets/secrets.yaml (age-encrypted,
+# safe to commit; configRoot is that repo's folder, flake.nix)
 # during activation into /run/secrets/* — a root-only tmpfs, gone on
 # reboot. Nothing secret ever lands in the world-readable Nix store.
 #
@@ -17,7 +18,7 @@
   # secrets files, `age-keygen` (part of age) to make a key or print a
   # key's public half.
   environment.systemPackages = [ pkgs.sops pkgs.age ];
-  sops.defaultSopsFile = ../../secrets/secrets.yaml;
+  sops.defaultSopsFile = configRoot + "/secrets/secrets.yaml";
 
   # ProtonVPN's WireGuard config, read by network/protonvpn.nix.
   sops.secrets."protonvpn-conf" = {

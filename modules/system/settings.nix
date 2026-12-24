@@ -1,4 +1,4 @@
-{ config, pkgs, hostname, username, userDescription, timeZone, defaultLocale, sshAuthorizedKeys, ... }:
+{ config, pkgs, configRoot, hostname, username, userDescription, timeZone, defaultLocale, sshAuthorizedKeys, ... }:
 
 # Who uses the machine (user.json: name, time zone, language, the SSH keys
 # let in), changed without editing a file by hand:
@@ -25,7 +25,7 @@ let
   # can change.
   # (A system with no folder in hosts/, the install stick's live session,
   # has none of its own: installer/live.nix.)
-  hostFile = ../../hosts + "/${hostname}/variables.nix";
+  hostFile = configRoot + "/hosts/${hostname}/variables.nix";
   hostVariables = if builtins.pathExists hostFile then import hostFile else { };
   applied = pkgs.writeText "succubios-user.json" (builtins.toJSON {
     inherit username userDescription timeZone defaultLocale sshAuthorizedKeys;

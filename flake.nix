@@ -129,10 +129,172 @@
     system = "x86_64-linux";
     inherit (nixpkgs) lib;
 
-    # One configuration per folder in hosts/, named after it. The folder
-    # name is also the machine's hostname, so `nixos-rebuild switch --flake
-    # .#` (no name after `#`) picks the right one by itself.
-    hostnames = builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./hosts));
+    # The machines of a config repo: the folder at `root`, with one machine
+    # per folder in its hosts/, and `configInputs`, that repo's own flake
+    # inputs. A config repo is a flake of its own with this one as an
+    # input (lib.mkFlake, below; templates/ has its skeleton). This repo
+    # is still one too: its own hosts/ are built with root = ./.
+    #
+    # What a config repo may hold, all of it optional but hosts/:
+    #   hosts/<name>/     hardware-configuration.nix, variables.nix, user.json
+    #   user.json         who uses the machines, when they share it
+    #   variables.nix     settings its machines share, over this repo's defaults
+    #   modules/          its own modules, listed in modules/default.nix and
+    #                     modules/home/default.nix as this repo's are, and
+    #                     left out by name in disabledModules the same way
+    #   secrets/          its sops secrets (modules/system/secrets.nix)
+    machinesOf = { root, configInputs }: let
+      # Another repo's, not this one's: what's below under `own` is only
+      # looked for there, so this repo's machines are built as ever.
+      own = root != ./.;
+      ownModules = root + "/modules";
+      ownHome = ownModules + "/home";
+      hasOwnModules = own && builtins.pathExists (ownModules + "/default.nix");
+      hasOwnHome = own && builtins.pathExists (ownHome + "/default.nix");
+      userKeys = { username = null; userDescription = null; timeZone = null; defaultLocale = null; sshAuthorizedKeys = null; };
+      userOf = file: lib.optionalAttrs (builtins.pathExists file)
+        (builtins.intersectAttrs userKeys (builtins.fromJSON (builtins.readFile file)));
+    in rec {
+      # One configuration per folder in hosts/, named after it. The folder
+      # name is also the machine's hostname, so `nixos-rebuild switch --flake
+      # .#` (no name after `#`) picks the right one by itself.
+      hostnames = lib.optionals (builtins.pathExists (root + "/hosts"))
+        (builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir (root + "/hosts"))));
+
+      # A machine's variables: variables.nix (shared: cursor, first
+      # wallpaper, and who uses the machines, which it reads from user.json)
+      # overlaid with the machine's own hosts/<name>/user.json, if it has one
+      # (who uses that machine: the same settings as user.json, and no
+      # others), and its hosts/<name>/variables.nix (hardware, keyboard,
+      # monitors, modules left out). In a config repo, its own user.json
+      # and variables.nix come between this repo's defaults and the
+      # machine's. Passed to every module as plain arguments via
+      # specialArgs — see docs/machines.md. fresh-install.sh's host_eval
+      # merges them the same way.
+      hostVars = hostname:
+        import ./variables.nix
+        // lib.optionalAttrs own (userOf (root + "/user.json")
+          // lib.optionalAttrs (builtins.pathExists (root + "/variables.nix")) (import (root + "/variables.nix")))
+        // userOf (root + "/hosts/${hostname}/user.json")
+        // import (root + "/hosts/${hostname}/variables.nix")
+        // { inherit hostname; };
+
+      # Every module there is, as disabledModules names them
+      # ("gaming/vr.nix", "home/apps/zen.nix"): the imports of
+      # modules/default.nix and of modules/home/default.nix, here and in
+      # the config repo. The second is a function, but its imports don't
+      # use its arguments.
+      moduleNames = let
+        names = prefix: dir: map (file: prefix + lib.removePrefix "${toString dir}/" (toString file));
+        homeImports = dir: let home = import dir; in
+          (if builtins.isFunction home then home (builtins.mapAttrs (_: _: null) (builtins.functionArgs home)) else home).imports;
+      in
+        names "" ./modules (import ./modules/default.nix).imports
+        ++ names "home/" ./modules/home (homeImports ./modules/home)
+        ++ lib.optionals hasOwnModules (names "" ownModules (import ownModules).imports)
+        ++ lib.optionals hasOwnHome (names "home/" ownHome (homeImports ownHome));
+
+      # The modules a fresh install starts with (installer/core-modules.nix),
+      # and, for a machine, the ones it has that aren't among them: those
+      # come with the first deploy, after the first login
+      # (installer/first-boot.nix).
+      nonCoreModules = builtins.filter (module: !(builtins.elem module coreModules)) moduleNames;
+      deferredModules = vars: builtins.filter (module: !(builtins.elem module vars.disabledModules)) nonCoreModules;
+
+      # What a machine is made of: the arguments every module gets
+      # (specialArgs) and the list of modules, from its variables (`vars`)
+      # and its hardware-configuration.nix (`hardware`). `leftOut` is more
+      # modules to leave out, on top of the machine's own disabledModules.
+      machineParts = { vars, hardware, leftOut ? [ ], extraModules ? [ ] }: let
+        # `inputs` is this repo's, whichever repo the machine is in: what
+        # the modules here are written against. A config repo's own
+        # modules find its inputs in `configInputs`, and its folder in
+        # `configRoot` (where the modules here look for what belongs to
+        # the machines: secrets/, hosts/).
+        args = { inherit inputs configInputs; configRoot = root; } // removeAttrs vars [ "disabledModules" ];
+
+        # The modules left out, as paths: the files under modules/, the
+        # home/ ones from home-manager's module list. A name is looked for
+        # here and in the config repo's modules/.
+        disabled = home: lib.concatMap (module: [ (./modules + "/${module}") ] ++ lib.optional own (ownModules + "/${module}"))
+          (builtins.filter (module: lib.hasPrefix "home/" module == home) (vars.disabledModules ++ leftOut));
+      in {
+        specialArgs = args;
+        modules = [
+          # All system modules (see modules/default.nix), minus the ones this
+          # machine leaves out. Modules that need another flake's NixOS
+          # module (sops-nix, disko, NixVirt, nix-flatpak) import it
+          # themselves.
+          ./modules
+        ] ++ lib.optional hasOwnModules ownModules ++ [
+          { disabledModules = disabled false; }
+          # The commit the system is built from ("<commit>-dirty" with
+          # uncommitted changes; `nixos-version --configuration-revision`
+          # shows it): the config repo's. The bar's count of commits not
+          # deployed yet starts from it (modules/system/nix.nix). Built
+          # from git, as `deploy` and deploy-laptops do; null from a plain
+          # folder.
+          { system.configurationRevision = configInputs.self.rev or configInputs.self.dirtyRev or null; }
+          hardware
+
+          # The user's home-manager config (modules/home), minus the ones this
+          # machine leaves out. Two separate definitions, so modules/home stays
+          # a top-level module of the user's config rather than an import of
+          # one: that keeps the order its packages are merged in.
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.backupFileExtension = "hm-backup";
+            home-manager.extraSpecialArgs = args;
+            home-manager.users.${vars.username} = import ./modules/home;
+          }
+          { home-manager.users.${vars.username}.disabledModules = disabled true; }
+        ] ++ lib.optional hasOwnHome { home-manager.users.${vars.username}.imports = [ ownHome ]; }
+        ++ extraModules;
+      };
+
+      # A machine in hosts/. Kept apart from mkHost below so the desktop's
+      # boot test (tests/desktop-boot.nix) boots exactly these modules in a
+      # VM, with only its own overrides on top.
+      hostParts = hostname: machineParts {
+        vars = hostVars hostname;
+        hardware = root + "/hosts/${hostname}/hardware-configuration.nix";
+      };
+
+      # The same machine with only the core modules, as a fresh install
+      # leaves it: what's missing is listed for it, and its first login
+      # starts the deploy that brings it (installer/first-boot.nix). A
+      # machine with nothing outside the core is simply itself.
+      coreParts = { vars, hardware }: let
+        deferred = deferredModules vars;
+      in machineParts {
+        inherit vars hardware;
+        leftOut = deferred;
+        extraModules = lib.optional (deferred != [ ]) {
+          imports = [ ./installer/first-boot.nix ];
+          succubios.deferredModules = deferred;
+        };
+      };
+      coreSystem = parts: (lib.nixosSystem ({ inherit system; } // coreParts parts)).config.system.build.toplevel;
+
+      mkHost = hostname: lib.nixosSystem ({ inherit system; } // hostParts hostname);
+
+      # What a config repo's flake gives out: a system per machine, and
+      # each one's core, by name: what fresh-install.sh builds and puts on
+      # the disk (`nix build .#coreSystems.<name>`).
+      nixosConfigurations = lib.genAttrs hostnames mkHost;
+      coreSystems = lib.genAttrs hostnames (hostname: coreSystem {
+        vars = hostVars hostname;
+        hardware = root + "/hosts/${hostname}/hardware-configuration.nix";
+      });
+    };
+
+    coreModules = import ./installer/core-modules.nix;
+
+    # This repo's own machines.
+    machines = machinesOf { root = ./.; configInputs = inputs; };
+    inherit (machines) hostnames hostVars machineParts hostParts nonCoreModules coreSystem;
 
     # The scripts with tests (tests/scripts.nix), as the desktop's system
     # has them: the deploy commands (system/nix.nix) and the watcher that
@@ -141,116 +303,31 @@
       build = inputs.self.nixosConfigurations.hyena.config.system.build;
     in build.deployTools // { inherit (build) steamGamemode succubiSettings; };
 
-    # A machine's variables: variables.nix (shared: cursor, first
-    # wallpaper, and who uses the machines, which it reads from user.json)
-    # overlaid with the machine's own hosts/<name>/user.json, if it has one
-    # (who uses that machine: the same settings as user.json, and no
-    # others), and its hosts/<name>/variables.nix (hardware, keyboard,
-    # monitors, modules left out). Passed to every module as plain
-    # arguments via specialArgs — see docs/machines.md. fresh-install.sh's
-    # host_eval merges them the same way.
-    hostVars = hostname: let
-      hostUser = let file = ./hosts/${hostname}/user.json; in
-        lib.optionalAttrs (builtins.pathExists file) (builtins.intersectAttrs
-          { username = null; userDescription = null; timeZone = null; defaultLocale = null; sshAuthorizedKeys = null; }
-          (builtins.fromJSON (builtins.readFile file)));
-    in import ./variables.nix // hostUser // import ./hosts/${hostname}/variables.nix // { inherit hostname; };
-
-    # Every module there is, as disabledModules names them
-    # ("gaming/vr.nix", "home/apps/zen.nix"): the imports of
-    # modules/default.nix and of modules/home/default.nix. The second is a
-    # function, but its imports don't use its arguments.
-    moduleNames = let
-      names = prefix: dir: map (file: prefix + lib.removePrefix "${toString dir}/" (toString file));
-      home = import ./modules/home;
-    in
-      names "" ./modules (import ./modules/default.nix).imports
-      ++ names "home/" ./modules/home (home (builtins.mapAttrs (_: _: null) (builtins.functionArgs home))).imports;
-
-    # The modules a fresh install starts with (installer/core-modules.nix),
-    # and, for a machine, the ones it has that aren't among them: those
-    # come with the first deploy, after the first login
-    # (installer/first-boot.nix).
-    coreModules = import ./installer/core-modules.nix;
-    nonCoreModules = builtins.filter (module: !(builtins.elem module coreModules)) moduleNames;
-    deferredModules = vars: builtins.filter (module: !(builtins.elem module vars.disabledModules)) nonCoreModules;
-
-    # What a machine is made of: the arguments every module gets
-    # (specialArgs) and the list of modules, from its variables (`vars`)
-    # and its hardware-configuration.nix (`hardware`). `leftOut` is more
-    # modules to leave out, on top of the machine's own disabledModules.
-    machineParts = { vars, hardware, leftOut ? [ ], extraModules ? [ ] }: let
-      args = { inherit inputs; } // removeAttrs vars [ "disabledModules" ];
-
-      # The modules left out, as paths: the files under modules/, the
-      # home/ ones from home-manager's module list.
-      disabled = home: map (module: ./modules + "/${module}")
-        (builtins.filter (module: lib.hasPrefix "home/" module == home) (vars.disabledModules ++ leftOut));
-    in {
-      specialArgs = args;
-      modules = [
-        # All system modules (see modules/default.nix), minus the ones this
-        # machine leaves out. Modules that need another flake's NixOS
-        # module (sops-nix, disko, NixVirt, nix-flatpak) import it
-        # themselves.
-        ./modules
-        { disabledModules = disabled false; }
-        # The commit the system is built from ("<commit>-dirty" with
-        # uncommitted changes; `nixos-version --configuration-revision`
-        # shows it). The bar's count of commits not deployed yet starts
-        # from it (modules/system/nix.nix). Built from git, as `deploy` and
-        # deploy-laptops do; null from a plain folder.
-        { system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null; }
-        hardware
-
-        # The user's home-manager config (modules/home), minus the ones this
-        # machine leaves out. Two separate definitions, so modules/home stays
-        # a top-level module of the user's config rather than an import of
-        # one: that keeps the order its packages are merged in.
-        home-manager.nixosModules.home-manager
-        {
-          home-manager.useGlobalPkgs = true;
-          home-manager.useUserPackages = true;
-          home-manager.backupFileExtension = "hm-backup";
-          home-manager.extraSpecialArgs = args;
-          home-manager.users.${vars.username} = import ./modules/home;
-        }
-        { home-manager.users.${vars.username}.disabledModules = disabled true; }
-      ] ++ extraModules;
-    };
-
-    # A machine in hosts/. Kept apart from mkHost below so the desktop's
-    # boot test (tests/desktop-boot.nix) boots exactly these modules in a
-    # VM, with only its own overrides on top.
-    hostParts = hostname: machineParts {
-      vars = hostVars hostname;
-      hardware = ./hosts/${hostname}/hardware-configuration.nix;
-    };
-
-    # The same machine with only the core modules, as a fresh install
-    # leaves it: what's missing is listed for it, and its first login
-    # starts the deploy that brings it (installer/first-boot.nix). A
-    # machine with nothing outside the core is simply itself.
-    coreParts = { vars, hardware }: let
-      deferred = deferredModules vars;
-    in machineParts {
-      inherit vars hardware;
-      leftOut = deferred;
-      extraModules = lib.optional (deferred != [ ]) {
-        imports = [ ./installer/first-boot.nix ];
-        succubios.deferredModules = deferred;
-      };
-    };
-    coreSystem = parts: (lib.nixosSystem ({ inherit system; } // coreParts parts)).config.system.build.toplevel;
-
     # The install stick's two ISOs (installer/): what both are built from.
     installer = import ./installer {
       inherit inputs lib system hostnames hostVars machineParts nonCoreModules coreSystem;
     };
-
-    mkHost = hostname: lib.nixosSystem ({ inherit system; } // hostParts hostname);
   in {
-    nixosConfigurations = lib.genAttrs hostnames mkHost // {
+    # For a config repo's flake.nix (templates/config has one), whose
+    # whole `outputs` can be this:
+    #
+    #   outputs = inputs: inputs.succubi-os.lib.mkFlake { inherit inputs; root = ./.; };
+    #
+    # Its machines (nixosConfigurations) and their cores
+    # (legacyPackages.x86_64-linux.coreSystems), from its hosts/. A repo
+    # with more to give out (a server, packages) merges it in with `//`.
+    # machinesOf is the rest of what's known about them, for the same use.
+    lib = {
+      inherit machinesOf;
+      mkFlake = { inputs, root }: let
+        its = machinesOf { inherit root; configInputs = inputs; };
+      in {
+        inherit (its) nixosConfigurations;
+        legacyPackages.${system} = { inherit (its) coreSystems; };
+      };
+    };
+
+    nixosConfigurations = machines.nixosConfigurations // {
       # The Oracle Cloud server for the self-hosted Beeper bridges and voice
       # transcription (server/, docs/beeper-bridges.md). Its own configuration, not
       # a machine in hosts/: it shares none of their modules.
@@ -271,10 +348,7 @@
     legacyPackages.${system} = {
       # A machine's core system, by name: what fresh-install.sh builds and
       # puts on the disk (`nix build .#coreSystems.<name>`).
-      coreSystems = lib.genAttrs hostnames (hostname: coreSystem {
-        vars = hostVars hostname;
-        hardware = ./hosts/${hostname}/hardware-configuration.nix;
-      });
+      inherit (machines) coreSystems;
 
       # The two ISOs' systems themselves, for what's built from one
       # besides the ISO: the install window alone, to try on a desktop

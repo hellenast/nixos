@@ -1,4 +1,4 @@
-{ config, lib, pkgs, username, sshAuthorizedKeys, ... }:
+{ config, lib, pkgs, configRoot, username, sshAuthorizedKeys, ... }:
 
 # The desktop is the master machine: it can log in to every other one over
 # SSH, and nothing logs in to it. The keys allowed in are the machine's
@@ -25,7 +25,7 @@ let
 
   # sshHostKey of every machine in hosts/ that has one, as "type key"
   # (without the comment).
-  hostsDir = ../../hosts;
+  hostsDir = configRoot + "/hosts";
   hostKeys = lib.filterAttrs (_: key: key != null) (lib.mapAttrs
     (name: _: let key = (import (hostsDir + "/${name}/variables.nix")).sshHostKey or null; in
       if key == null then null else lib.concatStringsSep " " (lib.take 2 (lib.splitString " " key)))

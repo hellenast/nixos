@@ -618,7 +618,11 @@ key_text() {
 # search_dir DIR [WHERE] — records the repo copies and age keys under DIR.
 search_dir() {
     local dir=$1 where=${2-} file repo
-    local prune=(\( -name .git -o -name node_modules -o -path '*/nix/store' \) -prune -o)
+    # Not what was thrown away: Windows' Recycle Bin on a drive (and the
+    # folder it keeps restore points in), a desktop's trash on a stick.
+    local prune=(\( -name .git -o -name node_modules -o -path '*/nix/store'
+        -o -iname '$RECYCLE.BIN' -o -iname RECYCLER -o -name 'System Volume Information'
+        -o -name '.Trash-*' -o -name .Trashes \) -prune -o)
     while IFS= read -r -d '' file; do
         repo=${file%/flake.nix}
         if [[ -f $repo/variables.nix && -f $repo/modules/default.nix && -d $repo/hosts ]]; then

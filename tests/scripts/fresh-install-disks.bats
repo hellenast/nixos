@@ -254,6 +254,21 @@ origin() {
     [ "${#lines[@]}" -eq 3 ]
 }
 
+@test "search_dir: a copy or a key thrown away isn't one: Windows' Recycle Bin, a desktop's trash" {
+    repo "$T/drive/Users/someone/succubi-os"
+    # As Windows shows its Recycle Bin, and as NTFS may have it.
+    repo "$T/drive/\$Recycle.Bin/S-1-5-21-1-2-3-1000/\$R69MME3"
+    repo "$T/other/\$RECYCLE.BIN/S-1-5-21-1-2-3-1000/\$R6UEE7S"
+    repo "$T/drive/RECYCLER/S-1-5-21/Dc1"
+    repo "$T/drive/.Trash-1000/files/succubi-os"
+    repo "$T/drive/.Trashes/501/succubi-os"
+    mkdir -p "$T/drive/System Volume Information" && cp "$T/age-key.txt" "$T/drive/System Volume Information/key.txt"
+    cp "$T/age-key.txt" "$T/drive/\$Recycle.Bin/key.txt"
+    sys 'search_dir "$T/drive" /dev/sda3; search_dir "$T/other" /dev/sda4
+         for c in "${CANDIDATES[@]}" "${KEY_FILES[@]}"; do echo "${c//$SEP/ | }"; done'
+    [ "$output" = "$T/drive/Users/someone/succubi-os | /dev/sda3 → /Users/someone/succubi-os" ]
+}
+
 @test "scan_devices usb: the sticks' filesystems, mounted read-only; not discs, swap or the ISO's own" {
     repo "$T/devices/sdb1/succubi-os"
     disk /dev/nvme0n1 disk '' 931G 1 '' nvme 0 0 '' '' '' ''

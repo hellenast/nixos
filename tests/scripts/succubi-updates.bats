@@ -82,11 +82,80 @@ field() { jq -r "$1" "$status_file"; }
     [ "$(field .count)" = 0 ]
 }
 
-@test "succubi-updates: a ~/succubi-os without .git has nothing to count" {
+# GitHub, as the script names it, is $T/origin; unreachable without this.
+github_is_origin() { git config --global url."$T/origin".insteadOf https://github.com/hellenast/succubi-os; }
+
+@test "succubi-updates: a ~/succubi-os without .git and no GitHub to make it a checkout says so" {
+    echo '{ }' >"$repo/flake.nix"
     rm -rf "$repo/.git"
     run "$updates"
     [ "$status" -eq 0 ]
     [ "$(field .count)" = 0 ]
+    [ "$(field .problem)" = no-repo ]
+    [ ! -e "$repo/.git" ]
+    [ -z "$(ls -d "$XDG_STATE_HOME"/succubi-updates/adopt.* 2>/dev/null)" ]
+}
+
+@test "succubi-updates: a ~/succubi-os without .git becomes a checkout of GitHub's latest, its files left as they are" {
+    github_is_origin
+    echo '{ }' >"$repo/flake.nix"
+    git -C "$repo" add flake.nix
+    git -C "$repo" commit --quiet -m flake
+    git -C "$repo" push --quiet 2>/dev/null
+    rm -rf "$repo/.git"
+    echo changed >>"$repo/file"
+    mkdir -p "$repo/hosts/new-box"
+    echo '{ }' >"$repo/hosts/new-box/variables.nix"
+    : >"$T/running"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .problem)" = null ]
+    [ "$(field .count)" = 0 ]
+    [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$T/origin" rev-parse main)" ]
+    [ "$(git -C "$repo" rev-parse --abbrev-ref '@{upstream}')" = origin/main ]
+    # What the install changed shows as changes; new files, as to be added.
+    [ "$(git -C "$repo" status --porcelain | sort)" = $' A hosts/new-box/variables.nix\n M file' ]
+    [ "$(cat "$repo/file")" = $'first\nchanged' ]
+}
+
+@test "succubi-updates: ... at the commit it was installed from, so what came after counts" {
+    github_is_origin
+    echo '{ }' >"$repo/flake.nix"
+    git -C "$repo" add flake.nix
+    git -C "$repo" commit --quiet -m flake
+    git -C "$repo" push --quiet 2>/dev/null
+    mkdir -p "$XDG_STATE_HOME/succubi-updates"
+    git -C "$repo" rev-parse HEAD >"$XDG_STATE_HOME/succubi-updates/deployed"
+    commit "$repo" newer
+    git -C "$repo" push --quiet 2>/dev/null
+    git -C "$repo" checkout --quiet HEAD~1 -- file
+    rm -rf "$repo/.git"
+    : >"$T/running"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .count)" = 1 ]
+    [[ $(field '.commits[0]') == *" newer" ]]
+    [ -z "$(git -C "$repo" status --porcelain)" ]
+}
+
+@test "succubi-updates: a commit written down that GitHub doesn't have: its latest instead" {
+    github_is_origin
+    echo '{ }' >"$repo/flake.nix"
+    rm -rf "$repo/.git"
+    mkdir -p "$XDG_STATE_HOME/succubi-updates"
+    echo 0123456789abcdef0123456789abcdef01234567 >"$XDG_STATE_HOME/succubi-updates/deployed"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$T/origin" rev-parse main)" ]
+}
+
+@test "succubi-updates: GitHub out of reach: counted against the last fetch, and says so" {
+    commit "$repo" local-one
+    git -C "$repo" remote set-url origin "$T/nowhere"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .problem)" = offline ]
+    [ "$(field .count)" = 1 ]
 }
 
 @test "succubi-updates: says a deploy is running while deploy-from-bar holds its lock" {

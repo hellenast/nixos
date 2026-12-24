@@ -20,7 +20,8 @@ ColumnLayout {
             if (SuccubiUpdates.deploying)
                 return "Deploying...";
             if (SuccubiUpdates.pending === 0)
-                return "Up to date!";
+                return SuccubiUpdates.problem === "no-repo" ? "Can't check for updates"
+                    : SuccubiUpdates.problem === "offline" ? "Couldn't reach GitHub" : "Up to date!";
             if (SuccubiUpdates.count === 0)
                 return "No commits to deploy";
             return SuccubiUpdates.count === 1 ? "1 commit not deployed here" : `${SuccubiUpdates.count} commits not deployed here`;
@@ -36,6 +37,18 @@ ColumnLayout {
         text: SuccubiUpdates.deploying
             ? `Downloading the rest of this machine: ${SuccubiUpdates.setup} modules beyond the core. A notification says when it's done.`
             : `${SuccubiUpdates.setup} of this machine's modules are still to be downloaded. It starts by itself once online; Deploy starts it now.`
+        color: Colours.palette.m3onSurfaceVariant
+    }
+
+    // Why the count above may be wrong. "no-repo" lasts until the first
+    // check that reaches GitHub, which makes ~/succubi-os a git checkout.
+    StyledText {
+        Layout.maximumWidth: 420
+        visible: SuccubiUpdates.problem !== "" && SuccubiUpdates.setup === 0 && !SuccubiUpdates.deploying
+        wrapMode: Text.Wrap
+        text: SuccubiUpdates.problem === "no-repo"
+            ? "~/succubi-os isn't a git checkout yet, and GitHub couldn't be reached to make it one. Check now tries again."
+            : "Counted against the last check that reached GitHub. Check now tries again."
         color: Colours.palette.m3onSurfaceVariant
     }
 
@@ -85,6 +98,18 @@ ColumnLayout {
             text: modelData
             color: Colours.palette.m3onSurfaceVariant
         }
+    }
+
+    // What the last Check now found: "Up to date!" reads the same before
+    // and after a check that finds nothing new.
+    StyledText {
+        Layout.maximumWidth: 420
+        visible: SuccubiUpdates.lastChecked !== null && !SuccubiUpdates.checking
+        wrapMode: Text.Wrap
+        text: SuccubiUpdates.checkFailed
+            ? "The check failed: journalctl --user -u succubi-updates says why."
+            : `Checked at ${Qt.formatTime(SuccubiUpdates.lastChecked, Qt.locale().timeFormat(Locale.ShortFormat))}`
+        color: SuccubiUpdates.checkFailed ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
     }
 
     StyledText {

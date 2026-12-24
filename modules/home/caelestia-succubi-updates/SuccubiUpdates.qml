@@ -24,6 +24,10 @@ Singleton {
     readonly property bool deploying: deployingFile || requested
     // The running system was built with uncommitted changes.
     property bool dirty: false
+    // Why the count can't be trusted, as succubi-updates says: "no-repo"
+    // (~/succubi-os isn't a git checkout, and GitHub couldn't be reached to
+    // make it one), "offline" (counted against the last fetch), or "".
+    property string problem: ""
     // Files new, changed and deleted on Proton Drive (Wallpapers), not here
     // yet, as "folder/name".
     property list<string> driveAdded: []
@@ -36,6 +40,12 @@ Singleton {
     // Anything for the Deploy button to do.
     readonly property int pending: count + driveChanges + (setup > 0 ? 1 : 0)
     readonly property bool checking: checkProc.running
+    // When the last Check now finished, and whether it failed (the service
+    // itself, not GitHub: that's `problem`). A check that finds nothing new
+    // changes nothing else on screen, and without this one looked like a
+    // button that does nothing. null before the first.
+    property var lastChecked: null
+    property bool checkFailed: false
 
     // git pull + deploy; the password is asked by polkit's dialog. With
     // rebuild, also when no commit is waiting: a setting saved in ~/succubi-os
@@ -68,6 +78,11 @@ Singleton {
         id: checkProc
 
         command: ["systemctl", "--user", "start", "succubi-updates.service"]
+
+        onExited: exitCode => {
+            root.lastChecked = new Date();
+            root.checkFailed = exitCode !== 0;
+        }
     }
 
     FileView {
@@ -84,6 +99,7 @@ Singleton {
                 if (root.deployingFile)
                     root.requested = false;
                 root.dirty = data.dirty ?? false;
+                root.problem = data.problem ?? "";
                 root.driveAdded = data.drive?.added ?? [];
                 root.driveChanged = data.drive?.changed ?? [];
                 root.driveRemoved = data.drive?.removed ?? [];
@@ -97,6 +113,7 @@ Singleton {
             root.commits = [];
             root.deployingFile = false;
             root.dirty = false;
+            root.problem = "";
             root.driveAdded = [];
             root.driveChanged = [];
             root.driveRemoved = [];

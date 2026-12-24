@@ -443,9 +443,48 @@ let
       exec 8> "$state/updates.lock"
       flock -w 120 8
 
-      # Offline: counts against what was fetched last time.
-      if [ -e "$repo/.git" ]; then
-        GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$repo" fetch --quiet origin 2> /dev/null || true
+      # Why the count can't be trusted, for the bar to say so instead of
+      # "Up to date!": "no-repo" (nothing to count in) or "offline"
+      # (counted against what was fetched last time). Left out when
+      # there's none.
+      problem=""
+
+      # A ~/succubi-os that isn't a git checkout: installed from the live
+      # stick, whose copy of the repo is a plain folder (installer/live.nix),
+      # or from a downloaded zip. Made one here, of GitHub's, the first time
+      # GitHub can be reached: cloned beside it without checking anything
+      # out, the clone's .git moved in, and its branch pointed at the
+      # commit the machine was installed from (fresh-install.sh writes it
+      # to $state/deployed), else at GitHub's latest. The files are left
+      # as they are, so what the install changed (the machine's own
+      # hosts/ folder, user.json) shows in `git status`; the new ones are
+      # marked "to be added" (git add -N), as fresh-install.sh does for a
+      # clone, so `deploy` still builds them.
+      if [ ! -e "$repo/.git" ] && [ -f "$repo/flake.nix" ]; then
+        # One left behind by a run that was stopped (this one holds the lock).
+        rm -rf "$state"/adopt.*
+        adopt=$(mktemp -d "$state/adopt.XXXXXX")
+        if GIT_TERMINAL_PROMPT=0 timeout 60 git clone --quiet --no-checkout https://github.com/hellenast/succubi-os "$adopt/clone" 2> /dev/null; then
+          base=$(cat "$state/deployed" 2> /dev/null || true)
+          if [ -z "$base" ] || ! git -C "$adopt/clone" cat-file -e "$base^{commit}" 2> /dev/null; then
+            base=origin/HEAD
+          fi
+          mv "$adopt/clone/.git" "$repo/.git"
+          git -C "$repo" reset --quiet "$base"
+          # Only paths that exist: one git can't match fails the lot.
+          tracked=('*.nix')
+          for entry in flake.lock modules hosts secrets; do
+            if [ -e "$repo/$entry" ]; then tracked+=("$entry"); fi
+          done
+          git -C "$repo" add -N -- "''${tracked[@]}" 2> /dev/null || true
+        fi
+        rm -rf "$adopt"
+      fi
+
+      if [ ! -e "$repo/.git" ]; then
+        problem=no-repo
+      elif ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$repo" fetch --quiet origin 2> /dev/null; then
+        problem=offline
       fi
 
       # deploy-from-bar holds this lock while it runs; the bar shows it.
@@ -519,7 +558,8 @@ let
           drive=$plan
         fi
       fi
-      status=$(echo "$status" | jq -c --argjson d "$drive" --argjson setup "$setup" '. + {drive: $d, setup: $setup}')
+      status=$(echo "$status" | jq -c --argjson d "$drive" --argjson setup "$setup" --arg problem "$problem" \
+        '. + {drive: $d, setup: $setup} + (if $problem == "" then {} else {problem: $problem} end)')
 
       # Written in place, and only when it changed: the bar watches the file.
       if [ "$(cat "$state/status.json" 2> /dev/null)" != "$status" ]; then

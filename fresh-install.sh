@@ -669,8 +669,10 @@ online() { curl -sf --max-time 10 -o /dev/null https://cache.nixos.org/nix-cache
 # machine's core system and what the rest of an install is built with, so
 # a core install from it downloads nothing.
 STICK_MARK=${STICK_MARK:-/etc/succubios/offline-install}
-# And the repo it was built from, which it carries too.
+# And the repo it was built from, which it carries too, and that repo's
+# commit (the copy itself has no .git).
 STICK_REPO=${STICK_REPO:-/etc/succubios/repo}
+STICK_REV=${STICK_REV:-$STICK_REPO-rev}
 ONLINE=1
 
 # A core install: only the core modules now (installer/core-modules.nix),
@@ -2916,6 +2918,34 @@ place_config() {
             ok "/home/$USERNAME/succubi-os: the repo as installed (the copy had no .git)."
         fi
     fi
+    record_installed_commit "$home" "$owner"
+}
+
+# record_installed_commit HOME OWNER — the commit ~/succubi-os was
+# installed from, where the new machine's checks for updates
+# (succubi-updates, modules/system/nix.nix) find it. The system is built
+# from a copy without .git (copy_source), so it doesn't know its own
+# commit (`nixos-version --configuration-revision` says "unknown"), and the
+# bar would count from wherever ~/succubi-os is: a `git pull` made without
+# deploying would read as "Up to date!". The commit is the copy's HEAD
+# when it's a git checkout, else the one the live stick's copy came from
+# (installer/live.nix writes it next to the copy); with this, the first
+# check also makes such a ~/succubi-os a checkout of GitHub's at that
+# commit. Any other copy without .git has none to record.
+record_installed_commit() {
+    local home=$1 owner=$2 rev='' dir
+    if [[ -e $home/succubi-os/.git ]]; then
+        rev=$(run_git -c safe.directory='*' -C "$home/succubi-os" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || rev=''
+    elif [[ ${SOURCE_DIR-} == "$STICK_REPO" && -f $STICK_REV ]]; then
+        rev=$(tr -d '[:space:]' <"$STICK_REV")
+    fi
+    [[ $rev =~ ^[0-9a-f]{40}$ ]] || return 0
+    for dir in "$home/.local" "$home/.local/state" "$home/.local/state/succubi-updates"; do
+        [[ -d $dir ]] || install -d -m 755 -o "${owner%:*}" -g "${owner#*:}" "$dir"
+    done
+    echo "$rev" >"$home/.local/state/succubi-updates/deployed"
+    chown "$owner" "$home/.local/state/succubi-updates/deployed"
+    info "Installed from commit ${rev:0:7}, written down for the bar's count of updates."
 }
 
 # NetworkManager connections made in the ISO (the Wi-Fi joined above, say),

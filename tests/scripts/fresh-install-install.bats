@@ -664,7 +664,34 @@ new_system() {
     [ "$(stat -c %a "$TARGET/home/tester")" = 700 ]
     [ "$(git -C "$n" ls-files hosts/new-box)" = hosts/new-box/variables.nix ]
     [ "$(git -C "$n" status --porcelain | sort)" = $' A hosts/new-box/variables.nix\n M hosts/desk/variables.nix' ]
-    [ "$(calls '^chown')" = "chown -R $(id -u):$(id -g) $n" ]
+    # The commit, for the bar's count: the system built from a copy
+    # without .git doesn't know it.
+    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$(git -C "$WORK/repo" rev-parse HEAD)" ]
+    [[ $output == *"Installed from commit $(git -C "$WORK/repo" rev-parse --short=7 HEAD), written down for the bar's count of updates."* ]]
+    [ "$(calls '^chown')" = "chown -R $(id -u):$(id -g) $n"$'\n'"chown $(id -u):$(id -g) $TARGET/home/tester/.local/state/succubi-updates/deployed" ]
+}
+
+@test "place_config: the live stick's own copy has no .git, so the commit it was built from is written down instead" {
+    new_system
+    rev=0123456789abcdef0123456789abcdef01234567
+    mkdir "$T/stick"
+    echo "$rev" >"$T/stick-rev"
+    sys 'USERNAME=tester SOURCE_DIR=$T/stick STICK_REPO=$T/stick STICK_REV=$T/stick-rev; place_config'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$TARGET/home/tester/.local/state/succubi-updates/deployed")" = "$rev" ]
+    [ "$(stat -c %a "$TARGET/home/tester/.local/state")" = 755 ]
+}
+
+@test "place_config: no commit to write down from another copy without .git, or a stick that names none" {
+    new_system
+    echo 0123456789abcdef0123456789abcdef01234567 >"$T/stick-rev"
+    sys 'USERNAME=tester SOURCE_DIR=$T/elsewhere STICK_REPO=$T/stick STICK_REV=$T/stick-rev; place_config'
+    [ "$status" -eq 0 ]
+    [ ! -e "$TARGET/home/tester/.local/state/succubi-updates/deployed" ]
+    : >"$T/stick-rev"
+    sys 'USERNAME=tester SOURCE_DIR=$T/stick STICK_REPO=$T/stick STICK_REV=$T/stick-rev; place_config'
+    [ "$status" -eq 0 ]
+    [ ! -e "$TARGET/home/tester/.local/state/succubi-updates/deployed" ]
 }
 
 @test "place_config: without history, and why" {

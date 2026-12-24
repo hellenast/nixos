@@ -52,6 +52,12 @@ in
   # copy is around (a stick with a NIXCFG partition has a newer one,
   # prepare-usb.sh), so the ISO alone is enough.
   environment.etc."succubios/repo".source = inputs.self.outPath;
+  # The commit it was built from. The copy above is a plain folder, without
+  # .git: an install from it writes this down, and the new machine's first
+  # check for updates makes ~/succubi-os a checkout of GitHub at this commit
+  # (succubi-updates, system/nix.nix). Empty for a stick built from a folder
+  # that isn't a git checkout.
+  environment.etc."succubios/repo-rev".text = lib.removeSuffix "-dirty" (inputs.self.rev or inputs.self.dirtyRev or "");
 
   environment.etc."succubios/offline-install".source =
     pkgs.runCommand "offline-install" {

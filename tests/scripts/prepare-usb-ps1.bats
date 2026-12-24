@@ -37,7 +37,8 @@ setup() {
 # Windows' storage commands and format.com, then WHAT (PowerShell). The
 # stick: its ISO's boot partition (1) and the new one (2), neither with a
 # letter. Windows gives a letter from the LETTER_AT-th time it's asked (0:
-# never), and format.com fails its first FORMAT_FAILS times.
+# never), and format.com fails its first FORMAT_FAILS times, and for as
+# long as the partition is offline, where its label doesn't show either.
 nixcfg() {
     FILE=$repo/prepare-usb.ps1 WHAT=$1 run pwsh -NoProfile -Command '
         $ErrorActionPreference = "Stop"
@@ -49,8 +50,8 @@ nixcfg() {
         }
         $Disk = 3
         $script:parts = @(
-            [pscustomobject]@{ PartitionNumber = 1; Offset = 137216; MbrType = 0xEF; DriveLetter = [char]0; Label = "" },
-            [pscustomobject]@{ PartitionNumber = 2; Offset = 1628438528; MbrType = 0x0C; DriveLetter = [char]0; Label = "" })
+            [pscustomobject]@{ PartitionNumber = 1; Offset = 137216; MbrType = 0xEF; DriveLetter = [char]0; Label = ""; IsOffline = $false },
+            [pscustomobject]@{ PartitionNumber = 2; Offset = 1628438528; MbrType = 0x0C; DriveLetter = [char]0; Label = ""; IsOffline = $false })
         $script:asked = 0
         $script:log = @()
         function Start-Sleep { param($Milliseconds) }
@@ -70,10 +71,20 @@ nixcfg() {
                 "noise"
             }
         }
-        function Get-Label([string]$Letter) { ($script:parts | Where-Object { [string]$_.DriveLetter -eq $Letter }).Label }
+        function Set-Partition {
+            [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Partition, $IsOffline)
+            process {
+                $script:log += "partition $($Partition.PartitionNumber) offline: $IsOffline"
+                ($script:parts | Where-Object PartitionNumber -eq $Partition.PartitionNumber).IsOffline = $IsOffline
+                "noise"
+            }
+        }
+        function Get-Label([string]$Letter) { ($script:parts | Where-Object { [string]$_.DriveLetter -eq $Letter -and -not $_.IsOffline }).Label }
         function format.com {
             $to = $args[0]; $label = ($args -like "/V:*").Substring(3)
             $script:log += "format $args"
+            $offline = ($script:parts | Where-Object { "$($_.DriveLetter):" -eq $to }).IsOffline
+            if ($offline) { $global:LASTEXITCODE = 4; "Invalid media or Track 0 bad - disk unusable."; "Format failed."; return }
             if ($script:log.Where({ $_ -like "format *" }).Count -le [int]$env:FORMAT_FAILS) { $global:LASTEXITCODE = 1; "Formatting..."; "The volume is in use."; return }
             ($script:parts | Where-Object { "$($_.DriveLetter):" -eq $to }).Label = $label
             $global:LASTEXITCODE = 0
@@ -119,6 +130,25 @@ format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
     LETTER_AT=1 FORMAT_FAILS=1000 nixcfg 'Format-Nixcfg $script:parts[1]'
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = "returned [format F: failed: Formatting... The volume is in use.]" ]
+}
+
+@test "NIXCFG: a partition Windows has offline is brought online, then formatted" {
+    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; Format-Nixcfg $script:parts[1]'
+    [ "$status" -eq 0 ]
+    [ "$output" = "returned []
+partition 2 offline: False
+letter for 2
+format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
+}
+
+@test "NIXCFG: one that's offline with a letter already is brought online too, to format and to find" {
+    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; $script:parts[1].DriveLetter = [char]"D"; Format-Nixcfg $script:parts[1]'
+    [ "$output" = "returned []
+partition 2 offline: False
+format D: /FS:FAT32 /V:NIXCFG /Q /Y" ]
+    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; $script:parts[1].DriveLetter = [char]"D"; $script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
+    [ "$output" = 'returned [D:\]
+partition 2 offline: False' ]
 }
 
 @test "NIXCFG: found by its label, through a letter, with no volume listed by Windows" {

@@ -537,10 +537,18 @@ $desc = '{0}, {1:N1} GB' -f $stick.FriendlyName, ($stick.Size / 1GB)
 # and "No MSFT_Volume objects found" is all those commands say then.
 
 # Get-Letter PARTITION: its drive letter, given one if it has none. Nothing
-# when Windows won't give it one.
+# when Windows won't give it one. A partition Windows has offline is
+# brought online first: some Windows leave the stick's that way once its
+# partition table is rewritten, and an offline one takes a letter but no
+# writing ("Invalid media or Track 0 bad" is format's word for it) and
+# shows no label.
 function Get-Letter($Part) {
     for ($pass = 0; $pass -lt 2; $pass++) {
         $now = Get-Partition -DiskNumber $Disk -PartitionNumber $Part.PartitionNumber -ErrorAction SilentlyContinue
+        if ($now -and $now.IsOffline) {
+            try { $now | Set-Partition -IsOffline $false -ErrorAction Stop | Out-Null } catch { }
+            $now = Get-Partition -DiskNumber $Disk -PartitionNumber $Part.PartitionNumber -ErrorAction SilentlyContinue
+        }
         if ($now -and $now.DriveLetter -and $now.DriveLetter -ne [char]0) { return [string]$now.DriveLetter }
         if ($pass -eq 0) { try { $Part | Add-PartitionAccessPath -AssignDriveLetter -ErrorAction Stop | Out-Null } catch { } }
     }

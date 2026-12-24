@@ -134,10 +134,6 @@
     # .#` (no name after `#`) picks the right one by itself.
     hostnames = builtins.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./hosts));
 
-    # What a machine in hosts/ is made of: the arguments every module gets
-    # (specialArgs) and the list of modules. Kept apart from mkHost below so
-    # the desktop's boot test (tests/desktop-boot.nix) boots exactly these
-    # modules in a VM, with only its own overrides on top.
     # The scripts with tests (tests/scripts.nix), as the desktop's system
     # has them: the deploy commands (system/nix.nix) and the watcher that
     # turns GameMode on for Steam's games (gaming/steam.nix).
@@ -145,26 +141,51 @@
       build = inputs.self.nixosConfigurations.hyena.config.system.build;
     in build.deployTools // { inherit (build) steamGamemode succubiSettings; };
 
-    hostParts = hostname: let
-      # variables.nix (shared: cursor, first wallpaper, and who uses the
-      # machines, which it reads from user.json) overlaid with the
-      # machine's own hosts/<name>/user.json, if it has one (who uses that
-      # machine: the same settings as user.json, and no others), and its
-      # hosts/<name>/variables.nix (hardware, keyboard, monitors, modules
-      # left out). Passed to every module as plain arguments via
-      # specialArgs — see docs/machines.md. fresh-install.sh's host_eval
-      # merges them the same way.
+    # A machine's variables: variables.nix (shared: cursor, first
+    # wallpaper, and who uses the machines, which it reads from user.json)
+    # overlaid with the machine's own hosts/<name>/user.json, if it has one
+    # (who uses that machine: the same settings as user.json, and no
+    # others), and its hosts/<name>/variables.nix (hardware, keyboard,
+    # monitors, modules left out). Passed to every module as plain
+    # arguments via specialArgs — see docs/machines.md. fresh-install.sh's
+    # host_eval merges them the same way.
+    hostVars = hostname: let
       hostUser = let file = ./hosts/${hostname}/user.json; in
         lib.optionalAttrs (builtins.pathExists file) (builtins.intersectAttrs
           { username = null; userDescription = null; timeZone = null; defaultLocale = null; sshAuthorizedKeys = null; }
           (builtins.fromJSON (builtins.readFile file)));
-      vars = import ./variables.nix // hostUser // import ./hosts/${hostname}/variables.nix // { inherit hostname; };
+    in import ./variables.nix // hostUser // import ./hosts/${hostname}/variables.nix // { inherit hostname; };
+
+    # Every module there is, as disabledModules names them
+    # ("gaming/vr.nix", "home/apps/zen.nix"): the imports of
+    # modules/default.nix and of modules/home/default.nix. The second is a
+    # function, but its imports don't use its arguments.
+    moduleNames = let
+      names = prefix: dir: map (file: prefix + lib.removePrefix "${toString dir}/" (toString file));
+      home = import ./modules/home;
+    in
+      names "" ./modules (import ./modules/default.nix).imports
+      ++ names "home/" ./modules/home (home (builtins.mapAttrs (_: _: null) (builtins.functionArgs home))).imports;
+
+    # The modules a fresh install starts with (installer/core-modules.nix),
+    # and, for a machine, the ones it has that aren't among them: those
+    # come with the first deploy, after the first login
+    # (installer/first-boot.nix).
+    coreModules = import ./installer/core-modules.nix;
+    nonCoreModules = builtins.filter (module: !(builtins.elem module coreModules)) moduleNames;
+    deferredModules = vars: builtins.filter (module: !(builtins.elem module vars.disabledModules)) nonCoreModules;
+
+    # What a machine is made of: the arguments every module gets
+    # (specialArgs) and the list of modules, from its variables (`vars`)
+    # and its hardware-configuration.nix (`hardware`). `leftOut` is more
+    # modules to leave out, on top of the machine's own disabledModules.
+    machineParts = { vars, hardware, leftOut ? [ ], extraModules ? [ ] }: let
       args = { inherit inputs; } // removeAttrs vars [ "disabledModules" ];
 
-      # The machine's disabledModules as paths: the files under modules/
-      # it leaves out, the home/ ones from home-manager's module list.
+      # The modules left out, as paths: the files under modules/, the
+      # home/ ones from home-manager's module list.
       disabled = home: map (module: ./modules + "/${module}")
-        (builtins.filter (module: lib.hasPrefix "home/" module == home) vars.disabledModules);
+        (builtins.filter (module: lib.hasPrefix "home/" module == home) (vars.disabledModules ++ leftOut));
     in {
       specialArgs = args;
       modules = [
@@ -180,7 +201,7 @@
         # from it (modules/system/nix.nix). Built from git, as `deploy` and
         # deploy-laptops do; null from a plain folder.
         { system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null; }
-        ./hosts/${hostname}/hardware-configuration.nix
+        hardware
 
         # The user's home-manager config (modules/home), minus the ones this
         # machine leaves out. Two separate definitions, so modules/home stays
@@ -195,7 +216,36 @@
           home-manager.users.${vars.username} = import ./modules/home;
         }
         { home-manager.users.${vars.username}.disabledModules = disabled true; }
-      ];
+      ] ++ extraModules;
+    };
+
+    # A machine in hosts/. Kept apart from mkHost below so the desktop's
+    # boot test (tests/desktop-boot.nix) boots exactly these modules in a
+    # VM, with only its own overrides on top.
+    hostParts = hostname: machineParts {
+      vars = hostVars hostname;
+      hardware = ./hosts/${hostname}/hardware-configuration.nix;
+    };
+
+    # The same machine with only the core modules, as a fresh install
+    # leaves it: what's missing is listed for it, and its first login
+    # starts the deploy that brings it (installer/first-boot.nix). A
+    # machine with nothing outside the core is simply itself.
+    coreParts = { vars, hardware }: let
+      deferred = deferredModules vars;
+    in machineParts {
+      inherit vars hardware;
+      leftOut = deferred;
+      extraModules = lib.optional (deferred != [ ]) {
+        imports = [ ./installer/first-boot.nix ];
+        succubios.deferredModules = deferred;
+      };
+    };
+    coreSystem = parts: (lib.nixosSystem ({ inherit system; } // coreParts parts)).config.system.build.toplevel;
+
+    # The install stick's two ISOs (installer/): what both are built from.
+    installer = import ./installer {
+      inherit inputs lib system hostnames hostVars machineParts nonCoreModules coreSystem;
     };
 
     mkHost = hostname: lib.nixosSystem ({ inherit system; } // hostParts hostname);
@@ -217,15 +267,44 @@
       };
     };
 
-    # The install stick's ISO: NixOS's minimal installer plus a
-    # `fresh-install` command (installer/iso.nix). prepare-usb.sh builds it
-    # with `nix build .#installer-iso` and writes it to the stick.
+    # Under legacyPackages, which may hold more than packages.
+    legacyPackages.${system} = {
+      # A machine's core system, by name: what fresh-install.sh builds and
+      # puts on the disk (`nix build .#coreSystems.<name>`).
+      coreSystems = lib.genAttrs hostnames (hostname: coreSystem {
+        vars = hostVars hostname;
+        hardware = ./hosts/${hostname}/hardware-configuration.nix;
+      });
+
+      # The two ISOs' systems themselves, for what's built from one
+      # besides the ISO: the install window alone, to try on a desktop
+      # (`nix build .#installerSystems.live.config.system.build.installWindow`),
+      # and the tests that boot the live session.
+      installerSystems = { inherit (installer) live minimal; };
+
+      # The install stick's ISO: this config's own desktop as a live
+      # session, to look around in before installing anything, with a
+      # window that installs it (installer/live.nix). It holds every
+      # machine's core system, so the install needs no internet.
+      # prepare-usb.sh builds it with `nix build .#installer-iso` and
+      # writes it to the stick.
+      #
+      # Here and not under packages, which `nix build` looks in first and
+      # then here, so the command is the same. What it holds is worked
+      # out by building something small while it's evaluated
+      # (installer/default.nix's list of build inputs), and
+      # `nix flake check --no-build`, which goes through every package,
+      # builds nothing: with the ISO among them it failed on any machine
+      # that hadn't built that list already, GitHub's included.
+      installer-iso = installer.live.config.system.build.isoImage;
+    };
+
     packages.${system} = {
-      installer-iso = (lib.nixosSystem {
-        inherit system;
-        specialArgs = { inherit inputs; };
-        modules = [ ./installer/iso.nix ];
-      }).config.system.build.isoImage;
+      # The small one, text only: NixOS's minimal installer plus a
+      # `fresh-install` command (installer/iso.nix). For a machine with
+      # too little RAM to run a desktop from RAM, and it downloads
+      # everything it installs (`prepare-usb.sh --minimal`).
+      installer-iso-minimal = installer.minimal.config.system.build.isoImage;
 
       # The Raspberry Pi's SD card image: its whole system (pi/), with SSH
       # on and the keys in, so it's reachable from the first boot
@@ -284,6 +363,11 @@
         pkgs = nixpkgs.legacyPackages.${system};
         host = hostParts "hyena";
       };
+
+      # A new machine's first deploy, started by the step that finishes
+      # an install, gets to its end though it removes that step
+      # (tests/first-boot.nix).
+      first-boot = import ./tests/first-boot.nix { pkgs = nixpkgs.legacyPackages.${system}; };
 
       # The links Millennium is loaded through, made in a stand-in for
       # Steam's folder (tests/millennium-links.nix).

@@ -191,6 +191,33 @@ origin() {
     [[ $output == *"DISK=[]"* ]]
 }
 
+@test "choose_disk: the disk of an install that stopped here can be started over" {
+    config
+    disk "$D/vda" disk '' 500G 500000000000 'Virtual disk' virtio 0 0 '' '' '' ''
+    disk "$D/vda1" part "$D/vda" 512M 536870912 '' '' 0 0 vfat '' "$TARGET/boot" 1111-AAAA
+    disk "$D/vda2" part "$D/vda" 499G 499000000000 '' '' 0 0 crypto_LUKS '' "$TARGET" 2222-BBBB
+    # Mounted at the install's root by anything else, it's in use like any other.
+    sys 'HOST=desk SOURCE_DISK=""; choose_disk'
+    [ "$status" -eq 1 ]
+    [[ $output == *"in use: $TARGET/boot $TARGET"* ]]
+    # What holds it is the install that stopped (--resume's state names
+    # its disk): the next one unmounts that and partitions again.
+    ANSWERS='' sys 'HOST=desk SOURCE_DISK=""; mkdir -p "$WORK"; printf "DISK=%q\n" "$1" >"$WORK/state"; choose_disk; echo "DISK=$DISK"' "$D/vda"
+    [ "$status" -eq 0 ]
+    [[ $output == *"DISK=$D/vda"* ]]
+    [[ $output != *"in use"* ]]
+}
+
+@test "choose_disk: a stopped install's disk that something else uses too stays in use" {
+    config
+    disk "$D/vda" disk '' 500G 500000000000 'Virtual disk' virtio 0 0 '' '' '' ''
+    disk "$D/vda1" part "$D/vda" 499G 499000000000 '' '' 0 0 btrfs '' "$TARGET" 1111-AAAA
+    disk "$D/vda2" part "$D/vda" 1G 1000000000 '' '' 0 0 ext4 '' "${TARGET}-other" 2222-BBBB
+    sys 'HOST=desk SOURCE_DISK=""; mkdir -p "$WORK"; printf "DISK=%q\n" "$1" >"$WORK/state"; choose_disk' "$D/vda"
+    [ "$status" -eq 1 ]
+    [[ $output == *"in use: $TARGET ${TARGET}-other"* ]]
+}
+
 # --- Read-only mounts -------------------------------------------------------
 
 @test "mount_readonly: read-only, without replaying an ext4 journal" {

@@ -28,6 +28,8 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       jq
       age
       rsync
+      # prepare-usb.sh downloads with it (in the tests, from a folder).
+      curl
       util-linux
       coreutils
       findutils

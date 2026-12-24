@@ -24,8 +24,10 @@ fi
 
 script=$(find "$config" -maxdepth 3 -name fresh-install.sh -print -quit 2>/dev/null) || true
 if [[ -n $script ]]; then
-    echo "Running $script, from NIXCFG."
+    # To stderr, as everything this says: with --describe, what's on
+    # stdout is the script's JSON and nothing else.
+    echo "Running $script, from NIXCFG." >&2
     exec bash "$script" "$@"
 fi
-echo "No NIXCFG partition with fresh-install.sh on it; running the copy built into this ISO."
+echo "No NIXCFG partition with fresh-install.sh on it; running the copy built into this ISO." >&2
 exec bash @builtin@ "$@"

@@ -64,7 +64,19 @@
 #      over network connections made in the ISO, makes the new install the
 #      next boot, and offers to reboot.
 #
-# Usage: sudo bash fresh-install.sh [--dry-run] [--host NAME] [--disk DEVICE] [--age-key FILE] [SOURCE]
+# What's installed before the first boot is the machine's core (the desktop
+# itself: installer/core-modules.nix), built straight into the new disk.
+# From the repo's live stick (installer/live.nix) that's a copy of what
+# the stick holds: a few minutes, with no internet. The other modules
+# picked come with the machine's first deploy, which starts by itself
+# after the first login (installer/first-boot.nix). --full installs all
+# of it now instead, as this script always did before.
+#
+# The live stick's install window asks the same questions in a window:
+# --describe prints what there is to choose from, as JSON, and
+# --answers FILE runs the install with what was chosen, asking nothing.
+#
+# Usage: sudo bash fresh-install.sh [--dry-run] [--full] [--host NAME] [--disk DEVICE] [--age-key FILE] [SOURCE]
 # (--help explains them). docs/installing.md covers the whole reinstall.
 
 set -euo pipefail
@@ -140,9 +152,97 @@ die() {
     exit 1
 }
 
+# --- Answers given up front (--answers FILE) ---
+#
+# Nothing is asked then: FILE, a JSON object, has the answers, and a
+# question it has none for takes its default. It's what the live stick's
+# install window runs (installer/wizard), and an install nobody watches
+# can use it too. What it may hold (docs/installing.md has an example):
+#
+#   source            the repo to install, as SOURCE on the command line
+#   host              the machine in hosts/ this is; or, for a new one,
+#   newHost           { "name": ..., "from": the machine to copy }
+#   user              { "username", "name", "timeZone", "locale" }: who
+#                     it's for, when not who the repo says
+#   laptop            true or false; as detected when left out
+#   keyboard          { "layout", "variant", "model", "console" }: the
+#                     machine's keyboardLayout, keyboardVariant,
+#                     keyboardModel and consoleKeyMap
+#   ssh               whether the keys in sshAuthorizedKeys may log in
+#   ageKey            the age key's file, as --age-key
+#   disk              the disk to erase and install on. Never guessed.
+#   smallDisk, failingDisk   true to install on a disk under 64 GB, or
+#                     one SMART says is failing
+#   modules           the modules to install, of those that can be left
+#                     out; as the repo has the machine when left out
+#   password, rootPassword   root's is the user's when left out
+#   luksPassphrase    the disk's passphrase, typed at every boot
+#   buildElsewhere, full     as --build-elsewhere and --full
+#   reboot            true to reboot at the end
+#
+# The file holds passwords: keep it readable by root only. It's read once
+# and deleted (not in a dry run).
+ANSWER_FILE='' UNATTENDED=0
+declare -gA GIVEN=()  # the answers, by name ("user.timeZone")
+GIVEN_MODULES=''      # `modules`, one a line
+GIVEN_HAS_MODULES=0
+ANSWER_KEYS=(source host newHost.name newHost.from user.username user.name user.timeZone user.locale laptop
+    keyboard.layout keyboard.variant keyboard.model keyboard.console ssh ageKey disk smallDisk failingDisk
+    password rootPassword luksPassphrase buildElsewhere full reboot)
+
+load_answers() {
+    local key value
+    command -v jq >/dev/null || die "--answers needs jq, which this system doesn't have (the repo's own ISOs do)."
+    jq -e 'type == "object"' "$ANSWER_FILE" >/dev/null 2>&1 || die "--answers $ANSWER_FILE: not a JSON object."
+    for key in "${ANSWER_KEYS[@]}"; do
+        # Absent and null are both "no answer"; false is an answer (as
+        # text, "false", like the others: jq -e fails on nothing printed).
+        if value=$(jq -er --arg key "$key" 'getpath($key | split(".")) | select(. != null) | tostring' "$ANSWER_FILE" 2>/dev/null); then
+            GIVEN[$key]=$value
+        fi
+    done
+    if [[ $(jq -r '.modules | type' "$ANSWER_FILE") == array ]]; then
+        GIVEN_HAS_MODULES=1
+        GIVEN_MODULES=$(jq -r '.modules[] | strings' "$ANSWER_FILE")
+    fi
+    UNATTENDED=1
+    if [[ -n ${GIVEN[source]+x} ]]; then SOURCE_ARG=${GIVEN[source]}; fi
+    if [[ -n ${GIVEN[host]+x} ]]; then HOST_ARG=${GIVEN[host]}; fi
+    if [[ -n ${GIVEN[disk]+x} ]]; then DISK_ARG=${GIVEN[disk]}; fi
+    if [[ -n ${GIVEN[ageKey]+x} ]]; then
+        [[ -r ${GIVEN[ageKey]} ]] || die "--answers: ageKey ${GIVEN[ageKey]} isn't a readable file."
+        AGE_KEY_ARG=$(realpath "${GIVEN[ageKey]}")
+    fi
+    if [[ ${GIVEN[ssh]-} == false ]]; then NO_SSH=1; fi
+    if [[ ${GIVEN[full]-} == true ]]; then FULL=1; fi
+    if [[ ${GIVEN[buildElsewhere]-} == true ]]; then ELSEWHERE=1; fi
+    if ((!DRY_RUN)); then rm -f "$ANSWER_FILE"; fi
+}
+
+# unattended_answer PROMPT DEFAULT — what an unattended run answers a
+# question with: the answers file's entry for it ($Q names which, on the
+# questions that have one), or else its default. Asked a second time, the
+# question wasn't satisfied with that, and nobody is there to give
+# another: the install stops, with the reason in the warning before.
+unattended_answer() {
+    local key=${Q:-$1} mark
+    mark=$WORK/asked/$(printf '%s' "$key" | tr -c 'A-Za-z0-9._-' _)
+    if [[ -e $mark ]]; then
+        if [[ -n ${Q-} ]]; then die "The answers file's \"$Q\" wasn't accepted (above), and nobody is here to ask."; fi
+        die "Stopped at \"$1\": it was asked again, and nobody is here to answer."
+    fi
+    mkdir -p "$WORK/asked"
+    : >"$mark"
+    if [[ -n ${Q-} && -n ${GIVEN[$Q]+x} ]]; then printf '%s\n' "${GIVEN[$Q]}"; else printf '%s\n' "$2"; fi
+}
+
 # ask PROMPT [DEFAULT] — prints the answer (DEFAULT if empty).
 ask() {
     local prompt=$1 default=${2-} reply
+    if ((UNATTENDED)); then
+        unattended_answer "$prompt" "$default"
+        return
+    fi
     [[ -z $default ]] || prompt+=" [$default]"
     read -rp "$prompt: " reply || die "No input, aborting."
     printf '%s\n' "${reply:-$default}"
@@ -151,6 +251,11 @@ ask() {
 # confirm PROMPT [y|n] — a yes/no question; succeeds on yes.
 confirm() {
     local prompt=$1 default=${2:-y} reply hint='[Y/n]'
+    if ((UNATTENDED)); then
+        reply=$(unattended_answer "$prompt" "$default")
+        [[ $reply == y || $reply == true ]]
+        return
+    fi
     [[ $default == y ]] || hint='[y/N]'
     while true; do
         read -rp "$prompt $hint " reply || die "No input, aborting."
@@ -177,6 +282,12 @@ choose() {
 # new_password PROMPT — asks twice, prints the yescrypt hash.
 new_password() {
     local first second
+    if ((UNATTENDED)); then
+        first=${GIVEN[${Q-}]-}
+        [[ -n $first ]] || die "The answers file has no \"${Q-password}\" ($1), and nobody is here to ask."
+        printf '%s\n' "$first" | mkpasswd -m yescrypt -s
+        return
+    fi
     while true; do
         read -rsp "$1: " first || die "No input, aborting."
         printf '\n' >&2
@@ -245,9 +356,14 @@ with_progress() {
 # first (same locked revision and hash), so nothing is downloaded twice.
 # Transitive inputs are left to the evaluation, which fetches only the ones
 # it uses. A failure here isn't fatal: the evaluation tries again.
+#
+# Not when offline, which only an install from the live stick gets this
+# far: the stick holds every input, the evaluation finds them there, and
+# trying each one first was a wait and a warning apiece for nothing.
 fetch_inputs() {
     local lock=$CONFIG_DIR/flake.lock expr names name i=0 count
     [[ -f $lock ]] || return 0
+    ((ONLINE)) || return 0
     expr="let lock = builtins.fromJSON (builtins.readFile $lock); root = lock.nodes.\${lock.root}.inputs; in"
     # Direct inputs only (a list instead of a node name is a `follows`).
     names=$(nix eval --impure --raw --expr "$expr toString (builtins.filter (name: builtins.isString root.\${name}) (builtins.attrNames root))" 2>/dev/null) || return 0
@@ -345,7 +461,7 @@ disk_health() {
 
 # --- Setup and preflight ---
 
-DRY_RUN=0 RESUME=0 ELSEWHERE=0 NO_SSH=0 HOST_ARG='' DISK_ARG='' AGE_KEY_ARG='' SOURCE_ARG=''
+DRY_RUN=0 RESUME=0 ELSEWHERE=0 NO_SSH=0 FULL=0 DESCRIBE=0 HOST_ARG='' DISK_ARG='' AGE_KEY_ARG='' SOURCE_ARG=''
 
 usage() {
     cat <<'EOF'
@@ -367,6 +483,16 @@ Options:
   --resume          carry on with an install that stopped after the disk was
                     set up (nixos-install failed or was interrupted), in the
                     same live session: no questions, no wipe
+  --full            install the whole machine before the first boot, downloading
+                    all of it now. Without it, only the core goes on the disk
+                    (the desktop itself: installer/core-modules.nix), and the
+                    rest is downloaded after the first login.
+  --answers FILE    ask nothing: FILE, a JSON object, has the answers (the
+                    top of the "Answers given up front" part of this script
+                    lists them). What the live stick's install window runs.
+  --describe        install nothing: print what an install would be choosing
+                    from (this repo's machines and modules, this machine's
+                    hardware and disks) as JSON, for that window
   --build-elsewhere have another machine build the system and send it over
                     (installer/build-for.sh there), instead of building it
                     here. For a machine with little RAM; asked by itself
@@ -387,6 +513,14 @@ parse_args() {
             --resume) RESUME=1 ;;
             --build-elsewhere) ELSEWHERE=1 ;;
             --no-ssh) NO_SSH=1 ;;
+            --full) FULL=1 ;;
+            --describe) DESCRIBE=1 ;;
+            --answers)
+                ANSWER_FILE=${2-}
+                [[ -r $ANSWER_FILE ]] || die "--answers needs a readable file."
+                ANSWER_FILE=$(realpath "$ANSWER_FILE")
+                shift
+                ;;
             --host)
                 HOST_ARG=${2-}
                 [[ -n $HOST_ARG ]] || die "--host needs a machine name (a folder in hosts/)."
@@ -417,6 +551,9 @@ parse_args() {
         esac
         shift
     done
+    if [[ -n $ANSWER_FILE ]]; then load_answers; fi
+    # Describing asks nothing either: every question takes its default.
+    if ((DESCRIBE)); then UNATTENDED=1; fi
     cd /
 }
 
@@ -425,7 +562,7 @@ setup() {
         # RAM: the ISO's root filesystem is a tmpfs.
         WORK=/root/fresh-install
         SCAN_ROOT=/run/fresh-install
-    elif ((DRY_RUN)); then
+    elif ((DRY_RUN || DESCRIBE)); then
         WORK=$(mktemp -d "${TMPDIR:-/tmp}/fresh-install.XXXXXX")
         SCAN_ROOT=''
         warn "Not root: only drives that are already mounted get searched, and SMART isn't checked."
@@ -434,10 +571,11 @@ setup() {
     fi
     # Its answers come from the keyboard; piped in (curl | bash), the
     # prompts would read the script itself.
-    if ((!DRY_RUN)) && [[ ! -t 0 ]]; then die "Run it from a terminal: it has questions to ask."; fi
+    if ((!DRY_RUN && !UNATTENDED)) && [[ ! -t 0 ]]; then die "Run it from a terminal: it has questions to ask."; fi
     SRC_COPY=$WORK/repo     # the chosen copy, whole (becomes ~/succubi-os)
     CONFIG_DIR=$WORK/config # the one that's patched and built, without .git
     mkdir -p "$WORK"
+    rm -rf "$WORK/asked"
     trap unmount_scans EXIT
     trap 'exit 130' INT TERM
 }
@@ -477,6 +615,9 @@ check_memory() {
 choose_builder() {
     local total_mib
     ((!ELSEWHERE && !DRY_RUN)) || return 0
+    # Unattended, only when the answers say so (load_answers); and from
+    # the live stick nothing is compiled here in the first place.
+    if ((UNATTENDED)) || from_stick; then return 0; fi
     total_mib=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
     ((total_mib < 6144)) || return 0
     step "Where the system gets built"
@@ -519,9 +660,33 @@ check_uefi() {
 
 online() { curl -sf --max-time 10 -o /dev/null https://cache.nixos.org/nix-cache-info; }
 
+# The live stick (installer/live.nix says so in this file) holds every
+# machine's core system and what the rest of an install is built with, so
+# a core install from it downloads nothing.
+STICK_MARK=${STICK_MARK:-/etc/succubios/offline-install}
+# And the repo it was built from, which it carries too.
+STICK_REPO=${STICK_REPO:-/etc/succubios/repo}
+ONLINE=1
+
+# A core install: only the core modules now (installer/core-modules.nix),
+# the rest of the machine with its first deploy. Not with --full, not when
+# another machine builds the system (it builds all of it), and not from a
+# copy of the repo from before there was a core.
+core_install() { ((!FULL && !ELSEWHERE)) && [[ -f $CONFIG_DIR/installer/core-modules.nix ]]; }
+
+# A core install from the live stick: the one that needs no internet.
+from_stick() { [[ -e $STICK_MARK ]] && core_install; }
+
 check_network() {
     step "Network"
     while ! online; do
+        if ((!FULL)) && [[ -e $STICK_MARK ]]; then
+            ONLINE=0
+            ok "Not online, and no need: this stick holds the system it installs."
+            info "The rest of the machine is downloaded after the first boot, once it's online."
+            return 0
+        fi
+        if ((UNATTENDED)); then die "Can't reach cache.nixos.org, and the install downloads nearly everything from it."; fi
         warn "Can't reach cache.nixos.org, and the install downloads nearly everything from it."
         if command -v nmcli >/dev/null; then
             if confirm "Connect to a Wi-Fi network?" y; then
@@ -739,6 +904,12 @@ find_repo() {
             info "Nothing on USB sticks; trying the other drives."
             scan_devices other
         fi
+        # The live stick carries the copy it was built from: with no other
+        # around, the stick alone is enough to install.
+        if ((${#CANDIDATES[@]} == 0)) && [[ -f $STICK_REPO/flake.nix ]]; then
+            info "None there either: using the copy this stick was built from."
+            add_candidate "$STICK_REPO" "the copy this stick was built from"
+        fi
     fi
     if ((${#CANDIDATES[@]} == 0)); then
         die "No copy of this repo found (flake.nix, variables.nix, modules/ and hosts/, at most 4 folders deep). Put it on a USB stick, or give its path or git URL: sudo bash fresh-install.sh <path|url>"
@@ -751,7 +922,7 @@ find_repo() {
         time=$(repo_timestamp "$dir")
         if ((time > best_time)); then best=$((i + 1)) best_time=$time; fi
     done
-    if ((${#CANDIDATES[@]} > 1)); then choice=$(choose "${#CANDIDATES[@]}" "$best"); fi
+    if ((${#CANDIDATES[@]} > 1)); then choice=$(Q=sourceChoice choose "${#CANDIDATES[@]}" "$best"); fi
     SOURCE_DIR=${CANDIDATES[choice - 1]%%"$SEP"*}
     SOURCE_DESC=${CANDIDATES[choice - 1]#*"$SEP"}
 
@@ -891,6 +1062,9 @@ copy_source() {
         warn "This copy has no flake.lock: every input gets locked to its latest version."
     fi
     ok "Using $SOURCE_DESC, copied to $WORK."
+    if ((!ONLINE)) && ! core_install; then
+        die "Not online, and this install downloads the whole system${ELSEWHERE:+ (or waits for another machine to send it)}: connect to a network first (nmtui)."
+    fi
 }
 
 # --- The machine ---
@@ -1060,6 +1234,8 @@ choose_host() {
     if [[ -n $HOST_ARG ]]; then
         [[ -f $CONFIG_DIR/hosts/$HOST_ARG/variables.nix ]] || die "--host $HOST_ARG: there's no hosts/$HOST_ARG/variables.nix."
         HOST=$HOST_ARG
+    elif [[ -n ${GIVEN[newHost.name]+x} ]]; then
+        given_new_host
     else
         pick_host
     fi
@@ -1069,10 +1245,30 @@ choose_host() {
     ok "$HOST: $(describe_host "$HOST")"
 }
 
+# hostname_problem NAME — why NAME can't be a new machine's, or nothing.
+hostname_problem() {
+    if [[ ! $1 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+        echo "Not a valid hostname."
+    elif [[ -e $CONFIG_DIR/hosts/$1 ]]; then
+        echo "hosts/$1 already exists."
+    fi
+}
+
+# The new machine an answers file asks for (its newHost).
+given_new_host() {
+    local name=${GIVEN[newHost.name]} template=${GIVEN[newHost.from]-} problem
+    problem=$(hostname_problem "$name")
+    [[ -z $problem ]] || die "--answers: newHost.name \"$name\": $problem"
+    [[ -n $template && -f $CONFIG_DIR/hosts/$template/variables.nix ]] \
+        || die "--answers: newHost.from \"$template\" isn't a machine in hosts/ to copy."
+    new_host "$name" "$template"
+    HOST=$name
+}
+
 # The machine menu, or a new machine.
 pick_host() {
     local -a hosts=()
-    local name i n score best=1 best_score=-1 choice template
+    local name i n score best=1 best_score=-1 choice template problem
     mapfile -t hosts < <(list_hosts)
 
     for i in "${!hosts[@]}"; do
@@ -1085,7 +1281,7 @@ pick_host() {
     done
     n=$((${#hosts[@]} + 1))
     printf '  %2d) %s\n' "$n" "a new machine, starting from a copy of one of these"
-    choice=$(choose "$n" "$best")
+    choice=$(Q=hostChoice choose "$n" "$best")
 
     if ((choice < n)); then
         HOST=${hosts[choice - 1]}
@@ -1093,17 +1289,13 @@ pick_host() {
     fi
     while true; do
         name=$(ask "Name for it (its hostname too: lowercase letters, digits, dashes)")
-        if [[ ! $name =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
-            warn "Not a valid hostname."
-        elif [[ -e $CONFIG_DIR/hosts/$name ]]; then
-            warn "hosts/$name already exists."
-        else
-            break
-        fi
+        problem=$(hostname_problem "$name")
+        [[ -n $problem ]] || break
+        warn "$problem"
     done
     info "Start from which machine's settings (keyboard, monitors, modules left out)?"
     for i in "${!hosts[@]}"; do printf '  %2d) %s\n' $((i + 1)) "${hosts[i]}"; done
-    choice=$(choose "${#hosts[@]}" "$best")
+    choice=$(Q=templateChoice choose "${#hosts[@]}" "$best")
     template=${hosts[choice - 1]}
     new_host "$name" "$template"
     HOST=$name
@@ -1154,11 +1346,17 @@ choose_user() {
     read_user
     printf '    %-10s %s\n' Username "$USERNAME" Name "$FULL_NAME" "Time zone" "$TIME_ZONE" Language "$LOCALE"
     if ((NEW_HOST)); then answer=n; fi
-    if confirm "Is that who it's for?" "$answer"; then return 0; fi
+    if ((UNATTENDED)); then
+        # Who the answers say, or else who the files say. With only some
+        # of the four given, the rest stay.
+        [[ -n ${GIVEN[user.username]+x}${GIVEN[user.name]+x}${GIVEN[user.timeZone]+x}${GIVEN[user.locale]+x} ]] || return 0
+    elif confirm "Is that who it's for?" "$answer"; then
+        return 0
+    fi
 
     info "Enter keeps what's in the brackets."
     while true; do
-        username=$(ask "Username (lowercase letters, digits, - and _)" "$USERNAME")
+        username=$(Q=user.username ask "Username (lowercase letters, digits, - and _)" "$USERNAME")
         if [[ ! $username =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
             warn "A username starts with a lowercase letter and has only lowercase letters, digits, - and _ (32 at most)."
         elif [[ $username == root ]]; then
@@ -1168,7 +1366,7 @@ choose_user() {
         fi
     done
     while true; do
-        name=$(ask "Full name" "$FULL_NAME")
+        name=$(Q=user.name ask "Full name" "$FULL_NAME")
         if [[ -z $name || ${#name} -gt 100 || $name == *[:[:cntrl:]]* ]]; then
             warn "A name of 1 to 100 characters, without a colon."
         else
@@ -1177,7 +1375,7 @@ choose_user() {
     done
     list=$(zones)
     while true; do
-        zone=$(ask "Time zone (as in America/Sao_Paulo)" "$TIME_ZONE")
+        zone=$(Q=user.timeZone ask "Time zone (as in America/Sao_Paulo)" "$TIME_ZONE")
         if [[ -n $list ]]; then
             if grep -qxF -- "$zone" <<<"$list"; then break; fi
             close=$(near "$list" "$(tr ' ' _ <<<"${zone##*/}")")
@@ -1190,7 +1388,7 @@ choose_user() {
     done
     list=$(locales)
     while true; do
-        locale=$(ask "Language (as in pt_BR or en_US)" "$LOCALE")
+        locale=$(Q=user.locale ask "Language (as in pt_BR or en_US)" "$LOCALE")
         # "pt_BR" for "pt_BR.UTF-8".
         if [[ $locale != *.* ]]; then locale+=.UTF-8; fi
         if [[ -n $list ]]; then
@@ -1229,7 +1427,7 @@ choose_user() {
 check_machine() {
     local laptop answer=n cpu maker wanted wanted_from gpus nix_list ids vendor missing=''
     if ((DETECTED_LAPTOP)); then answer=y; fi
-    if confirm "Is this machine a laptop?" "$answer"; then laptop=true; else laptop=false; fi
+    if Q=laptop confirm "Is this machine a laptop?" "$answer"; then laptop=true; else laptop=false; fi
     if [[ $(host_eval 'if v.isLaptop then "true" else "false"') != "$laptop" ]]; then
         set_host_line isLaptop "$laptop"
         ok "hosts/$HOST: isLaptop = $laptop."
@@ -1289,6 +1487,23 @@ check_machine() {
     fi
 }
 
+# The keyboard an answers file gives (the install window asks; a terminal
+# install keeps the one in the machine's variables.nix, which a new
+# machine copies from another): the layout, variant and model Hyprland
+# uses, and the consoles' keymap, each only when given.
+given_keyboard() {
+    local key name
+    for key in layout:keyboardLayout variant:keyboardVariant model:keyboardModel console:consoleKeyMap; do
+        name=${key#*:} key=keyboard.${key%%:*}
+        [[ -n ${GIVEN[$key]+x} ]] || continue
+        [[ ${GIVEN[$key]} =~ ^[A-Za-z0-9_-]*$ ]] || die "--answers: $key \"${GIVEN[$key]}\" isn't a keyboard name (letters, digits, - and _)."
+        if [[ $(host_eval "v.$name") != "${GIVEN[$key]}" ]]; then
+            set_host_line "$name" "\"${GIVEN[$key]}\""
+            ok "hosts/$HOST: $name = \"${GIVEN[$key]}\"."
+        fi
+    done
+}
+
 # Set by new_host: this install made the machine's folder in hosts/.
 NEW_HOST=0
 # The summary's line about it.
@@ -1315,7 +1530,7 @@ choose_remote_access() {
     info "with no password: ${names:-$count key(s)}."
     info "That's for helping from afar, and for the desktop's deploy-laptops."
     if ((NEW_HOST)); then answer=n; fi
-    if ((!NO_SSH)) && confirm "Allow remote access over SSH?" "$answer"; then
+    if ((!NO_SSH)) && Q=ssh confirm "Allow remote access over SSH?" "$answer"; then
         SSH_STATUS="on, for: $names"
         return 0
     fi
@@ -1353,6 +1568,9 @@ disable_ssh() {
 # it's what reads the LUKS passphrase at boot too — see system/base.nix).
 use_host_keymap() {
     local keymap layout
+    # Unattended, nothing is typed here: whoever wrote the answers saw to
+    # the keyboard (the install window switches the session's layout).
+    ((!UNATTENDED)) || return 0
     keymap=$(host_eval v.consoleKeyMap) || keymap=''
     if [[ -z $keymap || $keymap == us || $keymap == us-* ]]; then return 0; fi
     layout=$(host_eval 'v.keyboardLayout + (if v.keyboardVariant != "" then " " + v.keyboardVariant else "")') || layout=$keymap
@@ -1497,18 +1715,56 @@ carry_personal_secrets() {
 DISK='' DISK_ID='' DISK_DESC='' DISK_HEALTH=''
 USER_HASH='' ROOT_HASH=''
 
+# The machine's disks, for choose_disk and --describe: one entry each, in
+# lsblk's order, as "disk<SEP>size<SEP>model<SEP>transport<SEP>hotplug<SEP>in use",
+# the last being its mount points when it can't be installed on.
+DISK_ROWS=()
+
+scan_disks() {
+    local disk type size model tran hotplug mounts stopped
+    stopped=$(stopped_install_disk)
+    DISK_ROWS=()
+    while IFS=$SEP read -r -u 3 disk type size model tran hotplug; do
+        [[ $type == disk ]] || continue
+        case ${disk##*/} in zram* | loop* | ram* | sr* | fd* | nbd*) continue ;; esac
+        mounts=$(disk_mounts "$disk")
+        if [[ $disk == "$stopped" ]] && only_under_target "$mounts"; then mounts=''; fi
+        DISK_ROWS+=("$disk$SEP$size$SEP$(unescape "$model")$SEP$tran$SEP$hotplug$SEP$mounts")
+    done 3< <(lsblk_rows -dn -o NAME,TYPE,SIZE,MODEL,TRAN,HOTPLUG)
+}
+
+# The disk an install in this live session partitioned and then stopped
+# on (what --resume would carry on with), or nothing. Starting over on it
+# is allowed: all that holds it is that install's own new system, mounted
+# at TARGET, which the next one unmounts before partitioning again
+# (free_install_root). Without this, an install that failed left its disk
+# "in use", and the only way to another try with other answers was a
+# reboot.
+stopped_install_disk() {
+    [[ -f $WORK/state ]] || return 0
+    # shellcheck source=/dev/null
+    (source "$WORK/state" && printf '%s\n' "${DISK-}") 2>/dev/null || true
+}
+
+# only_under_target MOUNTS: every one of these mount points is TARGET or
+# under it. (Swap isn't: "[SWAP]" is the running system using the disk.)
+only_under_target() {
+    local mount
+    for mount in $1; do
+        [[ $mount == "$TARGET" || $mount == "$TARGET"/* ]] || return 1
+    done
+}
+
 choose_disk() {
     step "Disk to install on"
-    local configured configured_disk='' disk type size model tran hotplug mounts mark n=0 default='' fixed=0 fixed_n='' choice want i bytes
+    local configured configured_disk='' row disk size model tran hotplug mounts mark n=0 default='' fixed=0 fixed_n='' choice want i bytes
     local -a pick=() pick_desc=()
     configured=$(host_eval v.disk) || configured=''
     if [[ -n $configured && -e $configured ]]; then configured_disk=$(readlink -f "$configured"); fi
 
-    while IFS=$SEP read -r -u 3 disk type size model tran hotplug; do
-        [[ $type == disk ]] || continue
-        case ${disk##*/} in zram* | loop* | ram* | sr* | fd* | nbd*) continue ;; esac
-        model=$(unescape "$model")
-        mounts=$(disk_mounts "$disk")
+    scan_disks
+    for row in "${DISK_ROWS[@]}"; do
+        IFS=$SEP read -r disk size model tran hotplug mounts <<<"$row"
         if [[ -n $mounts ]]; then
             printf '   %s-  %-14s %7s  %-24.24s %-5s in use: %s%s\n' "$DIM" "$disk" "$size" "$model" "$tran" "$mounts" "$RESET"
             continue
@@ -1524,7 +1780,7 @@ choose_disk() {
         printf '  %2d) %-14s %7s  %-24.24s %-5s%s\n' "$n" "$disk" "$size" "$model" "$tran" "$mark"
         printf '      %s%s%s\n' "$DIM" "$(disk_contents "$disk")" "$RESET"
         if [[ $tran != usb && $hotplug != 1 ]]; then fixed=$((fixed + 1)) fixed_n=$n; fi
-    done 3< <(lsblk_rows -dn -o NAME,TYPE,SIZE,MODEL,TRAN,HOTPLUG)
+    done
 
     if ((n == 0)); then
         if ((DRY_RUN)); then
@@ -1535,6 +1791,14 @@ choose_disk() {
     fi
     # The machine's disk isn't here: default to the only internal one, if so.
     if [[ -z $default && $fixed == 1 ]]; then default=$fixed_n; fi
+    # A disk to erase is never a default nobody saw: the answers name it.
+    if ((UNATTENDED)) && [[ -z $DISK_ARG ]]; then
+        if ((DRY_RUN)); then
+            warn "The answers name no disk, so the disk step is skipped in this dry run."
+            return 0
+        fi
+        die "The answers file names no \"disk\" to install on."
+    fi
 
     while true; do
         if [[ -n $DISK_ARG ]]; then
@@ -1547,19 +1811,25 @@ choose_disk() {
             [[ -n $choice ]] || die "--disk $DISK_ARG isn't one of the disks above that can be installed on."
             DISK_ARG=''
         else
-            choice=$(choose "$n" "$default")
+            choice=$(Q=diskChoice choose "$n" "$default")
         fi
         DISK=${pick[choice]} DISK_DESC=${pick_desc[choice]}
 
         bytes=$(lsblk -dnbo SIZE "$DISK")
         if ((bytes < 64 * 1024 ** 3)); then
             warn "$DISK is only ${DISK_DESC%% *}: the system alone takes tens of GB (Steam, the VM, ...)."
-            confirm "Use it anyway?" n || continue
+            if ! Q=smallDisk confirm "Use it anyway?" n; then
+                ((!UNATTENDED)) || die "The answers file doesn't allow a disk that small (its \"smallDisk\")."
+                continue
+            fi
         fi
         DISK_HEALTH=$(disk_health "$DISK")
         if [[ $DISK_HEALTH == FAILED ]]; then
             warn "SMART says $DISK is failing."
-            confirm "Install on it anyway?" n || continue
+            if ! Q=failingDisk confirm "Install on it anyway?" n; then
+                ((!UNATTENDED)) || die "The answers file doesn't allow a failing disk (its \"failingDisk\")."
+                continue
+            fi
         fi
         break
     done
@@ -1968,6 +2238,44 @@ pick_modules() {
     done
 }
 
+# The selection an answers file gives: its `modules` are the ones to
+# install, of those that can be left out. Everything else goes off, then
+# each of those on, with what it needs; one that can't be installed (the
+# secrets without the age key, and what needs them) stays off.
+given_modules() {
+    local module
+    ((GIVEN_HAS_MODULES)) || return 0
+    for module in "${MOD_KEYS[@]}"; do
+        if ! is_required "$module"; then MOD_ON[$module]=0; fi
+    done
+    # What a required module needs is back on with it.
+    for module in "${MOD_KEYS[@]}"; do
+        if is_required "$module"; then switch_module "$module" 1 quiet; fi
+    done
+    while IFS= read -r module; do
+        [[ -n $module ]] || continue
+        [[ -n ${MOD_FILE[$module]-} ]] || die "--answers: modules has \"$module\", which isn't a module of this repo (as in \"gaming/steam.nix\")."
+        switch_module "$module" 1 quiet
+    done <<<"$GIVEN_MODULES"
+}
+
+# The core's modules (installer/core-modules.nix), one a line: what a core
+# install puts on the disk. Read as text: the file is a plain list.
+core_modules() { grep -v '^[[:space:]]*#' "$CONFIG_DIR/installer/core-modules.nix" | grep -oE '"[^"]+\.nix"' | tr -d '"' || true; }
+
+# The modules switched on that aren't in the core: what the first deploy
+# brings, after a core install. Sets DEFERRED, one a line.
+DEFERRED=''
+find_deferred() {
+    local module core
+    DEFERRED=''
+    core_install || return 0
+    core=$'\n'$(core_modules)$'\n'
+    for module in "${MOD_KEYS[@]}"; do
+        if [[ ${MOD_ON[$module]} == 1 && $core != *$'\n'"$module"$'\n'* ]]; then DEFERRED+=$module$'\n'; fi
+    done
+}
+
 # Writes the selection into the machine's disabledModules, line by line:
 # entries for modules now on are dropped (with the comment lines right
 # above them), ones for modules now off are added at the end (with the
@@ -2059,11 +2367,35 @@ evaluate() {
     info "Nothing is written to any disk yet."
     local log=$WORK/eval.log
     fetch_inputs
+    # Offline, from the live stick: only the core, which is what's
+    # installed now. Evaluating a module can mean downloading (a source
+    # fetched from git, say), and the stick only holds what the core
+    # takes; the others are evaluated when they're installed, by the
+    # first deploy.
+    if ((!ONLINE)) && [[ -n $DEFERRED ]]; then
+        info "Evaluating the core, the part installed now. The other modules are evaluated when they're"
+        info "downloaded, after the first boot: some can't be without a network."
+        if with_progress "evaluating the core" "$log" \
+            nix eval --no-eval-cache --raw "$CONFIG_DIR#coreSystems.\"$HOST\".drvPath"; then
+            ok "It evaluates ($(duration "$ELAPSED"))."
+            return 0
+        fi
+        warn "It doesn't evaluate. The end of the error (all of it: $log):"
+        grep -v '^warning:' "$log" | tail -n 30 | sed 's/^/    /' >&2 || true
+        return 1
+    fi
     info "Evaluating every module (on the desktop, about 15s once the inputs are here; slower machines take longer):"
     if with_progress "evaluating" "$log" \
         nix eval --no-eval-cache --raw "$CONFIG_DIR#nixosConfigurations.\"$HOST\".config.system.build.toplevel.drvPath"; then
         ok "It evaluates ($(duration "$ELAPSED"))."
-        return 0
+        # The core that goes on the disk first is a configuration of its
+        # own: the same machine with fewer modules.
+        if [[ -z $DEFERRED ]]; then return 0; fi
+        if with_progress "evaluating the core" "$log" \
+            nix eval --no-eval-cache --raw "$CONFIG_DIR#coreSystems.\"$HOST\".drvPath"; then
+            ok "So does its core, the part installed before the first boot ($(duration "$ELAPSED"))."
+            return 0
+        fi
     fi
     warn "It doesn't evaluate. The end of the error (all of it: $log):"
     grep -v '^warning:' "$log" | tail -n 30 | sed 's/^/    /' >&2 || true
@@ -2090,6 +2422,9 @@ show_summary() {
         SSH "${SSH_STATUS:-unchanged}" \
         Hardware "$HW_STATUS" \
         Modules "$(module_changes)"
+    if [[ -n $DEFERRED ]]; then
+        printf '    %-9s %s\n' "Installed" "the core now$(from_stick && echo ', from this stick'); $(grep -c . <<<"$DEFERRED") more modules download after the first login"
+    fi
     for note in "${NOTES[@]}"; do warn "$note"; done
 }
 
@@ -2099,6 +2434,10 @@ confirm_wipe() {
     printf '    EVERYTHING ON %s (%s) WILL BE ERASED:\n' "$DISK" "$DISK_DESC"
     printf '    ################################################################%s\n' "$RESET"
     lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DISK" | sed 's/^/    /'
+    if ((UNATTENDED)); then
+        info "As the answers file says: no more questions."
+        return 0
+    fi
     info "Right after this, disko asks for the LUKS passphrase (twice): you'll type it on every boot."
     info "Nothing else needs you until the end."
     reply=$(ask "Type YES to wipe the disk and install")
@@ -2125,6 +2464,19 @@ free_install_root() {
 # Free space in the live ISO's Nix store (a RAM disk there), in MiB.
 store_free_mib() { df -Pm /nix/store 2>/dev/null | awk 'NR == 2 { print $4 }'; }
 
+# disko asks for the passphrase twice, on its standard input: unattended,
+# that's where the answers file's goes.
+disko_once() {
+    # shellcheck disable=SC2054 # "destroy,format,mount" is one argument
+    local -a disko=(nix run "$CONFIG_DIR#disko" -- --mode destroy,format,mount --yes-wipe-all-disks
+        --root-mountpoint "$TARGET" --flake "$CONFIG_DIR#$HOST")
+    if ((UNATTENDED)); then
+        printf '%s\n%s\n' "${GIVEN[luksPassphrase]}" "${GIVEN[luksPassphrase]}" | "${disko[@]}"
+    else
+        "${disko[@]}"
+    fi
+}
+
 run_disko() {
     local free
     step "Partitioning, encrypting and mounting $DISK (disko)"
@@ -2133,12 +2485,12 @@ run_disko() {
     # built from the config's nixpkgs — on the repo's installer ISO,
     # already there, so nothing is downloaded into the ISO's RAM.
     # --yes-wipe-all-disks: the wipe was just confirmed above.
-    until nix run "$CONFIG_DIR#disko" -- \
-        --mode destroy,format,mount --yes-wipe-all-disks --root-mountpoint "$TARGET" --flake "$CONFIG_DIR#$HOST"; do
+    until disko_once; do
         free=$(store_free_mib)
         if [[ -n $free ]] && ((free < 200)); then
             die "disko failed: the live ISO's Nix store is out of space (${free} MiB left; it lives in RAM). $DISK wasn't touched if this happened while fetching disko. Boot the repo's installer ISO (prepare-usb.sh), which has disko and its tools built in, or a machine with more RAM."
         fi
+        ((!UNATTENDED)) || die "disko failed; $DISK may be partly wiped. Running the install again starts over."
         warn "disko failed. (A mistyped passphrase confirmation stops it too.)"
         confirm "Run it again?" y || die "Stopped after disko failed; $DISK may be partly wiped. Running this script again starts over."
     done
@@ -2157,11 +2509,45 @@ install_logs() { printf '%s\n' "${TARGET:?}/var/log/fresh-install"; }
 run_logged() {
     local log=$1
     shift
-    if command -v script >/dev/null; then
+    if ((UNATTENDED)); then
+        # Nobody at a terminal: plain lines, which whatever runs this can
+        # read as they come, with a count after each package that lands
+        # (progress_lines).
+        "$@" 2>&1 | tee "$log" | progress_lines
+    elif command -v script >/dev/null; then
         SHELL=$BASH script -qefc "$(printf '%q ' "$@")" "$log"
     else
         "$@"
     fi
+}
+
+# Passes its input on, adding a line "@@progress N" after each store path
+# copied or built, N being how many so far: the install window's progress
+# bar counts them against how many a core system has, which the live
+# stick's mark says (installer/live.nix) and goes first, as "@@total N".
+# The count starts at what the new disk already holds: an attempt after
+# one that stopped carries on from where that one got to, on the bar too.
+progress_lines() {
+    local line n total=''
+    n=$(already_copied)
+    if [[ -r $STICK_MARK ]]; then read -r total <"$STICK_MARK" || true; fi
+    if [[ $total =~ ^[0-9]+$ ]]; then printf '@@total %d\n' "$total"; fi
+    if ((n > 0)); then printf '@@progress %d\n' "$n"; fi
+    while IFS= read -r line; do
+        printf '%s\n' "$line"
+        if [[ $line == "copying path "* || $line == "building '"* ]]; then
+            n=$((n + 1))
+            printf '@@progress %d\n' "$n"
+        fi
+    done
+}
+
+# How many store paths the new disk has (derivations aside: they're what
+# gets built, not what's counted).
+already_copied() {
+    local paths
+    paths=$(find "$TARGET/nix/store" -mindepth 1 -maxdepth 1 ! -name '*.drv' ! -name '.links' 2>/dev/null) || true
+    grep -c . <<<"$paths" || true
 }
 
 # That recording as plain text: no colours, and no status line (Nix
@@ -2237,18 +2623,85 @@ rebuild_boot_partition() {
     printf '%s: %s; made again\n' "$(date '+%F %T')" "$BOOT_DAMAGE" >>"$(install_logs)/boot-partition-rebuilt"
 }
 
+# A core install's two steps, as a script of their own so their output can
+# be recorded like nixos-install's (run_logged): the machine's core system
+# built straight into the new disk's store, then nixos-install putting
+# that system in place (the boot loader, the first generation).
+#
+# The build is what nixos-install does with --flake, for another output of
+# the flake: evaluated in the live system's store, built in the new
+# disk's, taking everything the live system already has from it (`auto`
+# as a substituter). From the live stick that's all of it, and what's
+# built is the machine's own small pieces. Their temporary files go to the
+# new disk, not the live system's RAM.
+#
+# Four settings make "taking it from the live system" true, and each was
+# found by an install that built a whole toolchain from source instead:
+#   - always-allow-substitutes: the many small derivations marked as not
+#     worth fetching (units, generated files) are copied too. Left alone,
+#     Nix builds each one again, and to do that wants their build tools.
+#   - substitute: the `nix` command turns substitution off altogether when
+#     the machine has no network, which here is the very case that needs it.
+#   - require-sigs off: the evaluation happens in the live system's store,
+#     and what it writes there (the derivations, and the files they take
+#     from the repo) is signed by nobody. Copying those to the new disk is
+#     this same machine handing itself its own files; with the check on,
+#     Nix refuses them ("lacks a signature by a trusted key").
+#   - substituters, offline, is the live system alone: no binary cache is
+#     asked, instead of each lookup waiting to time out. (Emptying the list
+#     after adding to it would empty it of the live system as well.)
+#
+# Arguments: the new system's root, what to build, --max-jobs, --cores,
+# and whether the machine is online (0 or 1).
+core_installer() {
+    local script=$WORK/install-core.sh
+    cat >"$script" <<'CORE'
+set -euo pipefail
+target=$1 installable=$2 jobs=$3 cores=$4 online=$5
+builds=$target/nix/var/nix/builds
+mkdir -p "$builds"
+chmod 700 "$builds"
+args=(--eval-store auto --store "$target" --fallback
+    --option substitute true --option always-allow-substitutes true --option require-sigs false
+    --option build-dir "$builds" --no-link --print-out-paths --max-jobs "$jobs" --cores "$cores")
+if [[ $online == 0 ]]; then
+    args+=(--option substituters 'auto?trusted=1')
+else
+    args+=(--extra-substituters 'auto?trusted=1')
+fi
+system=$(nix build "${args[@]}" "$installable")
+[[ $system == /nix/store/* ]] || { echo "error: the build gave no system" >&2; exit 1; }
+echo "The core system: $system"
+exec nixos-install --system "$system" --root "$target" --no-root-passwd --no-channel-copy
+CORE
+    printf '%s\n' "$script"
+}
+
 install_nixos() {
     local ram_gib cpus jobs=auto cores=0 tmp=${TARGET:?}/var/tmp/fresh-install
     local logs attempt log since status kernel damaged rebuilt=0 retried=0
     logs=$(install_logs)
     step "Installing SuccubiOS"
     # What it installs: the flake, built here, or the system another
-    # machine built (no evaluation and nothing to build, then).
-    local what=(--flake "$CONFIG_DIR#$HOST")
+    # machine built (no evaluation and nothing to build, then), or the
+    # machine's core (install_core).
+    local run=(nixos-install --flake "$CONFIG_DIR#$HOST")
     if ((ELSEWHERE)); then
         wait_for_system
-        what=(--system "$SYSTEM")
+        run=(nixos-install --system "$SYSTEM")
         info "Putting it in place: the boot loader and the first generation. A minute or two."
+    elif core_install; then
+        run=(install_core)
+        if from_stick; then
+            info "The core of the system (the desktop itself) is copied from this stick: a few minutes,"
+            info "and no internet needed. Only what's particular to this machine is built, which is quick."
+        else
+            info "The core of the system (the desktop itself) is downloaded and installed now, a few GiB,"
+            info "with a few packages built from source (the caelestia shell, quickshell)."
+        fi
+        if [[ -n $DEFERRED ]]; then
+            info "The rest ($(grep -c . <<<"$DEFERRED") modules) is downloaded after the first login, by itself."
+        fi
     else
         info "It downloads several GiB and builds a few packages from source (the caelestia shell,"
         info "quickshell, Millennium, ...): on a laptop, allow an hour or more. Nix's status line"
@@ -2284,8 +2737,13 @@ install_nixos() {
         # --no-root-passwd: both passwords are set right after, from the
         # hashes asked for up front. --no-channel-copy: a flake system has
         # no use for the ISO's channel.
-        run_logged "$log.raw" env TMPDIR="$tmp" nixos-install "${what[@]}" --root "$TARGET" \
-            --no-root-passwd --no-channel-copy --max-jobs "$jobs" --cores "$cores" || status=$?
+        if [[ ${run[0]} == install_core ]]; then
+            run_logged "$log.raw" env TMPDIR="$tmp" bash "$(core_installer)" "$TARGET" "$CONFIG_DIR#coreSystems.\"$HOST\"" \
+                "$jobs" "$cores" "$ONLINE" || status=$?
+        else
+            run_logged "$log.raw" env TMPDIR="$tmp" "${run[@]}" --root "$TARGET" \
+                --no-root-passwd --no-channel-copy --max-jobs "$jobs" --cores "$cores" || status=$?
+        fi
         if [[ -f $log.raw ]]; then
             tidy_log "$log.raw" >"$log"
             rm -f "$log.raw"
@@ -2351,8 +2809,10 @@ install_nixos() {
             info "Trying again once by itself; it keeps what's already downloaded and built."
             continue
         fi
-        if ! confirm "Try again? It keeps what's already downloaded and built." y; then
+        if ((UNATTENDED)) || ! confirm "Try again? It keeps what's already downloaded and built." y; then
             trap 'exit 130' INT
+            # For the install window: its "Try again" is --resume.
+            if ((UNATTENDED)); then printf '@@resumable\n'; fi
             die "Stopped. The new system stays mounted at $TARGET: \`sudo fresh-install --resume\` carries on from here (until the live system reboots)."
         fi
     done
@@ -2367,7 +2827,7 @@ save_state() {
     local name
     (
         umask 077
-        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS ELSEWHERE; do
+        for name in HOST USERNAME DISK DISK_ID AGE_KEY AGE_KEY_FROM USER_HASH ROOT_HASH RECIPIENTS SRC_COPY CONFIG_DIR PERSONAL_DIR PERSONAL_FOUND BOOT_DEV BOOT_OPTS ELSEWHERE FULL ONLINE DEFERRED; do
             printf '%s=%q\n' "$name" "${!name-}"
         done >"$WORK/state"
     )
@@ -2376,10 +2836,14 @@ save_state() {
 resume() {
     [[ -f $WORK/state ]] || die "Nothing to resume: no install got past partitioning in this live session (its state lives in RAM, so not across a reboot)."
     # --build-elsewhere can also be added to an install that began without.
-    local elsewhere=$ELSEWHERE
+    local elsewhere=$ELSEWHERE full=$FULL online=$ONLINE
     # shellcheck source=/dev/null
     source "$WORK/state"
     if ((elsewhere)); then ELSEWHERE=1; fi
+    # --full too, for a core install that stopped; and the network is as
+    # it is now, not as it was.
+    if ((full)); then FULL=1; fi
+    ONLINE=$online
     mountpoint -q "$TARGET" || die "$TARGET isn't mounted anymore, so there's nothing to resume; run fresh-install from the start."
     [[ -d $CONFIG_DIR ]] || die "$CONFIG_DIR is gone; run fresh-install from the start."
     step "Resuming the install of $HOST on $DISK"
@@ -2398,6 +2862,7 @@ set_passwords() {
         ok "Set for $USERNAME and root."
         return 0
     fi
+    ((!UNATTENDED)) || die "Couldn't set the passwords in the new system. It's installed, and mounted at $TARGET: nixos-enter --root $TARGET -c 'passwd $USERNAME' sets one by hand."
     warn "Couldn't set them from here; type them again:"
     until nixos-enter --root "$TARGET" -c "passwd $USERNAME"; do :; done
     until nixos-enter --root "$TARGET" -c "passwd root"; do :; done
@@ -2499,11 +2964,22 @@ finish() {
     if [[ -z $AGE_KEY ]]; then
         warn "Without the age key, $(short "$SECRETS_MODULE") and what needs it were left out; docs/installing.md has how to add them back."
     fi
+    if [[ -n $DEFERRED ]]; then
+        info "What's on the disk is the core. After the first login, once the machine is online,"
+        info "the rest downloads by itself ($(grep -c . <<<"$DEFERRED") modules); the bar's update icon shows it."
+    fi
     info "Still to do after the first boot (docs/installing.md): restore /home and, if you"
     info "kept them, the Windows VM disk and Waydroid's data; then docs/manual-setup.md."
     install_trouble
     if [[ -n $PERSONAL_FOUND ]]; then
         warn "The stick still holds the tokens ($PERSONAL_FOUND) in plain text, in personal-secrets/. Once \`secrets init\` has taken them in on the new system, empty those files."
+    fi
+    if ((UNATTENDED)) && [[ ${GIVEN[reboot]-} != true ]]; then
+        # Whoever ran this reboots when they're ready: the disk is let go
+        # of, so that's all there is left to do.
+        unmount_install
+        ok "Ready: the new system starts at the next boot."
+        return 0
     fi
     if confirm "Reboot now?" y; then
         unmount_install
@@ -2514,9 +2990,107 @@ finish() {
     fi
 }
 
+# --- What an install would choose from (--describe) ---
+
+# Prints, as one JSON object, everything the questions above are about, and
+# installs nothing: the copy of the repo found, its machines (each with who
+# uses it, its keyboard and the modules it leaves out) and its modules,
+# this machine's hardware and disks, and whether the age key is here. The
+# live stick's install window (installer/wizard) shows its pages from it,
+# then runs the install with --answers. What the steps say on the way
+# goes to stderr; only the JSON is on stdout.
+describe() {
+    local name host row disk size model tran hotplug mounts module dep bytes
+    local all_hosts='[]' all_disks='[]' all_modules='[]' locked='[]' best='' best_score=-1 score facts
+    command -v jq >/dev/null || die "--describe needs jq, which this system doesn't have (the repo's own ISOs do)."
+    exec 3>&1 >&2
+
+    local uefi=false online=false
+    if [[ -d /sys/firmware/efi ]]; then uefi=true; fi
+    if online; then online=true; else ONLINE=0; fi
+
+    find_repo
+    copy_source
+    detect_hardware
+    while IFS= read -r name; do
+        HOST=$name
+        facts=$(host_eval 'builtins.toJSON { inherit (v) isLaptop cpu gpus username userDescription timeZone defaultLocale disk disabledModules consoleKeyMap keyboardLayout keyboardVariant keyboardModel sshAuthorizedKeys; }') || {
+            warn "hosts/$name/variables.nix doesn't evaluate: left out."
+            continue
+        }
+        score=$(host_score "$name")
+        if ((score > best_score)); then best=$name best_score=$score; fi
+        all_hosts=$(jq -c --arg name "$name" --arg description "$(describe_host "$name")" --argjson score "$score" --argjson facts "$facts" \
+            '. + [{ name: $name, description: $description, score: $score } + $facts]' <<<"$all_hosts")
+    done < <(list_hosts)
+    [[ $all_hosts != '[]' ]] || die "This copy has no machine in hosts/ whose variables.nix evaluates."
+
+    # Which modules can't be installed here (the secrets without the age
+    # key), from a machine's point of view: any, the rule is the same.
+    HOST=$best
+    find_age_key
+    find_personal_secrets
+    unmount_scans
+    parse_imports "$CONFIG_DIR/modules/default.nix" "" "System"
+    parse_imports "$CONFIG_DIR/modules/home/default.nix" "home/" "Home (home-manager)"
+    load_descriptions
+    local core=''
+    if [[ -f $CONFIG_DIR/installer/core-modules.nix ]]; then core=$'\n'$(core_modules)$'\n'; fi
+    for module in "${MOD_KEYS[@]}"; do
+        dep=$(tr ' ' '\n' <<<"${MODULE_NEEDS[$module]-}" | jq -Rnc '[inputs | select(. != "")]')
+        all_modules=$(jq -c --arg key "$module" --arg group "${MOD_GROUP[$module]}" --arg description "${MOD_DESC[$module]-}" \
+            --argjson needs "$dep" --argjson required "$(is_required "$module" && echo true || echo false)" \
+            --argjson core "$([[ $core == *$'\n'"$module"$'\n'* ]] && echo true || echo false)" \
+            '. + [{ key: $key, group: $group, description: $description, needs: $needs, required: $required, core: $core }]' <<<"$all_modules")
+    done
+    if [[ -z $AGE_KEY && -n $RECIPIENTS && -n ${MOD_FILE[$SECRETS_MODULE]-} ]]; then
+        locked=$(dependents_of "$SECRETS_MODULE" | jq -Rnc '[inputs]')
+    fi
+
+    scan_disks
+    for row in "${DISK_ROWS[@]}"; do
+        IFS=$SEP read -r disk size model tran hotplug mounts <<<"$row"
+        bytes=$(lsblk -dnbo SIZE "$disk" 2>/dev/null) || bytes=0
+        all_disks=$(jq -c --arg device "$disk" --arg size "$size" --arg model "$model" --arg transport "$tran" \
+            --arg inUse "$mounts" --arg contents "$(disk_contents "$disk")" --arg health "$(disk_health "$disk")" \
+            --argjson bytes "${bytes:-0}" --argjson removable "$([[ $tran == usb || $hotplug == 1 ]] && echo true || echo false)" \
+            --argjson holdsConfig "$([[ $disk == "$SOURCE_DISK" ]] && echo true || echo false)" \
+            '. + [{ device: $device, size: $size, bytes: $bytes, model: $model, transport: $transport, removable: $removable,
+                    inUse: $inUse, contents: $contents, health: $health, holdsConfig: $holdsConfig }]' <<<"$all_disks")
+    done
+
+    local gpus buses='{}' vendor
+    gpus=$(tr ' ' '\n' <<<"$DETECTED_GPUS" | jq -Rnc '[inputs | select(. != "")]')
+    for vendor in "${!DETECTED_BUS_IDS[@]}"; do
+        buses=$(jq -c --arg vendor "$vendor" --arg id "${DETECTED_BUS_IDS[$vendor]}" '.[$vendor] = $id' <<<"$buses")
+    done
+    jq -n --arg source "$SOURCE_DESC" --arg sourceDetails "$(describe_repo "$SOURCE_DIR")" \
+        --argjson uefi "$uefi" --argjson online "$online" \
+        --argjson stick "$([[ -e $STICK_MARK ]] && echo true || echo false)" \
+        --argjson coreInstall "$(core_install && echo true || echo false)" \
+        --argjson ramMib "$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)" \
+        --argjson laptop "$( ((DETECTED_LAPTOP)) && echo true || echo false)" \
+        --arg cpu "$DETECTED_CPU" --argjson gpus "$gpus" --argjson gpuBusIds "$buses" --arg maker "$DETECTED_MAKER" \
+        --arg suggested "$best" --argjson hosts "$all_hosts" --argjson modules "$all_modules" --argjson locked "$locked" \
+        --argjson disks "$all_disks" \
+        --argjson needsAgeKey "$([[ -n $RECIPIENTS ]] && echo true || echo false)" --arg ageKey "$AGE_KEY_FROM" \
+        --arg tokens "$PERSONAL_FOUND" \
+        --argjson timeZones "$(zones | jq -Rnc '[inputs]')" --argjson locales "$(locales | jq -Rnc '[inputs]')" \
+        '{ source: $source, sourceDetails: $sourceDetails, uefi: $uefi, online: $online, stick: $stick, coreInstall: $coreInstall,
+           ramMib: $ramMib,
+           hardware: { laptop: $laptop, cpu: $cpu, gpus: $gpus, gpuBusIds: $gpuBusIds, maker: $maker },
+           suggestedHost: $suggested, hosts: $hosts, modules: $modules, lockedModules: $locked, disks: $disks,
+           needsAgeKey: $needsAgeKey, ageKey: $ageKey, tokens: $tokens, timeZones: $timeZones, locales: $locales }' >&3
+    rm -f "$WORK/age-key.txt"
+}
+
 main() {
     parse_args "$@"
     setup
+    if ((DESCRIBE)); then
+        describe
+        exit 0
+    fi
     printf '%sFresh SuccubiOS install.%s Questions first; nothing is written to any disk until you type YES.\n' "$BOLD" "$RESET"
     if ((DRY_RUN)); then info "Dry run: it stops before touching any disk."; fi
 
@@ -2532,6 +3106,7 @@ main() {
     choose_host
     choose_user
     check_machine
+    given_keyboard
     choose_remote_access
     use_host_keymap
     find_age_key
@@ -2542,22 +3117,31 @@ main() {
 
     load_modules
     init_selection
-    pick_modules
+    if ((UNATTENDED)); then given_modules; else pick_modules; fi
     apply_modules
     choose_builder
+    find_deferred
     if ((!DRY_RUN)); then
         step "Passwords"
-        USER_HASH=$(new_password "Password for $USERNAME")
-        if confirm "Same password for root (only used for console fallback logins)?" y; then
+        USER_HASH=$(Q=password new_password "Password for $USERNAME")
+        if ((UNATTENDED)) && [[ -n ${GIVEN[rootPassword]+x} ]]; then
+            ROOT_HASH=$(Q=rootPassword new_password "Password for root")
+        elif ((UNATTENDED)) || confirm "Same password for root (only used for console fallback logins)?" y; then
             ROOT_HASH=$USER_HASH
         else
             ROOT_HASH=$(new_password "Password for root")
         fi
+        # Before anything is wiped, not when disko asks for it.
+        if ((UNATTENDED)) && [[ -z ${GIVEN[luksPassphrase]-} ]]; then
+            die "The answers file has no \"luksPassphrase\" for the disk, and nobody is here to ask."
+        fi
     fi
     until evaluate; do
+        ((!UNATTENDED)) || die "Aborted: the configuration doesn't evaluate ($WORK/eval.log has all of it). Nothing was written to any disk."
         confirm "Change the modules and evaluate again?" y || die "Aborted: the configuration doesn't evaluate. The patched copy is in $CONFIG_DIR."
         pick_modules
         apply_modules
+        find_deferred
     done
     hardware_notes
     show_summary

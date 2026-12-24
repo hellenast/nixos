@@ -23,7 +23,10 @@ let
   # saved against. `overridden`: the settings this machine's variables.nix
   # sets itself (the desktop's empty sshAuthorizedKeys), which no user.json
   # can change.
-  hostVariables = import (../../hosts + "/${hostname}/variables.nix");
+  # (A system with no folder in hosts/, the install stick's live session,
+  # has none of its own: installer/live.nix.)
+  hostFile = ../../hosts + "/${hostname}/variables.nix";
+  hostVariables = if builtins.pathExists hostFile then import hostFile else { };
   applied = pkgs.writeText "succubios-user.json" (builtins.toJSON {
     inherit username userDescription timeZone defaultLocale sshAuthorizedKeys;
     overridden = builtins.filter (key: hostVariables ? ${key}) keys;

@@ -15,6 +15,8 @@ ColumnLayout {
 
     StyledText {
         text: {
+            if (SuccubiUpdates.setup > 0)
+                return SuccubiUpdates.deploying ? "Finishing the install..." : "The install isn't finished";
             if (SuccubiUpdates.deploying)
                 return "Deploying...";
             if (SuccubiUpdates.pending === 0)
@@ -24,6 +26,17 @@ ColumnLayout {
             return SuccubiUpdates.count === 1 ? "1 commit not deployed here" : `${SuccubiUpdates.count} commits not deployed here`;
         }
         font: Tokens.font.body.medium
+    }
+
+    // A machine just installed, before its first deploy is done.
+    StyledText {
+        Layout.maximumWidth: 420
+        visible: SuccubiUpdates.setup > 0
+        wrapMode: Text.Wrap
+        text: SuccubiUpdates.deploying
+            ? `Downloading the rest of this machine: ${SuccubiUpdates.setup} modules beyond the core. A notification says when it's done.`
+            : `${SuccubiUpdates.setup} of this machine's modules are still to be downloaded. It starts by itself once online; Deploy starts it now.`
+        color: Colours.palette.m3onSurfaceVariant
     }
 
     Repeater {

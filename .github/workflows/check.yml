@@ -269,6 +269,13 @@ jobs:
       - name: Test Millennium's links
         run: nix build --no-link -L .#checks.x86_64-linux.millennium-links
 
+      # The step that finishes an install, in a small VM: the deploy it
+      # starts has to outlive it (tests/first-boot.nix). Nothing is built
+      # in there, so it takes seconds once the VM is up; without KVM on
+      # the runner it's only slower.
+      - name: Test a new machine's first deploy
+        run: nix build --no-link -L .#checks.x86_64-linux.first-boot
+
       # The same tests once more, with bash writing down what it runs
       # (tests/coverage.sh): which lines of the scripts the tests reach.
       # The totals and the functions no test runs go on the run's summary

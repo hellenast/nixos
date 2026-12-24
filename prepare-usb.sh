@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Makes a USB stick for installing any machine in hosts/ from scratch
 # (docs/installing.md). Any stick with room for the ISO and a bit more:
-#   partitions 1-2  the installer ISO (boots in UEFI and BIOS mode). With
-#                   Nix around (NixOS or not), the one this repo builds
-#                   (installer/iso.nix), which has a `fresh-install`
-#                   command; without it, or with --download, NixOS's own
-#                   minimal ISO, downloaded; --iso writes another one.
+#   partitions 1-2  the installer ISO (boots in UEFI and BIOS mode): this
+#                   repo's live one (installer/live.nix), the desktop
+#                   itself to look around in, with a window that installs
+#                   it, in minutes and without internet. With Nix around
+#                   (NixOS or not) it's built here; without, or with
+#                   --release, it's downloaded from the repo's releases on
+#                   GitHub. --minimal is the small text-only one instead,
+#                   which downloads what it installs: built here
+#                   (installer/iso.nix, with a `fresh-install` command),
+#                   or without Nix, or with --download, NixOS's own.
+#                   --iso writes another one.
 #   partition 3     FAT32 "NIXCFG", the rest of the stick: this repo (working
 #                   tree and .git) with the age key next to flake.nix, which
 #                   fresh-install.sh finds and installs. And an empty
@@ -27,6 +33,9 @@
 #   --vm DIR       the two ISOs for a virtual machine, in DIR, instead
 #   --folder DIR   the ISO and NIXCFG's files, in DIR, instead
 #   --iso FILE     write this ISO instead of building or downloading one
+#   --release      download the live ISO from the repo's releases instead
+#                  of building it
+#   --minimal      the small text-only ISO instead of the live one
 #   --download     download NixOS's minimal ISO even with Nix around
 #   --key FILE     the age key to put on it (default: /var/lib/sops-nix/key.txt)
 #   --no-key       leave the age key off
@@ -41,7 +50,10 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 KEY=/var/lib/sops-nix/key.txt
 MIN_CONFIG_MIB=256 # the repo takes a few MiB; FAT32 wants some room anyway
 
-ISO='' DOWNLOAD=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR='' FOLDER=''
+# Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
+RELEASE_URL=${SUCCUBIOS_RELEASE_URL:-https://github.com/hellenast/succubi-os/releases/download/live-iso}
+
+ISO='' DOWNLOAD=0 RELEASE=0 MINIMAL=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR='' FOLDER=''
 
 die() {
     echo "!! $*" >&2
@@ -58,6 +70,8 @@ while (($#)); do
             shift
             ;;
         --download) DOWNLOAD=1 ;;
+        --release) RELEASE=1 ;;
+        --minimal) MINIMAL=1 ;;
         --key)
             KEY=${2-}
             [[ -f $KEY ]] || die "--key needs the age key's file."
@@ -132,17 +146,96 @@ need() {
 # Sets ISO.
 get_iso() {
     if [[ -n $ISO ]]; then return 0; fi
-    if [[ -n $NIX ]] && ((!DOWNLOAD)); then
-        echo "==> Building the installer ISO from $REPO (the first time: ~75 MiB of downloads, a few minutes)"
-        local out isos
-        out=$(nix_cmd build --no-link --print-out-paths "path:$REPO#installer-iso")
+    local out isos attr=installer-iso
+    if ((RELEASE)); then
+        download_release "$1" || die "Couldn't get the live ISO from $RELEASE_URL (offline, or none published yet). Without --release it's built here."
+    elif [[ -n $NIX ]] && ((!DOWNLOAD)); then
+        if ((MINIMAL)); then
+            attr=installer-iso-minimal
+            echo "==> Building the minimal installer ISO from $REPO (the first time: ~75 MiB of downloads, a few minutes)"
+        else
+            echo "==> Building the live ISO from $REPO: the desktop of every machine in hosts/, and an ISO of"
+            echo "    about 6 GiB. What this machine's own system doesn't already have is downloaded (up to"
+            echo "    some 15 GiB), and packing it takes ten minutes or so. --release downloads it ready-made;"
+            echo "    --minimal builds the small text-only one."
+        fi
+        out=$(nix_cmd build --no-link --print-out-paths "path:$REPO#$attr")
         isos=("${out%%$'\n'*}"/iso/*.iso)
         ISO=${isos[0]}
         [[ -f $ISO ]] || die "The build produced no ISO."
-    else
+    elif ((MINIMAL || DOWNLOAD)); then
         if [[ -z $NIX ]]; then echo "==> No Nix here, so NixOS's own installer ISO it is (without the fresh-install command)"; fi
         download_iso "$1"
+    elif ! download_release "$1"; then
+        echo "==> No live ISO to download from $RELEASE_URL (offline, or none published yet):"
+        echo "    NixOS's own installer ISO it is (text only, without the fresh-install command)"
+        download_iso "$1"
     fi
+}
+
+# download_release DIR — this repo's live ISO, from its releases on
+# GitHub, into DIR. A release's files can't be larger than 2 GiB, so it's
+# there in parts, with a list of them and their SHA-256 (the ISO's own
+# first): each part is checked, then the whole. One already there with
+# the right checksum is reused, and so are parts a run that stopped left.
+# Fails, with nothing said, when there's no list to download.
+download_release() {
+    local dir=$1 name=succubios-live-x86_64-linux.iso list sha part part_sha commit here
+    local -a parts=()
+    need curl sha256sum
+    [[ $(uname -m) == x86_64 ]] || return 1
+    list=$(curl -fsSL --retry 3 "$RELEASE_URL/$name.sha256" 2>/dev/null) || return 1
+    sha=$(awk -v name="$name" '$2 == name { print $1 }' <<<"$list")
+    [[ $sha =~ ^[0-9a-f]{64}$ ]] || die "Unexpected list of parts at $RELEASE_URL/$name.sha256."
+    as_user mkdir -p "$dir"
+    ISO=$dir/$name
+    # The commit it was built from: an install copies from the stick what
+    # still matches the repo on it, and downloads the rest.
+    commit=$(awk '$1 == "#" && $2 == "commit" { print $3 }' <<<"$list")
+    here=$(as_user git -C "$REPO" rev-parse HEAD 2>/dev/null) || here=''
+    if [[ -n $commit && -n $here && $commit != "$here" ]]; then
+        echo "    The published ISO was built from commit ${commit:0:7}, and this copy of the repo is at ${here:0:7}:"
+        echo "    an install downloads what changed between the two, so it needs to be online."
+    fi
+    if [[ -f $ISO ]] && sha256sum "$ISO" | grep -q "^$sha "; then
+        echo "==> $name already downloaded"
+        return 0
+    fi
+    while read -r part_sha part; do
+        [[ $part == "$name".part* && $part_sha =~ ^[0-9a-f]{64}$ ]] || continue
+        parts+=("$dir/$part")
+        if [[ -f $dir/$part ]] && sha256sum "$dir/$part" | grep -q "^$part_sha "; then continue; fi
+        echo "==> Downloading $part"
+        as_user curl -fL --retry 3 --progress-bar -o "$dir/$part.tmp" "$RELEASE_URL/$part" || die "The download failed; run this again to carry on."
+        sha256sum "$dir/$part.tmp" | grep -q "^$part_sha " || {
+            rm -f "$dir/$part.tmp"
+            die "$part doesn't match its SHA-256; run this again to download it once more."
+        }
+        mv "$dir/$part.tmp" "$dir/$part"
+    done <<<"$list"
+    ((${#parts[@]})) || die "The list at $RELEASE_URL/$name.sha256 names no parts."
+    echo "==> Joining the ${#parts[@]} parts"
+    # shellcheck disable=SC2016 # expanded by the shell it starts, not this one
+    as_user bash -c 'out=$1; shift; cat "$@" >"$out.part"' _ "$ISO" "${parts[@]}"
+    sha256sum "$ISO.part" | grep -q "^$sha " || {
+        rm -f "$ISO.part"
+        die "The joined ISO doesn't match its SHA-256; run this again."
+    }
+    mv "$ISO.part" "$ISO"
+    rm -f "${parts[@]}"
+}
+
+# how_to_start ISO_NAME INDENT — what to do once the stick (or the VM) has
+# started from that ISO.
+how_to_start() {
+    case $1 in
+        succubios-live*)
+            echo "$2The desktop starts, with a window to install it from (also in the launcher:"
+            echo "$2Install SuccubiOS). In a terminal, \`sudo fresh-install\` asks the same."
+            ;;
+        succubios-installer*) echo "$2  sudo fresh-install" ;;
+        *) return 1 ;;
+    esac
 }
 
 # download_iso DIR — the latest minimal ISO of the NixOS release the flake
@@ -334,10 +427,8 @@ prepare_vm() {
     echo "Done. Make a VM with UEFI firmware (Hyper-V: generation 2, Secure Boot off;"
     echo "VirtualBox: Enable EFI; virt-manager: OVMF), 8 GB of RAM or more and a disk"
     echo "of 64 GB or more, with two CD/DVD drives: ${iso_name:-the installer ISO} first,"
-    echo "nixcfg.iso second. Boot it, then run:"
-    if [[ $iso_name == succubios-installer* ]]; then
-        echo "  sudo fresh-install"
-    else
+    echo "nixcfg.iso second. Boot it, then:"
+    if ! how_to_start "$iso_name" ""; then
         echo "  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh"
     fi
     echo "After changing the repo: bash $0 --vm $VM_DIR --config-only"
@@ -361,10 +452,8 @@ prepare_folder() {
     echo "     writes ISOs: dd, GNOME Disks, balenaEtcher, Rufus (in DD mode)."
     echo "  2. Copy succubi-os/ and personal-secrets/ to the top of a second stick, FAT32 or exFAT,"
     echo "     labelled NIXCFG$( [[ -f $FOLDER/succubi-os/key.txt ]] && echo ' (succubi-os/key.txt is the age key: keep it safe)')."
-    echo "  3. Boot the first stick (UEFI) with both plugged in, then run:"
-    if [[ $ISO_NAME == succubios-installer* ]]; then
-        echo "       sudo fresh-install"
-    else
+    echo "  3. Boot the first stick (UEFI) with both plugged in, then:"
+    if ! how_to_start "$ISO_NAME" "     "; then
         echo "       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh"
     fi
     echo "After changing the repo: bash $0 --folder $FOLDER --config-only"
@@ -504,10 +593,8 @@ echo "    Written correctly."
 
 lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
 echo
-echo "Done. Boot the machine from the stick (UEFI), then run:"
-if [[ ${ISO##*/} == succubios-installer* ]]; then
-    echo "  sudo fresh-install"
-else
+echo "Done. Boot the machine from the stick (UEFI), then:"
+if ! how_to_start "${ISO##*/}" ""; then
     # A stock ISO has no fresh-install command, and holds the stick's whole
     # disk while running, so NIXCFG only mounts through a loop device over
     # that disk, at the partition's offset.

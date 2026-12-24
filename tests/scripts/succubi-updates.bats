@@ -20,7 +20,16 @@ field() { jq -r "$1" "$status_file"; }
 @test "succubi-updates: nothing to deploy" {
     run "$updates"
     [ "$status" -eq 0 ]
-    [ "$(cat "$status_file")" = '{"count":0,"commits":[],"deploying":false,"dirty":false,"drive":{"added":[],"changed":[],"removed":[]}}' ]
+    [ "$(cat "$status_file")" = '{"count":0,"commits":[],"deploying":false,"dirty":false,"drive":{"added":[],"changed":[],"removed":[]},"setup":0}' ]
+}
+
+@test "succubi-updates: a machine running its core only says how many modules are still to come" {
+    mkdir -p "$FAKE_RUN/current-system/etc/succubios"
+    printf 'apps/steam.nix\ngaming/vr.nix\n' >"$FAKE_RUN/current-system/etc/succubios/setup-pending"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .setup)" = 2 ]
+    [ "$(field .count)" = 0 ]
 }
 
 @test "succubi-updates: local commits since the running system, newest first" {

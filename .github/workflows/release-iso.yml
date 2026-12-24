@@ -1,0 +1,101 @@
+# Builds the install stick's live ISO (installer/live.nix: the desktop
+# itself to look around in, with a window that installs it) and publishes
+# it as the "live-iso" release, which prepare-usb.sh --release and
+# prepare-usb.ps1 download. Windows can't build it, and on Linux the build
+# wants Nix and some 15 GiB of downloads.
+#
+# A release's files can't be larger than 2 GiB and the ISO is about 6, so
+# it's published in parts, with a list of them (the ISO's SHA-256 first,
+# then each part's): the scripts check every part, join them and check
+# the whole.
+#
+# One release, replaced each time: its address stays the same. Started by
+# hand (Actions → Release the live ISO → Run workflow), and after every
+# weekly bump of the flake's inputs lands on main, since that's when
+# nearly everything in the ISO changes.
+name: Release the live ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [flake.lock]
+
+permissions:
+  contents: write
+
+# A newer run makes the older one's ISO stale before it's published.
+concurrency:
+  group: release-iso
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build and publish the live ISO
+    runs-on: ubuntu-24.04
+    # Three machines' desktops (their cores) are fetched or built, then
+    # packed: an hour or two, most of it on the first run.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner's free disk, pooled into a big /nix (check.yml's build
+      # job has the reasoning): the ISO's contents and the ISO itself
+      # take some 35 GiB.
+      - uses: wimpysworld/nothing-but-nix@v12
+        with:
+          hatchet-protocol: cleave
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            build-dir = /nix/build
+            log-lines = 200
+
+      # Before anything is published: that the ISO holds all an install
+      # needs, for a machine it has never seen, with no network
+      # (tests/offline-install.sh). It builds what the ISO is then packed
+      # from, so the build below finds it done.
+      - name: Check that an install needs nothing the ISO lacks
+        run: bash tests/offline-install.sh
+
+      - name: Build the ISO
+        run: nix build .#installer-iso --out-link live-iso
+
+      # split's numbered parts (.part00, .part01, ...) sort in the order
+      # they're joined in.
+      - name: Split it into parts
+        run: |
+          iso=$(echo live-iso/iso/*.iso)
+          name=$(basename "$iso")
+          mkdir /nix/build/release
+          split --bytes=1900M --numeric-suffixes --suffix-length=2 "$iso" "/nix/build/release/$name.part"
+          cd /nix/build/release
+          {
+            echo "# commit $GITHUB_SHA"
+            echo "$(sha256sum < "$GITHUB_WORKSPACE/$iso" | cut -d' ' -f1)  $name"
+            sha256sum "$name".part*
+          } > "$name.sha256"
+          cat "$name.sha256"
+          ls -lh
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          size=$(du -hL --apparent-size live-iso/iso/*.iso | cut -f1)
+          {
+            echo "The install stick's live ISO, built from ${GITHUB_SHA::7}: SuccubiOS itself to look around in, with a window that installs it."
+            echo
+            echo "It's $size, in parts of at most 1.9 GiB. \`prepare-usb.sh --release\` (Linux) and \`prepare-usb.ps1\` (Windows) download them, check them, join them and write the stick; docs/installing.md has the rest. By hand:"
+            echo
+            echo '```'
+            echo 'cat succubios-live-x86_64-linux.iso.part* > succubios-live-x86_64-linux.iso'
+            echo 'sha256sum succubios-live-x86_64-linux.iso   # the first line of the .sha256 file'
+            echo '```'
+          } > notes.md
+          # The old one goes first, tag and all: the tag follows the commit.
+          gh release delete live-iso --yes --cleanup-tag || true
+          gh release create live-iso /nix/build/release/* \
+            --target "$GITHUB_SHA" --title "Live ISO" --notes-file notes.md --latest=false

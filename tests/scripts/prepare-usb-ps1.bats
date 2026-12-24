@@ -216,3 +216,65 @@ partition 2 offline: False' ]
     [ "$status" -eq 0 ]
     [ "$output" = "returned []" ]
 }
+
+# --- the live ISO, from the repo's releases -------------------------------
+
+# live_iso: the script's own Get-LiveIso, writing to $T/out, with a folder
+# ($T/release) for GitHub: what it would download is copied from there.
+live_iso() {
+    FILE=$repo/prepare-usb.ps1 RELEASE=$T/release OUT=$T/out run pwsh -NoProfile -Command '
+        $ErrorActionPreference = "Stop"
+        $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
+        $function = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Get-LiveIso" }, $true)
+        Invoke-Expression $function.Extent.Text
+        function Step([string]$Message) { Write-Host "==> $Message" }
+        function Die([string]$Message) { Write-Host "!! $Message"; exit 1 }
+        function Fetch-Text([string]$Url) { Get-Content -Raw (Join-Path $env:RELEASE (Split-Path -Leaf $Url)) }
+        function Fetch-File([string]$Url, [string]$Path) { Copy-Item (Join-Path $env:RELEASE (Split-Path -Leaf $Url)) $Path }
+        $ReleaseUrl = "https://example.org/live-iso"
+        $path = Get-LiveIso $env:OUT
+        if ($path) { Write-Host "got: $path" } else { Write-Host "none" }
+    '
+}
+
+release() {
+    local name=succubios-live-x86_64-linux.iso
+    mkdir -p "$T/release"
+    head -c 5000 /dev/urandom >"$T/whole.iso"
+    split -b 2000 -d -a 2 "$T/whole.iso" "$T/release/$name.part"
+    (
+        cd "$T/release"
+        echo "# commit 0123456789abcdef0123456789abcdef01234567"
+        echo "$(sha256sum <"$T/whole.iso" | cut -d' ' -f1)  $name"
+        sha256sum "$name".part*
+    ) >"$T/release/$name.sha256"
+}
+
+@test "the live ISO: downloaded in parts, each checked, and joined" {
+    release
+    live_iso
+    [ "$status" -eq 0 ]
+    [[ $output == *"Joining the 3 parts"* ]]
+    [[ $output == *"got: $T/out/succubios-live-x86_64-linux.iso"* ]]
+    cmp "$T/whole.iso" "$T/out/succubios-live-x86_64-linux.iso"
+    [ -z "$(find "$T/out" -name '*.part*')" ]
+
+    live_iso
+    [[ $output == *"already downloaded"* ]]
+}
+
+@test "the live ISO: a part that isn't what the list says stops it" {
+    release
+    echo damaged >"$T/release/succubios-live-x86_64-linux.iso.part01"
+    live_iso
+    [ "$status" -eq 1 ]
+    [[ $output == *"part01 doesn't match its SHA-256"* ]]
+    [ ! -e "$T/out/succubios-live-x86_64-linux.iso" ]
+}
+
+@test "the live ISO: with nothing published there's none, and NixOS's own is next" {
+    mkdir "$T/release"
+    live_iso
+    [ "$status" -eq 0 ]
+    [[ $output == *none* ]]
+}

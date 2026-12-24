@@ -84,6 +84,24 @@ recount lock=free" ]
     [[ $(order) == *"deploy switch"* ]]
 }
 
+# --- the first deploy of a machine installed with its core only ------
+
+@test "deploy-from-bar: --setup rebuilds without pulling, and says the install is finished" {
+    run "$bar" --setup
+    [ "$status" -eq 0 ]
+    [ "$(order)" = "deploy switch bar=1 deploying=true
+recount lock=free
+notify -a SuccubiOS -i succubus The install is finished Everything this machine was set up with is here now." ]
+}
+
+@test "deploy-from-bar: --setup that fails says nothing: whoever started it tries again" {
+    DEPLOY_RC=1 run "$bar" --setup
+    [ "$status" -eq 1 ]
+    [[ $(order) != *notify* ]]
+    [[ $(order) == *"recount lock=free" ]]
+    [ "$(jq -r .deploying "$state/status.json")" = false ]
+}
+
 # --- only wallpapers waiting -----------------------------------------
 
 drive_only() {

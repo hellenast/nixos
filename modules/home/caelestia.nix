@@ -76,9 +76,13 @@ let
   # and SIGUSR1 makes every open kitty read its config again. Its process
   # is named .kitty-wrapped (the nixpkgs wrapper). "off" with no file
   # there does nothing, so the shell starting with game mode off doesn't
-  # make every kitty reload.
+  # make every kitty reload. The config folder is looked up when it runs,
+  # not written in here: with the user's home in it, the script, and the
+  # shell package it's patched into, would be different for every
+  # username, and an install for someone else would build the shell again
+  # instead of copying it from the stick (installer/live.nix).
   kittyGameMode = pkgs.writeShellScript "kitty-game-mode" ''
-    conf="${config.xdg.configHome}/kitty/game-mode.conf"
+    conf="''${XDG_CONFIG_HOME:-$HOME/.config}/kitty/game-mode.conf"
     if [ "$1" = on ]; then
       echo "background_opacity 1.0" > "$conf"
     else

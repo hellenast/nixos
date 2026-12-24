@@ -13,10 +13,10 @@ flake.nix            inputs, and one configuration per machine in hosts/
 user.json            who uses the machines: username, name, time zone, language, SSH keys
 variables.nix        what else every machine shares: cursor, first wallpaper
 hosts/<name>/        each machine: its variables.nix and hardware-configuration.nix
-prepare-usb.sh       makes the install stick: installer ISO + this repo + the age key (or, with --vm, two ISOs for a VM; with --folder, the files in a folder)
+prepare-usb.sh       makes the install stick: the live ISO + this repo + the age key (or, with --vm, two ISOs for a VM; with --folder, the files in a folder)
 prepare-usb.ps1      the same, from Windows
-fresh-install.sh     from-scratch install, run from that stick (`sudo fresh-install`)
-installer/           the installer ISO (nix build .#installer-iso)
+fresh-install.sh     from-scratch install, run from that stick: by its install window, or `sudo fresh-install`
+installer/           the stick's ISOs: the live desktop with its install window (nix build .#installer-iso), and a minimal text one
 secrets/             sops-encrypted secrets (safe to commit)
 modules/
   default.nix        the list of system modules

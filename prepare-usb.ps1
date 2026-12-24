@@ -5,12 +5,14 @@ Makes the install stick from Windows, as prepare-usb.sh does from Linux
 
 .DESCRIPTION
 The stick gets:
-  partitions 1-2  NixOS's own minimal installer ISO, downloaded from nixos.org
-                  (the release the flake follows) and checked against its
-                  SHA-256. Windows can't build the repo's own ISO, so there's
-                  no `fresh-install` command on it: the script says what to
-                  type instead. -Iso writes another one (say, the repo's ISO
-                  built on a Linux machine).
+  partitions 1-2  this repo's live ISO: the desktop itself to look around in,
+                  with a window that installs it, in minutes and without
+                  internet. Windows can't build it, so it's downloaded from
+                  the repo's releases on GitHub, in parts (about 6 GB in all),
+                  each checked against its SHA-256. When none is published,
+                  or with -Minimal, NixOS's own minimal installer ISO instead
+                  (text only; it downloads what it installs, and the script
+                  says what to type). -Iso writes another one.
   partition 3     FAT32 "NIXCFG" (at most 31 GiB, Windows' FAT32 limit): this
                   repo with the age key next to flake.nix, and an empty
                   personal-secrets folder for someone's own tokens (its
@@ -41,6 +43,8 @@ The folder for the ISO and NIXCFG's files, instead of a stick.
 An ISO file to write instead of downloading NixOS's.
 .PARAMETER AgeKey
 The age key (key.txt) to put on it. Default: asks; Enter goes without.
+.PARAMETER Minimal
+NixOS's own small text-only ISO instead of this repo's live one.
 .PARAMETER NoKey
 Leave the age key off, without asking.
 .PARAMETER ConfigOnly
@@ -56,6 +60,7 @@ param(
     [string]$AgeKey = '',
     [switch]$NoKey,
     [switch]$ConfigOnly,
+    [switch]$Minimal,
     # Set by the script itself when it starts again with administrator rights.
     [switch]$Elevated
 )
@@ -69,6 +74,8 @@ Set-StrictMode -Version 2
 $Repo = $PSScriptRoot
 # Where NixOS's own ISO fetches fresh-install.sh from, for the short way to
 # start the install the end of this script shows. A fork changes this.
+# Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
+$ReleaseUrl = 'https://github.com/hellenast/succubi-os/releases/download/live-iso'
 $ScriptUrl = 'https://raw.githubusercontent.com/hellenast/succubi-os/main/fresh-install.sh'
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
@@ -528,6 +535,91 @@ public static class NixcfgDisk {
 
 # --- The ISO ---
 
+# Fetch-Text URL: what's at URL, as text. Fetch-File URL PATH: the same,
+# into a file.
+function Fetch-Text([string]$Url) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $text = (Invoke-WebRequest -UseBasicParsing $Url).Content
+    if ($text -is [byte[]]) { $text = [Text.Encoding]::ASCII.GetString($text) }
+    return $text
+}
+function Fetch-File([string]$Url, [string]$Path) {
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+        & $curl.Source -fL --retry 3 --progress-bar -o $Path $Url
+        if ($LASTEXITCODE -ne 0) { Die 'The download failed; run this again to carry on.' }
+    } else {
+        Start-BitsTransfer -Source $Url -Destination $Path
+    }
+}
+
+# Get-LiveIso DIR: this repo's live ISO (the desktop itself, with a window
+# that installs it), from its releases on GitHub, into DIR. A release's
+# files can't be larger than 2 GiB, so it's there in parts, with a list of
+# them and their SHA-256 (the ISO's own first): each part is checked, then
+# the whole. One already there with the right checksum is reused, and so
+# are the parts a run that stopped left. Returns nothing when there's no
+# list to download (offline, or nothing published yet).
+function Get-LiveIso([string]$Dir) {
+    if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { return $null }
+    $name = 'succubios-live-x86_64-linux.iso'
+    try { $list = Fetch-Text "$ReleaseUrl/$name.sha256" } catch { return $null }
+    $sha = ''
+    $parts = @()
+    foreach ($line in ($list -split "`n")) {
+        $fields = -split $line.Trim()
+        if (@($fields).Count -ne 2 -or $fields[0] -notmatch '^[0-9a-f]{64}$') { continue }
+        if ($fields[1] -eq $name) { $sha = $fields[0] }
+        elseif ($fields[1] -like "$name.part*") { $parts += [pscustomobject]@{ Sha = $fields[0]; Name = $fields[1] } }
+    }
+    if (-not $sha -or $parts.Count -eq 0) { Die "Unexpected list of parts at $ReleaseUrl/$name.sha256." }
+    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    $path = Join-Path $Dir $name
+    if ((Test-Path $path) -and (Get-FileHash -Algorithm SHA256 $path).Hash -eq $sha) {
+        Step "$name already downloaded"
+        return $path
+    }
+    foreach ($part in $parts) {
+        $file = Join-Path $Dir $part.Name
+        if ((Test-Path $file) -and (Get-FileHash -Algorithm SHA256 $file).Hash -eq $part.Sha) { continue }
+        Step "Downloading $($part.Name) (of $($parts.Count) parts, up to 1.9 GB each)"
+        Fetch-File "$ReleaseUrl/$($part.Name)" "$file.tmp"
+        if ((Get-FileHash -Algorithm SHA256 "$file.tmp").Hash -ne $part.Sha) {
+            Remove-Item "$file.tmp"
+            Die "$($part.Name) doesn't match its SHA-256; run this again to download it once more."
+        }
+        Move-Item -Force "$file.tmp" $file
+    }
+    Step "Joining the $($parts.Count) parts"
+    $joined = [IO.File]::Create("$path.part")
+    try {
+        foreach ($part in $parts) {
+            $in = [IO.File]::OpenRead((Join-Path $Dir $part.Name))
+            try { $in.CopyTo($joined, 4MB) } finally { $in.Dispose() }
+        }
+    } finally {
+        $joined.Dispose()
+    }
+    if ((Get-FileHash -Algorithm SHA256 "$path.part").Hash -ne $sha) {
+        Remove-Item "$path.part"
+        Die "The joined ISO doesn't match its SHA-256; run this again."
+    }
+    Move-Item -Force "$path.part" $path
+    foreach ($part in $parts) { Remove-Item (Join-Path $Dir $part.Name) }
+    return $path
+}
+
+# Get-InstallerIso DIR: the ISO the stick boots, into DIR: the live one,
+# or NixOS's own when that's asked for (-Minimal) or there's none to get.
+function Get-InstallerIso([string]$Dir) {
+    if (-not $Minimal) {
+        $live = Get-LiveIso $Dir
+        if ($live) { return $live }
+        Step "No live ISO to download from $ReleaseUrl (offline, or none published yet): NixOS's own it is, text only"
+    }
+    return Get-Iso $Dir
+}
+
 # Get-Iso DIR: the latest minimal ISO of the NixOS release the flake follows,
 # into DIR, checked against its published SHA-256. One already there with the
 # right checksum is reused; older ones are removed.
@@ -537,10 +629,8 @@ function Get-Iso([string]$Dir) {
     if ($flake -match 'nixpkgs\.url\s*=\s*"github:nixos/nixpkgs/(nixos-[0-9a-z.]+)"') { $channel = $Matches[1] }
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
     $base = "https://channels.nixos.org/$channel/latest-nixos-minimal-$arch-linux.iso"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     try {
-        $sums = (Invoke-WebRequest -UseBasicParsing "$base.sha256").Content
-        if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
+        $sums = Fetch-Text "$base.sha256"
     } catch {
         Die "Couldn't reach $base.sha256 (offline?): $($_.Exception.Message)"
     }
@@ -554,13 +644,7 @@ function Get-Iso([string]$Dir) {
     }
     Step "Downloading $name (~1.5 GB) from $channel"
     $part = "$path.part"
-    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
-    if ($curl) {
-        & $curl.Source -fL --retry 3 --progress-bar -o $part $base
-        if ($LASTEXITCODE -ne 0) { Die 'The download failed; run this again to retry.' }
-    } else {
-        Start-BitsTransfer -Source $base -Destination $part
-    }
+    Fetch-File $base $part
     Step 'Checking its checksum'
     if ((Get-FileHash -Algorithm SHA256 $part).Hash -ne $sha) {
         Remove-Item $part
@@ -678,7 +762,7 @@ function Iso-Into([string]$Dir) {
         }
         return $name
     }
-    return Split-Path -Leaf (Get-Iso $Dir)
+    return Split-Path -Leaf (Get-InstallerIso $Dir)
 }
 
 # --- Files in a folder, to put on sticks by other means ---
@@ -698,8 +782,11 @@ if ($Folder) {
     Write-Host '  2. Copy succubi-os and personal-secrets to the top of a second stick, FAT32 or exFAT,'
     Write-Host '     labelled NIXCFG (Format... in Explorer, Volume label).'
     if ($key) { Write-Host '     succubi-os\key.txt is the age key: keep it safe.' }
-    Write-Host '  3. Boot the first stick (UEFI) with both plugged in, then run:'
-    if ($isoName -like 'succubios-installer*') {
+    Write-Host '  3. Boot the first stick (UEFI) with both plugged in, then:'
+    if ($isoName -like 'succubios-live*') {
+        Write-Host '       The desktop starts, with a window to install it from (also in the'
+        Write-Host '       launcher: Install SuccubiOS).'
+    } elseif ($isoName -like 'succubios-installer*') {
         Write-Host '       sudo fresh-install'
     } else {
         Write-Host '       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh'
@@ -735,8 +822,11 @@ if ($VM) {
     Get-ChildItem $VM -Filter '*.iso' | Format-Table Name, @{ n = 'MiB'; e = { [int]($_.Length / 1MB) } } -AutoSize | Out-Host
     Write-Host 'Done. Make a VM with UEFI firmware (Hyper-V: generation 2, Secure Boot off;'
     Write-Host 'VirtualBox: Enable EFI), 8 GB of RAM or more and a disk of 64 GB or more, with'
-    Write-Host "two CD/DVD drives: $isoName first, nixcfg.iso second. Boot it, then run:"
-    if ($isoName -like 'succubios-installer*') {
+    Write-Host "two CD/DVD drives: $isoName first, nixcfg.iso second. Boot it, then:"
+    if ($isoName -like 'succubios-live*') {
+        Write-Host '  The desktop starts, with a window to install it from (also in the launcher:'
+        Write-Host '  Install SuccubiOS).'
+    } elseif ($isoName -like 'succubios-installer*') {
         Write-Host '  sudo fresh-install'
     } else {
         Write-Host '  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh'
@@ -819,7 +909,7 @@ if ($Iso) {
     $isoPath = (Resolve-Path $Iso).Path
 } else {
     # Downloads are kept for the next stick.
-    $isoPath = Get-Iso (Join-Path $env:LOCALAPPDATA 'nixos-installer')
+    $isoPath = Get-InstallerIso (Join-Path $env:LOCALAPPDATA 'nixos-installer')
 }
 $isoBytes = (Get-Item $isoPath).Length
 $firstSector = New-Object byte[] 512
@@ -900,7 +990,11 @@ Remove-Stage
 Write-Host '    Written correctly.'
 
 Write-Host ''
-if ((Split-Path -Leaf $isoPath) -like 'succubios-installer*') {
+if ((Split-Path -Leaf $isoPath) -like 'succubios-live*') {
+    Write-Host 'Done. Boot the machine from the stick (UEFI): the desktop starts, with a window'
+    Write-Host 'to install it from (also in the launcher: Install SuccubiOS). Nothing on the'
+    Write-Host 'machine is touched before that window''s last button.'
+} elseif ((Split-Path -Leaf $isoPath) -like 'succubios-installer*') {
     Write-Host 'Done. Boot the machine from the stick (UEFI), then run:'
     Write-Host '  sudo fresh-install'
 } else {

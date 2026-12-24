@@ -457,6 +457,14 @@ let
       fi
 
       status=$(jq -cn --argjson deploying "$deploying" '{count: 0, commits: [], deploying: $deploying, dirty: false}')
+
+      # A machine just installed runs its core only, and its first deploy
+      # brings the rest (installer/first-boot.nix): how many modules that
+      # is, for the bar to say so. 0 on every system since.
+      setup=0
+      if [ -e /run/current-system/etc/succubios/setup-pending ]; then
+        setup=$(grep -c . /run/current-system/etc/succubios/setup-pending || true)
+      fi
       if [ -e "$repo/.git" ]; then
         # "<commit>" or, built with uncommitted changes, "<commit>-dirty".
         running=$(/run/current-system/sw/bin/nixos-version --configuration-revision 2> /dev/null || true)
@@ -511,7 +519,7 @@ let
           drive=$plan
         fi
       fi
-      status=$(echo "$status" | jq -c --argjson d "$drive" '. + {drive: $d}')
+      status=$(echo "$status" | jq -c --argjson d "$drive" --argjson setup "$setup" '. + {drive: $d, setup: $setup}')
 
       # Written in place, and only when it changed: the bar watches the file.
       if [ "$(cat "$state/status.json" 2> /dev/null)" != "$status" ]; then
@@ -526,7 +534,10 @@ let
   # --rebuild. Otherwise `succubi-pull` (git pull, rewrites on GitHub
   # included), then
   # `deploy`, which asks for the password through polkit's dialog, since
-  # there's no terminal. Says how it went in a notification, sent as
+  # there's no terminal. With --setup, as a new machine's first login runs
+  # it (installer/first-boot.nix): the rebuild that brings the modules the
+  # install left for later, without the pull, which is no part of an
+  # install. Says how it went in a notification, sent as
   # SuccubiOS with the system's logo (system/branding.nix); the output goes
   # to the journal (journalctl --user -t deploy-from-bar). Started by the
   # shell itself rather than as a systemd unit, so it's inside the graphical
@@ -540,6 +551,12 @@ let
       state="${updatesState}"
       mkdir -p "$state"
       exec > >(systemd-cat -t deploy-from-bar) 2>&1
+
+      rebuild=0 setup=0
+      case "''${1-}" in
+        --rebuild) rebuild=1 ;;
+        --setup) rebuild=1 setup=1 ;;
+      esac
 
       exec 9> "$state/deploy.lock"
       if ! flock -n 9; then
@@ -580,7 +597,7 @@ let
       # password, just drive-sync. Not with --rebuild: the settings
       # window's Deploy, after a change saved in ~/succubi-os that no count
       # shows (succubi-settings, system/settings.nix).
-      if [ "''${1-}" != --rebuild ] \
+      if [ "$rebuild" -eq 0 ] \
         && [ "$(jq -r '.count // 0' "$state/status.json" 2> /dev/null)" = 0 ] \
         && [ "$(jq -r '.dirty // false' "$state/status.json" 2> /dev/null)" = false ] \
         && [ -x /run/current-system/sw/bin/drive-sync ]; then
@@ -604,7 +621,7 @@ let
       fi
 
       # Nothing to pull into a ~/succubi-os without .git (deploy, above).
-      if [ -e "$repo/.git" ]; then
+      if [ "$setup" -eq 0 ] && [ -e "$repo/.git" ]; then
         if ! out=$(succubi-pull "$repo" 2>&1); then
           echo "$out"
           notify-send -a SuccubiOS -i succubus -u critical "Deploy: git pull failed" "$out"
@@ -615,7 +632,15 @@ let
 
       if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
         finish
-        notify-send -a SuccubiOS -i succubus "Deployed" "This machine runs the latest $where."
+        if [ "$setup" -eq 1 ]; then
+          notify-send -a SuccubiOS -i succubus "The install is finished" "Everything this machine was set up with is here now."
+        else
+          notify-send -a SuccubiOS -i succubus "Deployed" "This machine runs the latest $where."
+        fi
+      elif [ "$setup" -eq 1 ]; then
+        # Its caller tries again by itself, and says so when it gives up.
+        echo "The deploy that finishes the install failed."
+        exit 1
       else
         notify-send -a SuccubiOS -i succubus -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
         exit 1

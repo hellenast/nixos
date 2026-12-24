@@ -257,6 +257,21 @@ nix_host_eval() {
         'builtins.concatStringsSep "\n" [ v.username v.userDescription v.timeZone v.defaultLocale ]')
             nix_string username && nix_string userDescription && nix_string timeZone && nix_string defaultLocale
             ;;
+        v.keyboardLayout | v.keyboardVariant | v.keyboardModel) printf '%s' "$(nix_string "${expr#v.}" || true)" ;;
+        'builtins.toJSON {'*)
+            # --describe's question: the machine as one JSON object.
+            jq -cn --argjson isLaptop "$laptop" --arg cpu "$(nix_string cpu)" --arg disk "$(nix_string disk)" \
+                --arg gpus "$(nix_list gpus)" --arg disabledModules "$(nix_host_eval "$shared_file" "$host_file" v.disabledModules)" \
+                --arg keys "$(nix_list sshAuthorizedKeys)" --arg username "$(nix_string username)" \
+                --arg userDescription "$(nix_string userDescription)" --arg timeZone "$(nix_string timeZone)" \
+                --arg defaultLocale "$(nix_string defaultLocale)" --arg consoleKeyMap "$(nix_string consoleKeyMap)" \
+                --arg keyboardLayout "$(nix_string keyboardLayout)" --arg keyboardVariant "$(nix_string keyboardVariant || true)" \
+                --arg keyboardModel "$(nix_string keyboardModel || true)" \
+                'def lines: split("\n") | map(select(. != ""));
+                 { $isLaptop, $cpu, gpus: ($gpus | lines), $username, $userDescription, $timeZone, $defaultLocale, $disk,
+                   disabledModules: ($disabledModules | lines), $consoleKeyMap, $keyboardLayout, $keyboardVariant,
+                   $keyboardModel, sshAuthorizedKeys: ($keys | lines) }'
+            ;;
         v.keyboardLayout*)
             variant=$(nix_string keyboardVariant || true)
             printf '%s%s' "$(nix_string keyboardLayout)" "${variant:+ $variant}"
@@ -268,7 +283,8 @@ nix_host_eval() {
 # nix, for what the installer asks of it. Each kind of call has its own
 # name for $T/fail and $T/hook: nix-host (a machine's variables), nix-merge
 # (one JSON file over another), nix-inputs, nix-fetch, nix-toplevel (the
-# evaluation), nix-age, nix-disko, nix-git.
+# evaluation), nix-core (the core's evaluation), nix-build-core (the core
+# built into the new disk), nix-age, nix-disko, nix-git.
 fake_nix() {
     local expr='' kind arg
     local -a args=("$@")
@@ -277,6 +293,8 @@ fake_nix() {
         run*'nixpkgs#git'*) kind=git ;;
         build*'nixpkgs#age'*) kind=age ;;
         eval*nixosConfigurations*) kind=toplevel ;;
+        eval*coreSystems*) kind=core ;;
+        build*coreSystems*) kind=build-core ;;
         eval*') // builtins.fromJSON (builtins.readFile '*) kind=merge ;;
         eval*fetchTree*) kind=fetch ;;
         eval*builtins.attrNames*) kind=inputs ;;
@@ -309,6 +327,13 @@ fake_nix() {
         inputs) printf '%s' "${NIX_INPUTS-nixpkgs home-manager}" ;;
         fetch) printf /nix/store/fetched ;;
         toplevel) printf /nix/store/system.drv ;;
+        core) printf /nix/store/core.drv ;;
+        build-core)
+            # As `nix build --print-out-paths` into the new disk: what it
+            # copies and builds on stderr, the system's path on stdout.
+            printf "copying path '/nix/store/one' from 'auto'...\nbuilding '/nix/store/two.drv'...\n" >&2
+            echo /nix/store/core-system
+            ;;
         age)
             # A store path with age-keygen in it, as `nix build` prints.
             mkdir -p "$ROOTFS/nix/store/age/bin"

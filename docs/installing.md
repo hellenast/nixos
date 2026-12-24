@@ -15,12 +15,12 @@ My machine was originally installed without disk encryption; `modules/system/dis
    Copy them somewhere separate, or plan to reinstall Windows / regenerate the key / redo Waydroid apps from scratch.
 
    The nightly backup ([backups.md](backups.md)) already holds the home folder's own files, the age key and the Beeper bridges' data, but by design not games, downloads, the Windows VM's disk or Waydroid: check what it leaves out before relying on it for a reinstall, and that the backup's password is somewhere outside this machine.
-2. **Make the install stick** (below): the installer ISO, plus this repo and a copy of the age key. From Linux (NixOS or not) or from Windows; for a virtual machine, two ISO files instead ([In a virtual machine](#in-a-virtual-machine)).
+2. **Make the install stick** (below): the live ISO — this system itself, to look around in, with a window that installs it — plus this repo and a copy of the age key. From Linux (NixOS or not) or from Windows; for a virtual machine, two ISO files instead ([In a virtual machine](#in-a-virtual-machine)).
 3. Boot the machine from it, in UEFI mode.
 
 ## Making the install stick: `prepare-usb.sh`
 
-With the stick plugged into a machine that has this repo (any stick with room for the ~1.5 GB ISO and a bit more; everything on it is erased):
+With the stick plugged into a machine that has this repo (a stick of 8 GB or more: the live ISO is about 6; everything on it is erased):
 
 ```
 sudo bash ~/succubi-os/prepare-usb.sh
@@ -28,7 +28,11 @@ sudo bash ~/succubi-os/prepare-usb.sh
 
 It asks which USB drive to use (or takes it as an argument, e.g. `/dev/sdb`), then:
 
-1. Builds the installer ISO from this repo (`nix build .#installer-iso`, from `installer/iso.nix`): NixOS's minimal installer plus a `fresh-install` command, and compressed swap in RAM from boot. The first build downloads ~75 MiB and takes a couple of minutes. That takes Nix, which any Linux can have; without it (or with `--download`), it downloads NixOS's own minimal ISO instead, of the release the flake follows, checks it against its published SHA-256 and keeps it in `~/.cache/nixos-installer` for the next stick. That one has no `fresh-install` command ([below](#the-easy-way-fresh-installsh) for what to type instead).
+1. Gets the ISO. There are two, and the first is the default:
+   - **The live ISO** (`nix build .#installer-iso`, from `installer/live.nix`): this config's own desktop, running from the stick, with the install window ([below](#the-install-window)). It holds the core system of every machine in `hosts/`, so installing copies it from the stick: a few minutes, with no internet. With Nix around (any Linux can have it) it's built here: what the machine's own system doesn't already have is downloaded, up to some 15 GiB, and packing the ISO takes about ten minutes. Without Nix, or with `--release`, it's downloaded instead from the repo's releases on GitHub, where a workflow publishes it in parts (`.github/workflows/release-iso.yml`); each part is checked against its SHA-256, then the whole. That one was built from the commit the release names: when the repo on the stick has moved on since, an install downloads what changed.
+   - **The minimal ISO** (`--minimal`; `nix build .#installer-iso-minimal`, from `installer/iso.nix`): NixOS's text installer plus a `fresh-install` command, ~1.5 GB. For a machine with too little RAM to run a desktop from a stick (under 8 GB), or a small stick. It downloads everything it installs. Without Nix (or with `--download`) it's NixOS's own minimal ISO, of the release the flake follows, checked against its published SHA-256; that one has no `fresh-install` command ([below](#in-a-terminal-fresh-installsh) for what to type instead).
+
+   Downloads are kept in `~/.cache/nixos-installer` for the next stick.
 2. Writes it to the start of the stick, and makes the rest of the stick, whatever its size, a FAT32 partition labelled `NIXCFG`.
 3. Copies the repo there as it is now (working tree and `.git`, uncommitted changes included), with the age key from `/var/lib/sops-nix/key.txt` next to `flake.nix` (`--key FILE` takes it from elsewhere: a system that isn't this config doesn't have that file). Anyone holding the stick can read the key, so keep it safe; `--no-key` leaves it off.
 4. Makes an empty `personal-secrets/` folder next to it, for the tokens of whoever the machine is for (below).
@@ -43,7 +47,7 @@ From a clone of this repo (or its downloaded zip), in PowerShell:
 powershell -ExecutionPolicy Bypass -File prepare-usb.ps1
 ```
 
-It asks for administrator rights, lists the USB drives, and makes the same stick: NixOS's own minimal ISO (downloaded and checked like above, and kept in `%LOCALAPPDATA%\nixos-installer`; Windows can't build the repo's), then `NIXCFG` with the repo, the age key and `personal-secrets/`. It asks where the age key is (`-AgeKey FILE` says so up front, `-NoKey` goes without), and reads what it wrote back from the stick. The differences from the Linux one:
+It asks for administrator rights, lists the USB drives, and makes the same stick: the live ISO from the repo's releases (downloaded in parts and checked like above, and kept in `%LOCALAPPDATA%\nixos-installer`; Windows can't build it), or NixOS's own minimal ISO when no live one is published or with `-Minimal`; then `NIXCFG` with the repo, the age key and `personal-secrets/`. It asks where the age key is (`-AgeKey FILE` says so up front, `-NoKey` goes without), and reads what it wrote back from the stick. The differences from the Linux one:
 
 - `NIXCFG` stops at 31 GiB, the largest FAT32 partition Windows itself makes. The rest of a bigger stick stays unused.
 - It formats nothing through Windows: `NIXCFG`'s filesystem is made by the script and written like the ISO, since Windows often won't mount a partition on a stick that holds one (the reason `-ConfigOnly` can find no `NIXCFG` on a stick that has it: without `-ConfigOnly`, the whole stick is written again).
@@ -66,15 +70,35 @@ The folder gets the installer ISO (built or downloaded, as for a stick), `succub
 
 1. Write the ISO to a stick with any tool that writes ISOs: `dd`, GNOME Disks, balenaEtcher, Rufus (in DD mode).
 2. Copy `succubi-os/` and `personal-secrets/` to the top of a second stick, FAT32 or exFAT, labelled `NIXCFG`.
-3. Boot the first stick with both plugged in, and start the install as from a prepared stick: `sudo fresh-install` with the repo's ISO, `sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh` with NixOS's own (the second stick isn't held by the ISO, so a plain mount works).
+3. Boot the first stick with both plugged in, and start the install as from a prepared stick: the install window with the live ISO, `sudo fresh-install` with the repo's minimal one, `sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh` with NixOS's own (the second stick isn't held by the ISO, so a plain mount works).
 
 The label is what the `fresh-install` command and the mount look for; `fresh-install.sh` itself searches every stick whatever its label. `--config-only` (`-ConfigOnly`) refreshes just `succubi-os/` in the folder.
 
 **Tokens from the system being replaced.** The install erases the disk, and with it the tokens that only exist there (a private npm registry's, GitHub's, ...). While the old system still runs, plug the stick in and fill the two files in `NIXCFG`'s `personal-secrets/` folder: `npmrc`, a copy of `~/.npmrc`, and `env`, one `KEY=value` per line (its `README.txt` has where to look for them). The install carries them into the new home, and `secrets init` there encrypts them after the first login ([secrets.md](secrets.md#your-own-secrets-homesecretsnix)). They stay on the stick in plain text until you empty the two files again; `--config-only` keeps what's in them.
 
-## The easy way: `fresh-install.sh`
+## The install window
 
-Booted from the stick, log in (it logs in automatically as `nixos`) and run:
+The live stick starts the desktop itself: the same Hyprland session and caelestia shell an installed machine has, with the browser, the file manager and a terminal. Nothing on the machine is touched, and what's changed there is gone at the next start, so it's also the way to see the system before deciding on it. It wants 8 GB of RAM.
+
+A window comes up at the start (and is in the launcher afterwards, as **Install SuccubiOS**). **Try it first** closes it; **Install** asks, a page at a time, what the terminal installer asks below, and nothing is written to any disk before the summary's last button:
+
+1. **Machine.** The machines in `hosts/`, with the one closest to this computer picked; or a new one, named here, that starts with a copy of that one's settings.
+2. **You.** Username, name, time zone and language (type part of either to search), and whether the repo's SSH keys may log in.
+3. **Keyboard.** A list of common layouts; picking one switches the session to it, so the passwords are typed on the keyboard they'll be typed on later.
+4. **Disk.** The disk to erase, and the passphrase it's encrypted with.
+5. **Modules.** Every module that can be left out, with its description, by group. The ones that aren't part of the core are marked: they come after the first login.
+6. **Password**, for the user and (the same, unless said otherwise) root.
+7. **Summary**, a switch that says the disk may be erased, and the button.
+
+Then it shows the step it's on and how far along the copy is, and at the end offers to restart. If it stops, it says why and shows what was printed. **Try again** is there when the disk was already set up: it carries on from that point with nothing erased or asked again, keeping what was copied (`--resume`, below). **Back to the answers** starts over with other choices; the disk the stopped install was on can be picked again.
+
+The window is a front for the script below: it runs `fresh-install --describe` to learn what there is to choose from and `fresh-install --answers FILE` with what was chosen (`installer/wizard`). On a stick without a `NIXCFG` partition (the ISO written by another tool) it installs the copy of the repo the ISO was built from.
+
+**The core first, the rest after the first login.** An install puts the machine's core on the disk: the modules in `installer/core-modules.nix`, which are the ones needed to boot plus the desktop, the browser and a few small tools — some 14 GiB. From the live stick that's a copy of what the stick holds plus a few small builds particular to the machine (its name, its user, its disk), so it takes minutes and no internet. The other modules picked (Steam, the VM, the heavier apps: `installer/first-boot.nix`) come with the machine's first deploy, which starts by itself a little after the first login, once the machine is online, with no password asked that one time. The bar's update icon shows it ("Finishing the install..."), a notification says when it's done, and until then the popout's Deploy button starts it by hand. `sudo fresh-install --full` installs everything before the first boot instead, as it always did: an hour or more of downloads and builds.
+
+## In a terminal: `fresh-install.sh`
+
+Booted from either stick (the minimal one logs in automatically as `nixos`; on the live one, open a terminal), run:
 
 ```
 sudo fresh-install
@@ -115,7 +139,7 @@ It asks everything up front and writes nothing to any disk until you type YES:
 11. **Passwords** for your user and root (the same, by default).
 12. **Evaluation.** Evaluates the whole configuration, so a module combination that doesn't work shows up before anything is wiped.
 
-Then a summary, and it asks you to type YES. From there, the only thing left to type is the LUKS passphrase: disko partitions, encrypts and mounts the disk, asking for it twice — pick one you're happy typing on every boot. Then it installs the age key, runs `nixos-install` — several GiB of downloads plus a few packages built from source (the caelestia shell, quickshell, Millennium), so on a laptop allow an hour or more; Nix's status line keeps moving, Alt+F2 opens another console to look around, and on machines with under 16 GB of RAM it builds fewer things at once — sets the passwords, and:
+Then a summary, and it asks you to type YES. From there, the only thing left to type is the LUKS passphrase: disko partitions, encrypts and mounts the disk, asking for it twice — pick one you're happy typing on every boot. Then it installs the age key and the system: its core ([above](#the-install-window)), copied from the live stick in minutes or, from the minimal ISO, downloaded (a few GiB, with the caelestia shell and quickshell built from source). With `--full` it's everything at once — several GiB more of downloads plus Millennium and others built from source, so on a laptop allow an hour or more. Nix's status line keeps moving, Alt+F2 opens another console to look around, and on machines with under 16 GB of RAM it builds fewer things at once. Then it sets the passwords, and:
 
 - puts the tokens from the stick, if it had any, in `~/.config/sops/incoming`, readable by you only: `secrets init` after the first login encrypts them and removes the plain copies (every terminal says so until then);
 - puts the whole repo in `~/succubi-os`, where `git status` and `git diff` show exactly what it changed (the machine's variables and hardware config, or a whole new machine) — commit or revert as you like. New files are marked for git as to be added, so the first `deploy` builds them too ([deploying.md](deploying.md));
@@ -135,7 +159,25 @@ bash installer/build-for.sh ADDRESS
 
 That logs in to the live ISO as `nixos` (give that user a password there first: `passwd`, on another console), fetches the config the installer patched for the machine, builds its system, and copies it into the new disk's store; what the public cache has, the machine being installed downloads by itself. The waiting installer notices and carries on: it only has to put the system in place. For the desktop that's a minute or two of building, since the compiled packages are already there. It can be started early: it waits for the disk to be ready.
 
-`sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--host`, `--disk` and `--age-key` answer those questions up front, and `--no-ssh` the remote access one (no); `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe); and a path or git URL instead of searching the sticks.
+`sudo bash fresh-install.sh --help` lists the options: `--dry-run` goes through all of the above and stops before touching any disk (it also works without root on an installed system, to try a change to the repo); `--full` installs every module before the first boot; `--host`, `--disk` and `--age-key` answer those questions up front, and `--no-ssh` the remote access one (no); `--resume` carries on with an install stopped after the disk was set up (in the same live session, no questions or wipe; running the installer from the start instead offers that disk again, to be erased like any other); and a path or git URL instead of searching the sticks.
+
+**With nobody at the keyboard.** `--answers FILE` takes every answer from a JSON file and asks nothing; a question the file has no answer for takes its default, and one that can't (the disk, the passwords) stops the install before anything is erased. It's what the install window runs. The file holds passwords: keep it readable by root only; it's deleted once read.
+
+```json
+{
+  "host": "hyena-lt-intel",
+  "disk": "/dev/nvme0n1",
+  "luksPassphrase": "typed at every boot",
+  "password": "the user's",
+  "user": { "username": "maria", "name": "Maria Silva", "timeZone": "America/Sao_Paulo", "locale": "pt_BR" },
+  "keyboard": { "layout": "br", "variant": "", "model": "abnt2", "console": "br-abnt2" },
+  "modules": ["gaming/steam.nix", "desktop/flatpak.nix"],
+  "ssh": false,
+  "reboot": true
+}
+```
+
+The script's header lists every key (`newHost` for a machine that isn't in `hosts/` yet, `rootPassword`, `ageKey`, `full`, ...). `modules` names the ones wanted among those that can be left out; without it the machine gets what the repo gives it. `--describe` prints, as JSON and without changing anything, what such a file chooses from: the repo's machines and modules, this machine's hardware and disks.
 
 After the first boot, restore `/home` and (if kept) the Windows VM disk and Waydroid's data. For Waydroid, the order matters: run `sudo waydroid init -s GAPPS` first so `/var/lib/waydroid` exists, stop it (`sudo systemctl stop waydroid-container`), then put the backed-up `data` directory into `/var/lib/waydroid/` before starting a session. That's what brings apps and accounts back instead of a blank Android.
 
@@ -153,16 +195,16 @@ and from Windows:
 powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\succubi-os-vm
 ```
 
-Both put the installer ISO (the repo's own from Linux with Nix, NixOS's otherwise, as for a stick) and `nixcfg.iso` in that folder, and a `personal-secrets/` folder to fill in before making it, if the tokens are wanted. sudo is only for reading the age key (`--no-key` or `--key FILE` don't need it). `nixcfg.iso` holds the key, so it's readable by you only; delete it once the VM is installed. After changing the repo, `--config-only` (`-ConfigOnly`) makes just `nixcfg.iso` again.
+Both put the installer ISO (the live one, or with `--minimal`/`-Minimal` the small one, as for a stick) and `nixcfg.iso` in that folder, and a `personal-secrets/` folder to fill in before making it, if the tokens are wanted. sudo is only for reading the age key (`--no-key` or `--key FILE` don't need it). `nixcfg.iso` holds the key, so it's readable by you only; delete it once the VM is installed. After changing the repo, `--config-only` (`-ConfigOnly`) makes just `nixcfg.iso` again.
 
 The VM needs:
 
 - **UEFI firmware**, since the config boots with systemd-boot: in Hyper-V a generation 2 VM with Secure Boot off; in VirtualBox, Settings → System → Enable EFI; in virt-manager, the OVMF firmware (Customize configuration before install → Overview → Firmware).
-- **8 GB of RAM or more**: the live ISO keeps everything in RAM, and the evaluation alone takes 2 GB.
+- **8 GB of RAM or more**: the live ISO keeps everything in RAM, the desktop included, and the evaluation alone takes 2 GB.
 - **A disk of 64 GB or more** (it asks before using a smaller one).
 - **Two CD/DVD drives**: the installer ISO first, so the VM boots it, and `nixcfg.iso` second.
 
-Then, with the repo's ISO, `sudo fresh-install`, as on a machine. With NixOS's own, the disc mounts like any other:
+Then, with the live ISO, the install window, as on a machine; with the repo's minimal one, `sudo fresh-install`. With NixOS's own, the disc mounts like any other:
 
 ```
 sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh

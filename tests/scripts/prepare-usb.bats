@@ -131,3 +131,66 @@ succubi-os" ]
     cmp "$HOME/nixos/flake.nix" "$HOME/succubi-os/flake.nix"
     [[ $output != *"under its old name"* ]]
 }
+
+# --- the live ISO, from the repo's releases -------------------------------
+
+# release: a published live ISO in $T/release, as the workflow leaves it
+# (.github/workflows/release-iso.yml): in parts, with the list of them.
+release() {
+    local name=succubios-live-x86_64-linux.iso
+    mkdir -p "$T/release"
+    head -c 5000 /dev/urandom >"$T/whole.iso"
+    split -b 2000 -d -a 2 "$T/whole.iso" "$T/release/$name.part"
+    (
+        cd "$T/release"
+        echo "# commit 0123456789abcdef0123456789abcdef01234567"
+        echo "$(sha256sum <"$T/whole.iso" | cut -d' ' -f1)  $name"
+        sha256sum "$name".part*
+    ) >"$T/release/$name.sha256"
+    export SUCCUBIOS_RELEASE_URL=file://$T/release
+}
+
+@test "--release: the live ISO comes in parts, each checked, joined into the ISO" {
+    release
+    prepare --release --no-key
+    [ "$status" -eq 0 ]
+    [[ $output == *"Downloading succubios-live-x86_64-linux.iso.part00"* ]]
+    [[ $output == *"Joining the 3 parts"* ]]
+    cmp "$T/whole.iso" "$out/succubios-live-x86_64-linux.iso"
+    [ -z "$(find "$out" -name '*.part*')" ]
+    [[ $output == *"The desktop starts, with a window to install it from"* ]]
+}
+
+@test "--release: an ISO already there with the right checksum isn't downloaded again" {
+    release
+    mkdir -p "$out"
+    cp "$T/whole.iso" "$out/succubios-live-x86_64-linux.iso"
+    prepare --release --no-key
+    [ "$status" -eq 0 ]
+    [[ $output == *"succubios-live-x86_64-linux.iso already downloaded"* ]]
+    [[ $output != *"Downloading"* ]]
+}
+
+@test "--release: a part that isn't what the list says stops it, and the next run downloads only that one" {
+    release
+    cp "$T/release/succubios-live-x86_64-linux.iso.part01" "$T/good"
+    echo damaged >"$T/release/succubios-live-x86_64-linux.iso.part01"
+    prepare --release --no-key
+    [ "$status" -eq 1 ]
+    [[ $output == *"succubios-live-x86_64-linux.iso.part01 doesn't match its SHA-256"* ]]
+    [ ! -e "$out/succubios-live-x86_64-linux.iso" ]
+
+    cp "$T/good" "$T/release/succubios-live-x86_64-linux.iso.part01"
+    prepare --release --no-key
+    [ "$status" -eq 0 ]
+    [[ $output != *"Downloading succubios-live-x86_64-linux.iso.part00"* ]]
+    [[ $output == *"Downloading succubios-live-x86_64-linux.iso.part01"* ]]
+    cmp "$T/whole.iso" "$out/succubios-live-x86_64-linux.iso"
+}
+
+@test "--release: with nothing published, it says so" {
+    mkdir "$T/release"
+    SUCCUBIOS_RELEASE_URL=file://$T/release prepare --release --no-key
+    [ "$status" -eq 1 ]
+    [[ $output == *"Couldn't get the live ISO"* ]]
+}

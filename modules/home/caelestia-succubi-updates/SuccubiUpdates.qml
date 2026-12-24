@@ -30,8 +30,11 @@ Singleton {
     property list<string> driveChanged: []
     property list<string> driveRemoved: []
     readonly property int driveChanges: driveAdded.length + driveChanged.length + driveRemoved.length
+    // A machine just installed: the modules its first deploy still has to
+    // bring (installer/first-boot.nix in ~/succubi-os). 0 ever after.
+    property int setup: 0
     // Anything for the Deploy button to do.
-    readonly property int pending: count + driveChanges
+    readonly property int pending: count + driveChanges + (setup > 0 ? 1 : 0)
     readonly property bool checking: checkProc.running
 
     // git pull + deploy; the password is asked by polkit's dialog. With
@@ -42,7 +45,8 @@ Singleton {
             return;
         requested = true;
         requestTimeout.restart();
-        Quickshell.execDetached(rebuild ? ["deploy-from-bar", "--rebuild"] : ["deploy-from-bar"]);
+        // With the install's last step still to do, that's what Deploy does.
+        Quickshell.execDetached(setup > 0 ? ["deploy-from-bar", "--setup"] : rebuild ? ["deploy-from-bar", "--rebuild"] : ["deploy-from-bar"]);
     }
 
     Timer {
@@ -83,6 +87,7 @@ Singleton {
                 root.driveAdded = data.drive?.added ?? [];
                 root.driveChanged = data.drive?.changed ?? [];
                 root.driveRemoved = data.drive?.removed ?? [];
+                root.setup = data.setup ?? 0;
             } catch (e) {
                 // Caught mid-write: the next change reloads it.
             }
@@ -95,6 +100,7 @@ Singleton {
             root.driveAdded = [];
             root.driveChanged = [];
             root.driveRemoved = [];
+            root.setup = 0;
         }
     }
 }

@@ -70,5 +70,6 @@
     "network/tor.nix"                   # its daemon holds 88 MiB all the time, for one launcher
     "virtualisation/waydroid.nix"       # Android doesn't fit in 3.5 GiB of RAM
     "desktop/soundpad.nix"              # the soundboard and its daemon: not on this laptop
+    "desktop/flatpak-store.nix"         # Bazaar, the Flathub store: for other people's machines
   ];
 }

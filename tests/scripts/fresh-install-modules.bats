@@ -10,7 +10,18 @@ load helpers
 setup() {
     common_setup
     cp -r --no-preserve=mode "$REPO" "$T/config"
+    everything_on
     : >"$T/key"
+}
+
+# The copy's hyena with every module on (`disabledModules = [ ];`): what
+# these tests start from, whatever the real desktop leaves out.
+everything_on() {
+    awk '
+        /^[[:space:]]*disabledModules = \[/ { print "  disabledModules = [ ];"; if (!/\];/) skip = 1; next }
+        skip { if (/\];/) skip = 0; next }
+        { print }
+    ' "$REPO/hosts/hyena/variables.nix" >"$T/config/hosts/hyena/variables.nix"
 }
 
 # mod HOST CODE [ARGS]: runs CODE with the installer loaded on the copy,
@@ -91,6 +102,8 @@ machine() {
 }
 
 @test "every machine: writing back an unchanged selection changes nothing" {
+    # The real desktop's list, not everything_on's.
+    cp "$REPO/hosts/hyena/variables.nix" "$T/config/hosts/hyena/variables.nix"
     for host in $(hosts); do
         mod "$host" 'apply_modules; cmp "$(host_file)" "$REPO/hosts/$HOST/variables.nix"'
         [ "$status" -eq 0 ]
@@ -202,7 +215,7 @@ machine() {
     [ "$status" -eq 0 ]
     [ "$output" = $'  disabledModules = [\n    "gaming/vr.nix"\n  ];' ]
 
-    cp "$REPO/hosts/hyena/variables.nix" "$T/config/hosts/hyena/variables.nix"
+    everything_on
     sed -i 's|^  disabledModules = \[ \];|  disabledModules = [ "gaming/vr.nix" "keep/this.nix" ];|' "$T/config/hosts/hyena/variables.nix"
     mod hyena 'switch_module gaming/vr.nix 1; apply_modules; sed -n "/disabledModules = \[/,/\];/p" "$(host_file)"'
     [ "$output" = $'  disabledModules = [\n    "keep/this.nix"\n  ];' ]

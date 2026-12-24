@@ -44,6 +44,8 @@
     ./desktop/system-monitor.nix
     # Needed by apps/amazfit.nix and gaming/roblox.nix (Flatpak installs).
     ./desktop/flatpak.nix
+    # Bazaar, a store for Flathub. Needs desktop/flatpak.nix.
+    ./desktop/flatpak-store.nix
     # Its binds go into home/hyprland.nix's Hyprland config. The soundboard
     # profile plays through virtualisation/windows-vm.nix's VM, but the rest
     # works without it.

@@ -54,5 +54,7 @@
   # --- Modules ---
   # Files in modules/ this machine leaves out, e.g. "gaming/vr.nix" or
   # "home/apps/spotube.nix". fresh-install.sh's module picker writes this.
-  disabledModules = [ ];
+  disabledModules = [
+    "desktop/flatpak-store.nix"         # Bazaar, the Flathub store: for other people's machines
+  ];
 }

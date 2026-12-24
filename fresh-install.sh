@@ -119,6 +119,7 @@ declare -gA MODULE_NEEDS=(
     [network/home-network.nix]="system/secrets.nix" # the home Wi-Fi names are a sops secret
     [apps/amazfit.nix]="desktop/flatpak.nix"      # a Flatpak app
     [gaming/roblox.nix]="desktop/flatpak.nix"     # a Flatpak app
+    [desktop/flatpak-store.nix]="desktop/flatpak.nix" # a store for Flathub
     [gaming/vr.nix]="gaming/steam.nix"            # ALVR streams SteamVR
     [gaming/trainers.nix]="gaming/steam.nix"      # trainers run inside Steam's Proton games
     [desktop/soundpad.nix]="desktop/audio.nix"    # its daemon plays through PipeWire
@@ -126,6 +127,10 @@ declare -gA MODULE_NEEDS=(
     [virtualisation/audio-routing.nix]="virtualisation/windows-vm.nix desktop/audio.nix"
     [network/tor.nix]="home/apps/vesktop.nix"     # its launcher is "Vesktop (Tor)"
 )
+
+# Left out on the repo's own machines only, not on other people's: a new
+# machine copied from one of them gets these back.
+OWNER_ONLY_OFF=(desktop/flatpak-store.nix)
 
 # Where disko mounts the new system (its default root mountpoint), and
 # so where everything is installed.
@@ -1201,14 +1206,18 @@ new_host() {
     local name=$1 template=$2
     mkdir -p "$CONFIG_DIR/hosts/$name"
     # The template's opening "# name: description" paragraph, if it has
-    # one, is about the template: replaced with one about the copy.
-    awk -v name="$name" -v template="$template" '
+    # one, is about the template: replaced with one about the copy. What
+    # only the repo's own machines leave out (OWNER_ONLY_OFF) isn't copied.
+    awk -v name="$name" -v template="$template" -v owner_only="${OWNER_ONLY_OFF[*]}" '
+        BEGIN { n = split(owner_only, list, " "); for (i = 1; i <= n; i++) drop["\"" list[i] "\""] = 1 }
         NR == 1 && index($0, "# " template ": ") == 1 {
             print "# " name ": set up by fresh-install.sh, from " template "'"'"'s settings."
             skip = 1; next
         }
         skip && /^# / { next }
-        { skip = 0; print }
+        { skip = 0 }
+        $1 in drop { next }
+        { print }
     ' "$CONFIG_DIR/hosts/$template/variables.nix" >"$CONFIG_DIR/hosts/$name/variables.nix"
     ok "hosts/$name: new, starting from $template's settings."
     NEW_HOST=1

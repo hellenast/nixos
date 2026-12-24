@@ -353,6 +353,31 @@ NIX
     [ "$status" -eq 0 ]
 }
 
+@test "new_host: what only the repo's own machines leave out isn't copied" {
+    host_fixture
+    cat >>"$d/hosts/one/variables.nix" <<'EOF'
+  disabledModules = [
+    "gaming/vr.nix"  # stays left out
+    "desktop/flatpak-store.nix"         # for other people's machines
+  ];
+EOF
+    inst 'CONFIG_DIR=$1; new_host three one >/dev/null; cat "$1/hosts/three/variables.nix"' "$d"
+    [ "$status" -eq 0 ]
+    [[ $output == *'"gaming/vr.nix"  # stays left out'* ]]
+    [[ $output != *flatpak-store* ]]
+}
+
+@test "new_host: a copy of one of the repo's machines gets Bazaar back, and nothing else" {
+    cp -r --no-preserve=mode "$REPO" "$T/config"
+    inst 'CONFIG_DIR=$1; new_host friend hyena-lt-intel >/dev/null' "$T/config"
+    [ "$status" -eq 0 ]
+    list() { sed -n '/disabledModules = \[/,/\];/p' "$1"; }
+    grep -q flatpak-store "$T/config/hosts/hyena-lt-intel/variables.nix"
+    ! grep -q flatpak-store "$T/config/hosts/friend/variables.nix"
+    diff <(list "$T/config/hosts/hyena-lt-intel/variables.nix" | grep -v flatpak-store) \
+         <(list "$T/config/hosts/friend/variables.nix")
+}
+
 @test "list_hosts: sorted so a name comes before the longer ones starting with it" {
     host_fixture
     mkdir "$d/hosts/not-a-machine"

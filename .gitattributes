@@ -1,4 +1,9 @@
 * text=auto eol=lf
-# cmd.exe reads its batch files with CRLF line ends, wherever they were
-# checked out (installer/get-iso.cmd goes onto a release as it is).
-*.cmd text eol=crlf
+# cmd.exe reads its batch files with CRLF line ends (installer/get-iso.cmd
+# goes onto a release as it is). They're kept that way in git itself, as
+# they are (-text), not converted on the way out (eol=crlf): GitHub's
+# archive of a commit converts, a clone read by Nix doesn't, and the two
+# then hold different files under the same commit. flake.lock names the
+# source by its hash, and the lock the installer gives a new machine
+# (installer/config-lock.nix) is only right when both agree.
+*.cmd -text

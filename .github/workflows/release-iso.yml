@@ -60,6 +60,25 @@ jobs:
       - name: Check that an install needs nothing the ISO lacks
         run: bash tests/offline-install.sh
 
+      # The lock the ISO gives a new machine's config names this commit as
+      # GitHub serves it, by the hash Nix has for this checkout
+      # (installer/config-lock.nix). The two are the same files unless
+      # something makes GitHub's archive differ from the commit (a line in
+      # .gitattributes); then every machine installed from the ISO would
+      # stop at its first deploy, with "NAR hash mismatch". Each asked
+      # with a cache of its own: Nix remembers a commit's hash, whichever
+      # way it got it first.
+      - name: Check that GitHub serves the source the ISO's lock names
+        run: |
+          ours=$(nix eval --raw .#lib.configLock | jq -r '.nodes."succubi-os".locked | "\(.type) \(.rev) \(.narHash)"')
+          theirs=$(XDG_CACHE_HOME=$(mktemp -d) nix flake metadata --json "github:$GITHUB_REPOSITORY/$GITHUB_SHA" | jq -r '.locked | "\(.type) \(.rev) \(.narHash)"')
+          echo "the ISO's lock: $ours"
+          echo "GitHub:         $theirs"
+          if [ "$ours" != "$theirs" ]; then
+            echo "::error::The lock the ISO would give a new machine doesn't name the source GitHub serves for this commit."
+            exit 1
+          fi
+
       - name: Build the ISO
         run: nix build .#installer-iso --out-link live-iso
 

@@ -236,6 +236,12 @@
           # folder.
           { system.configurationRevision = configInputs.self.rev or configInputs.self.dirtyRev or null; }
           hardware
+        ] ++ lib.optional own {
+          # A config repo's machine: the commit of this repo it's built
+          # with too, which is where the bar's count of the OS's own
+          # commits not deployed yet starts from.
+          environment.etc."succubios/os-rev".text = inputs.self.rev or inputs.self.dirtyRev or "";
+        } ++ [
 
           # The user's home-manager config (modules/home), minus the ones this
           # machine leaves out. Two separate definitions, so modules/home stays

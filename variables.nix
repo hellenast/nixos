@@ -51,6 +51,15 @@ in
   # unless the machine turns it on in its own variables.nix.
   lowMemory = false;
 
+  # --- Working on the OS ---
+  # A checkout of SuccubiOS on the machine, for a config repo's machines
+  # (flake.nix's machinesOf): `deploy` builds the OS from it, with what's
+  # committed there and what isn't, instead of the commit the config
+  # repo's flake.lock pins, and the bar counts what isn't deployed in it
+  # (system/nix.nix). "~/succubi-os", say. "" on a machine nobody works on
+  # the OS from, which is nearly all of them.
+  osCheckout = "";
+
   # --- Shared Claude memory ---
   # The machine in hosts/ that runs the ai-memory server every machine's
   # Claude Code shares its memory through (apps/ai-memory.nix,

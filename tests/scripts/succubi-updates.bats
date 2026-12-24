@@ -208,3 +208,127 @@ github_is_origin() { git config --global url."$T/origin".insteadOf https://githu
     run "$updates"
     [ "$(field .count)" = 0 ]
 }
+
+# --- a config repo: the machine's own, with the OS as a flake input ----
+
+# ~/.succubi-os pinning SuccubiOS ($T/origin) at its first commit, and a
+# system built from both as they are now. ~/succubi-os, cloned from
+# $T/origin, is where the OS's later commits are pushed from.
+config_setup() {
+    config_repo
+    os=$repo
+    git -C "$config" rev-parse HEAD >"$T/running"
+    mkdir -p "$FAKE_RUN/current-system/etc/succubios"
+    git -C "$T/origin" rev-parse main >"$FAKE_RUN/current-system/etc/succubios/os-rev"
+    mirror=$XDG_STATE_HOME/succubi-updates/os.git
+}
+os_commit() { commit "$os" "$1"; git -C "$os" push --quiet 2>/dev/null; }
+
+@test "succubi-updates: a config repo: nothing new, in it or in SuccubiOS" {
+    config_setup
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$status_file")" = '{"count":0,"commits":[],"deploying":false,"dirty":false,"drive":{"added":[],"changed":[],"removed":[]},"setup":0}' ]
+}
+
+@test "succubi-updates: a config repo: SuccubiOS's commits since the one the system was built with" {
+    config_setup
+    os_commit second
+    os_commit third
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .count)" = 2 ]
+    [[ $(field '.commits[0]') == *" third" ]]
+    [[ $(field '.commits[1]') == *" second" ]]
+    [ "$(field .problem)" = null ]
+    # Counted in a copy of the OS repo's history kept for it, which the
+    # next check fetches into.
+    [ "$(git -C "$mirror" rev-parse HEAD)" = "$(git -C "$T/origin" rev-parse main)" ]
+    os_commit fourth
+    run "$updates"
+    [ "$(field .count)" = 3 ]
+    [[ $(field '.commits[0]') == *" fourth" ]]
+}
+
+@test "succubi-updates: a config repo: its own commits count too, after SuccubiOS's" {
+    config_setup
+    os_commit from-the-os
+    commit "$config" my-own
+    run "$updates"
+    [ "$(field .count)" = 2 ]
+    [[ $(field '.commits[0]') == *" from-the-os" ]]
+    [[ $(field '.commits[1]') == *" my-own" ]]
+}
+
+@test "succubi-updates: a config repo: a system that doesn't say which SuccubiOS it has counts from the one pinned" {
+    config_setup
+    rm "$FAKE_RUN/current-system/etc/succubios/os-rev"
+    os_commit second
+    run "$updates"
+    [ "$(field .count)" = 1 ]
+    lock_os "$(git -C "$T/origin" rev-parse main)"
+    run "$updates"
+    [ "$(field .count)" = 0 ]
+}
+
+@test "succubi-updates: a config repo: built with SuccubiOS's uncommitted changes is dirty" {
+    config_setup
+    echo "$(git -C "$T/origin" rev-parse main)-dirty" >"$FAKE_RUN/current-system/etc/succubios/os-rev"
+    os_commit second
+    run "$updates"
+    [ "$(field .dirty)" = true ]
+    [ "$(field .count)" = 1 ]
+}
+
+@test "succubi-updates: a config repo: SuccubiOS out of reach says so, then and with a copy from before" {
+    config_setup
+    jq '.nodes."succubi-os".locked.url = "/nowhere"' "$config/flake.lock" >"$T/lock"
+    cp "$T/lock" "$config/flake.lock"
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .problem)" = offline ]
+    [ "$(field .count)" = 0 ]
+    [ ! -e "$mirror" ] && [ ! -e "$mirror.new" ]
+    # Reached once, then not: counted against what that check fetched.
+    lock_os "$(git -C "$T/origin" rev-parse main)"
+    os_commit second
+    run "$updates"
+    [ "$(field .count)" = 1 ]
+    cp "$T/lock" "$config/flake.lock"
+    run "$updates"
+    [ "$(field .problem)" = offline ]
+    [ "$(field .count)" = 1 ]
+}
+
+@test "succubi-updates: a config repo without .git: SuccubiOS is counted, and it's left as it is" {
+    config_setup
+    rm -rf "$config/.git"
+    os_commit second
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .count)" = 1 ]
+    [ "$(field .problem)" = null ]
+    [ ! -e "$config/.git" ]
+}
+
+@test "succubi-updates: a config repo pushed somewhere that can't be reached says so" {
+    config_setup
+    git -C "$config" remote add origin "$T/nowhere"
+    run "$updates"
+    [ "$(field .problem)" = offline ]
+}
+
+@test "succubi-updates: where the OS is worked on, its commits are counted in the checkout, pushed or not" {
+    config_setup
+    os_checkout "$updates" "$os"
+    commit "$os" not-pushed-yet
+    other_clone
+    commit "$T/other" from-elsewhere other-file
+    git -C "$T/other" push --quiet 2>/dev/null
+    run "$updates"
+    [ "$status" -eq 0 ]
+    [ "$(field .count)" = 2 ]
+    [[ $(field '.commits | join("|")') == *not-pushed-yet* ]]
+    [[ $(field '.commits | join("|")') == *from-elsewhere* ]]
+    [ ! -e "$mirror" ]
+}

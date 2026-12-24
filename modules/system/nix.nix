@@ -1,4 +1,4 @@
-{ config, lib, pkgs, username, ... }:
+{ config, lib, pkgs, username, osCheckout, ... }:
 
 # Nix itself: flakes, unfree packages, store cleanup and deduplication,
 # running non-Nix binaries, building for ARM, the `deploy` command, and the
@@ -7,6 +7,11 @@
 let
   # Sets $repo, this repo's folder, and $where, as messages name it.
   repoDir = import ./repo-dir.nix;
+
+  # The checkout of the OS a config repo's machine builds it from, when
+  # its variables say where one is (osCheckout, variables.nix), as the
+  # scripts below name it. Empty nearly everywhere.
+  checkout = if lib.hasPrefix "~/" osCheckout then "$HOME/${lib.removePrefix "~/" osCheckout}" else osCheckout;
 
   # Where `succubi-updates` writes the count of commits not deployed yet (read
   # by the bar, home/caelestia.nix), and deploy-from-bar keeps its lock.
@@ -162,7 +167,7 @@ let
   deploy = pkgs.writeShellApplication {
     name = "deploy";
     # nvd lists the packages added, removed and changed between two systems.
-    runtimeInputs = [ pkgs.nvd pkgs.git pkgs.rsync pkgs.gnugrep pkgs.findutils pkgs.diffutils config.nix.package pkgs.coreutils ];
+    runtimeInputs = [ pkgs.nvd pkgs.git pkgs.jq pkgs.rsync pkgs.gnugrep pkgs.findutils pkgs.diffutils config.nix.package pkgs.coreutils ];
     text = ''
       ${repoDir.find}
       ${repoDir.name}
@@ -231,6 +236,18 @@ let
         flake="path:$tmp/src"
       fi
 
+      # A config repo (SuccubiOS is an input of its flake) on a machine
+      # the OS is worked on from: the OS is built from that checkout, as
+      # git has it there, changes not committed yet included, instead of
+      # the commit flake.lock pins. Nix leaves the lock file alone.
+      override=()
+      checkout="${checkout}"
+      if [ -n "$checkout" ] && [ -e "$checkout/.git" ] \
+        && jq -e '.nodes."succubi-os"' "$repo/flake.lock" > /dev/null 2>&1; then
+        override=(--override-input succubi-os "git+file://$checkout")
+        echo "deploy: SuccubiOS as it is in $checkout, not the commit flake.lock pins."
+      fi
+
       # A step with a time limit that Ctrl-C still stops. timeout runs
       # what it's given in a process group of its own, out of the
       # terminal's reach, so the interrupt is passed on to that group.
@@ -246,7 +263,7 @@ let
       # Named after the machine's folder in hosts/, which is its hostname.
       attr="nixosConfigurations.$(cat /proc/sys/kernel/hostname).config.system.build.toplevel"
       if [ "$action" = dry-build ]; then
-        nix build --dry-run --no-link --option warn-dirty false "$flake#$attr"
+        nix build --dry-run --no-link --option warn-dirty false "''${override[@]}" "$flake#$attr"
         exit 0
       fi
 
@@ -279,7 +296,7 @@ let
       # sees no path and stops too. Without Nix's "Git tree is dirty"
       # warning: building uncommitted changes is what deploy is for, and
       # the bar already shows a system built from them.
-      out=$(nix build --no-link --print-out-paths --option warn-dirty false "$flake#$attr")
+      out=$(nix build --no-link --print-out-paths --option warn-dirty false "''${override[@]}" "$flake#$attr")
 
       # Built from the copy: a flake.lock Nix updated there is kept, or
       # the update would be redone at every deploy. Only now that the
@@ -428,7 +445,7 @@ let
   # popout's Check now.
   succubiUpdates = pkgs.writeShellApplication {
     name = "succubi-updates";
-    runtimeInputs = [ pkgs.git pkgs.jq pkgs.coreutils pkgs.util-linux ];
+    runtimeInputs = [ pkgs.git pkgs.jq pkgs.gnused pkgs.coreutils pkgs.util-linux ];
     text = ''
       ${repoDir.find}
       state="${updatesState}"
@@ -449,7 +466,14 @@ let
       # there's none.
       problem=""
 
-      # A ~/succubi-os that isn't a git checkout: installed from the live
+      # Two layouts. A config repo: the machine's own repo, with SuccubiOS
+      # as an input of its flake, pinned by its flake.lock; what isn't
+      # deployed is counted in both. Or, as every machine was set up
+      # before there were config repos, the OS's own repo with the
+      # machines in it, where there's the one count.
+      os_locked=$(jq -r '.nodes."succubi-os".locked.rev // empty' "$repo/flake.lock" 2> /dev/null || true)
+
+      # The old layout, with a ~/succubi-os that isn't a git checkout: installed from the live
       # stick, whose copy of the repo is a plain folder (installer/live.nix),
       # or from a downloaded zip. Made one here, of GitHub's, the first time
       # GitHub can be reached: cloned beside it without checking anything
@@ -460,7 +484,7 @@ let
       # hosts/ folder, user.json) shows in `git status`; the new ones are
       # marked "to be added" (git add -N), as fresh-install.sh does for a
       # clone, so `deploy` still builds them.
-      if [ ! -e "$repo/.git" ] && [ -f "$repo/flake.nix" ]; then
+      if [ -z "$os_locked" ] && [ ! -e "$repo/.git" ] && [ -f "$repo/flake.nix" ]; then
         # One left behind by a run that was stopped (this one holds the lock).
         rm -rf "$state"/adopt.*
         adopt=$(mktemp -d "$state/adopt.XXXXXX")
@@ -481,21 +505,58 @@ let
         rm -rf "$adopt"
       fi
 
-      if [ ! -e "$repo/.git" ]; then
+      # A repo with nowhere to fetch from (a config repo nobody pushed
+      # anywhere) is counted as it is.
+      if [ -z "$os_locked" ] && [ ! -e "$repo/.git" ]; then
         problem=no-repo
-      elif ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$repo" fetch --quiet origin 2> /dev/null; then
+      elif [ -e "$repo/.git" ] && git -C "$repo" remote get-url origin > /dev/null 2>&1 \
+        && ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$repo" fetch --quiet origin 2> /dev/null; then
         problem=offline
       fi
 
+      # A config repo's machine: where the OS's own commits are counted.
+      # In the checkout it's built from, on a machine the OS is worked on
+      # from (osCheckout, variables.nix): the commits made there count
+      # like the ones on GitHub. On every other machine, in a copy of the
+      # OS repo's history kept here for that: commits only, no files (a
+      # few MiB), made by the first check that reaches GitHub and fetched
+      # into by the ones after. The address is the one flake.lock names.
+      osrepo=""
+      checkout="${checkout}"
+      if [ -n "$os_locked" ]; then
+        if [ -n "$checkout" ] && [ -e "$checkout/.git" ]; then
+          osrepo=$checkout
+          if git -C "$osrepo" remote get-url origin > /dev/null 2>&1 \
+            && ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$osrepo" fetch --quiet origin 2> /dev/null; then
+            problem=offline
+          fi
+        else
+          mirror="$state/os.git"
+          url=$(jq -r '.nodes."succubi-os".locked | if .type == "github" then "https://github.com/\(.owner)/\(.repo)" elif .type == "git" then .url else empty end' "$repo/flake.lock" 2> /dev/null || true)
+          if [ -z "$url" ]; then
+            :
+          elif [ ! -e "$mirror" ]; then
+            rm -rf "$mirror.new"
+            if GIT_TERMINAL_PROMPT=0 timeout 120 git clone --quiet --bare --filter=blob:none "$url" "$mirror.new" 2> /dev/null; then
+              mv "$mirror.new" "$mirror"
+            else
+              rm -rf "$mirror.new"
+              problem=offline
+            fi
+          elif ! GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$mirror" fetch --quiet --prune "$url" '+refs/heads/*:refs/heads/*' 2> /dev/null; then
+            problem=offline
+          fi
+          if [ -e "$mirror" ]; then osrepo=$mirror; fi
+        fi
+      fi
+
       # deploy-from-bar holds this lock while it runs; the bar shows it.
-      # Checked after the fetch, which can take a while, so what's
+      # Checked after the fetches, which can take a while, so what's
       # written is still true.
       deploying=false
       if [ -e "$state/deploy.lock" ] && ! flock -n "$state/deploy.lock" true; then
         deploying=true
       fi
-
-      status=$(jq -cn --argjson deploying "$deploying" '{count: 0, commits: [], deploying: $deploying, dirty: false}')
 
       # A machine just installed runs its core only, and its first deploy
       # brings the rest (installer/first-boot.nix): how many modules that
@@ -504,21 +565,27 @@ let
       if [ -e /run/current-system/etc/succubios/setup-pending ]; then
         setup=$(grep -c . /run/current-system/etc/succubios/setup-pending || true)
       fi
-      if [ -e "$repo/.git" ]; then
-        # "<commit>" or, built with uncommitted changes, "<commit>-dirty".
-        running=$(/run/current-system/sw/bin/nixos-version --configuration-revision 2> /dev/null || true)
-        dirty=false
-        case "$running" in
-          *-dirty) dirty=true; running=''${running%-dirty} ;;
-        esac
-        if [ -z "$running" ] || ! git -C "$repo" cat-file -e "$running^{commit}" 2> /dev/null; then
-          # A system from before the revision was recorded: what the old
-          # deploy wrote down, else the checkout.
-          running=$(cat "$state/deployed" 2> /dev/null || true)
-          if [ -z "$running" ] || ! git -C "$repo" cat-file -e "$running^{commit}" 2> /dev/null; then
-            running=$(git -C "$repo" rev-parse HEAD)
+
+      # not_deployed REPO COMMIT...: adds to $count the commits of REPO (its
+      # checkout and what that tracks) that came after the running one,
+      # and their subjects, newest first, to $subjects. The running one is
+      # the first COMMIT that REPO has; with none, the checkout itself,
+      # and so nothing to count.
+      count=0
+      subjects=""
+      not_deployed() {
+        local repo=$1 running="" candidate tree same upstream n
+        local -a refs=(HEAD)
+        shift
+        # A repo with no commit yet has nothing to count.
+        git -C "$repo" rev-parse --verify --quiet HEAD > /dev/null || return 0
+        for candidate in "$@"; do
+          if [ -n "$candidate" ] && git -C "$repo" cat-file -e "$candidate^{commit}" 2> /dev/null; then
+            running=$candidate
+            break
           fi
-        fi
+        done
+        [ -n "$running" ] || running=$(git -C "$repo" rev-parse HEAD)
 
         # After a rewrite on GitHub (system/nix.nix's succubi-pull), the
         # running commit is no longer in the history, and every commit
@@ -536,15 +603,43 @@ let
           [ -z "$same" ] || running=$same
         fi
 
-        refs=(HEAD)
         if upstream=$(git -C "$repo" rev-parse --verify --quiet '@{upstream}'); then
           refs+=("$upstream")
         fi
-        count=$(git -C "$repo" rev-list --count "^$running" "''${refs[@]}")
-        status=$(git -C "$repo" log --format='%h %s' -n 10 "^$running" "''${refs[@]}" \
-          | jq -R . | jq -cs --argjson count "$count" --argjson deploying "$deploying" --argjson dirty "$dirty" \
-            '{count: $count, commits: ., deploying: $deploying, dirty: $dirty}')
+        n=$(git -C "$repo" rev-list --count "^$running" "''${refs[@]}")
+        count=$((count + n))
+        subjects+=$(git -C "$repo" log --format='%h %s' -n 10 "^$running" "''${refs[@]}")
+        subjects+=$'\n'
+      }
+
+      # What the running system says it was built from: "<commit>" or,
+      # built with uncommitted changes, "<commit>-dirty". The machine's
+      # repo, and for a config repo's machine the OS too.
+      dirty=false
+      running=$(/run/current-system/sw/bin/nixos-version --configuration-revision 2> /dev/null || true)
+      case "$running" in
+        *-dirty) dirty=true; running=''${running%-dirty} ;;
+      esac
+      # The OS first: its commits are the news on most machines. From the
+      # commit the system was built with, or, for a system from before
+      # that was written down, the one flake.lock pins.
+      if [ -n "$osrepo" ]; then
+        os_running=$(cat /run/current-system/etc/succubios/os-rev 2> /dev/null || true)
+        case "$os_running" in
+          *-dirty) dirty=true; os_running=''${os_running%-dirty} ;;
+        esac
+        not_deployed "$osrepo" "$os_running" "$os_locked"
       fi
+      # A system that names no commit this repo has (one from before the
+      # revision was recorded, or just installed, which is built from a
+      # copy without .git): what the old deploy, or fresh-install.sh,
+      # wrote down, else the checkout.
+      if [ -e "$repo/.git" ]; then
+        not_deployed "$repo" "$running" "$(cat "$state/deployed" 2> /dev/null || true)"
+      fi
+      status=$(printf '%s' "$subjects" | sed '/^$/d' | head -n 10 \
+        | jq -R . | jq -cs --argjson count "$count" --argjson deploying "$deploying" --argjson dirty "$dirty" \
+          '{count: $count, commits: ., deploying: $deploying, dirty: $dirty}')
 
       # Wallpaper changes waiting on Proton Drive (drive-sync --check,
       # system/backup.nix): the bar counts them with the commits, and its
@@ -584,7 +679,7 @@ let
   # session and polkit knows which agent should ask.
   deployFromBar = pkgs.writeShellApplication {
     name = "deploy-from-bar";
-    runtimeInputs = [ deploy succubiUpdates succubiPull pkgs.git pkgs.jq pkgs.libnotify pkgs.util-linux pkgs.coreutils config.systemd.package ];
+    runtimeInputs = [ deploy succubiUpdates succubiPull config.nix.package pkgs.git pkgs.jq pkgs.libnotify pkgs.util-linux pkgs.coreutils config.systemd.package ];
     text = ''
       ${repoDir.find}
       ${repoDir.name}
@@ -660,14 +755,62 @@ let
         fi
       fi
 
-      # Nothing to pull into a ~/succubi-os without .git (deploy, above).
-      if [ "$setup" -eq 0 ] && [ -e "$repo/.git" ]; then
+      # A failure on the way to the build: the bar is brought up to date
+      # first (finish), as when it goes well, then the notification.
+      fail() {
+        finish
+        notify-send -a SuccubiOS -i succubus -u critical "$1" "$2"
+        exit 1
+      }
+
+      # The machine's repo is pulled when it has somewhere to pull from:
+      # not one without .git (deploy, above), and not a config repo
+      # nobody pushed anywhere.
+      if [ "$setup" -eq 0 ] && [ -e "$repo/.git" ] \
+        && git -C "$repo" rev-parse --verify --quiet '@{upstream}' > /dev/null; then
         if ! out=$(succubi-pull "$repo" 2>&1); then
           echo "$out"
-          notify-send -a SuccubiOS -i succubus -u critical "Deploy: git pull failed" "$out"
-          exit 1
+          fail "Deploy: git pull failed" "$out"
         fi
         echo "$out"
+      fi
+
+      # A config repo's machine gets the latest SuccubiOS too: the input
+      # in its flake.lock moves to GitHub's newest commit, and the lock is
+      # committed, so the system that's built names a commit and the repo
+      # isn't left with a change nobody made by hand. Under a name of its
+      # own when git has none to commit as, which is how a repo the
+      # installer made starts. On a machine the OS is worked on from
+      # (osCheckout), that checkout is what's built, so it's what's
+      # pulled, and the lock is left alone.
+      checkout="${checkout}"
+      if [ "$setup" -eq 0 ] && locked=$(jq -er '.nodes."succubi-os".locked.rev' "$repo/flake.lock" 2> /dev/null); then
+        if [ -n "$checkout" ] && [ -e "$checkout/.git" ]; then
+          if git -C "$checkout" rev-parse --verify --quiet '@{upstream}' > /dev/null; then
+            if ! out=$(succubi-pull "$checkout" 2>&1); then
+              echo "$out"
+              fail "Deploy: git pull failed" "$out"
+            fi
+            echo "$out"
+          fi
+        else
+          if ! out=$(nix flake update succubi-os --flake "$repo" 2>&1); then
+            echo "$out"
+            fail "Deploy: couldn't get the latest SuccubiOS" "$out"
+          fi
+          now=$(jq -r '.nodes."succubi-os".locked.rev // empty' "$repo/flake.lock" 2> /dev/null || true)
+          if [ "$now" != "$locked" ]; then
+            echo "SuccubiOS: ''${locked:0:7} to ''${now:0:7}."
+            if [ -e "$repo/.git" ]; then
+              as=()
+              if [ -z "$(git -C "$repo" config user.email || true)" ]; then
+                as=(-c user.name=SuccubiOS -c user.email=succubios@localhost)
+              fi
+              git -C "$repo" "''${as[@]}" commit --quiet -m "SuccubiOS ''${locked:0:7} to ''${now:0:7}" -- flake.lock \
+                || echo "Couldn't commit flake.lock in $where; deploying with it as it is."
+            fi
+          fi
+        fi
       fi
 
       if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
@@ -682,8 +825,7 @@ let
         echo "The deploy that finishes the install failed."
         exit 1
       else
-        notify-send -a SuccubiOS -i succubus -u critical "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
-        exit 1
+        fail "Deploy failed or cancelled" "journalctl --user -t deploy-from-bar shows why."
       fi
     '';
   };

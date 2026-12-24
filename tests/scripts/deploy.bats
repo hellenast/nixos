@@ -300,9 +300,52 @@ in_git() {
     [[ $output == *"from ~/succubi-os and switches"* ]]
 }
 
-@test "deploy: neither folder: it's ~/succubi-os that's said to be missing" {
+@test "deploy: no folder at all: it's ~/.succubi-os that's said to be missing" {
     rm -r "$repo"
     run "$deploy"
     [ "$status" -eq 1 ]
-    [[ $output == *"$HOME/succubi-os/flake.nix not found"* ]]
+    [[ $output == *"$HOME/.succubi-os/flake.nix not found"* ]]
+}
+
+# --- a config repo: the machine's own, with the OS as a flake input ----
+
+@test "deploy: ~/.succubi-os, the machine's config repo, comes before the old folders" {
+    rm -r "$repo"
+    origin_and_clone
+    config_repo
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    grep -q "^build --no-link --print-out-paths --option warn-dirty false git+file://$config#nixosConfigurations\." "$LOG/nix"
+    run "$deploy" --help
+    [[ $output == *"from ~/.succubi-os and switches"* ]]
+}
+
+@test "deploy: where the OS is worked on, it's built from that checkout" {
+    rm -r "$repo"
+    origin_and_clone
+    config_repo
+    os_checkout "$deploy" "$repo"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [[ $output == *"deploy: SuccubiOS as it is in $repo, not the commit flake.lock pins."* ]]
+    grep -q -- "--override-input succubi-os git+file://$repo git+file://$config#nixosConfigurations\." "$LOG/nix"
+    : >"$LOG/nix"
+    run "$deploy" dry-build
+    grep -q -- "--dry-run .*--override-input succubi-os git+file://$repo git+file://$config#" "$LOG/nix"
+}
+
+@test "deploy: a checkout of the OS means nothing to a machine in the OS's own repo, or with none there" {
+    in_git
+    os_checkout "$deploy" "$repo"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    ! grep -q -- --override-input "$LOG/nix"
+    rm -r "$repo"
+    origin_and_clone
+    config_repo
+    os_checkout "$deploy" "$T/nowhere"
+    : >"$LOG/nix"
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    ! grep -q -- --override-input "$LOG/nix"
 }

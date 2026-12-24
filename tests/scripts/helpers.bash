@@ -78,3 +78,29 @@ origin_and_clone() {
 other_clone() {
     git clone --quiet "$T/origin" "$T/other" 2>/dev/null
 }
+
+# config_repo: ~/.succubi-os as the installer makes it, a config repo: a
+# git repo of its own with no remote, whose flake.lock pins SuccubiOS (the
+# bare repo in $T/origin, which origin_and_clone makes) at the commit
+# $T/origin has now.
+config_repo() {
+    config=$HOME/.succubi-os
+    git init --quiet "$config"
+    echo '{ }' >"$config/flake.nix"
+    lock_os "$(git -C "$T/origin" rev-parse main)"
+    git -C "$config" add -A
+    git -C "$config" commit --quiet -m "this machine"
+}
+
+# lock_os REV: the config repo's flake.lock, pinning SuccubiOS at REV.
+lock_os() {
+    jq -n --arg url "$T/origin" --arg rev "$1" \
+        '{nodes: {"succubi-os": {locked: {type: "git", url: $url, rev: $rev}}}, version: 7}' >"$HOME/.succubi-os/flake.lock"
+}
+
+# os_checkout TOOL DIR: TOOL's copy for testing, as on a machine whose
+# variables name DIR as its checkout of the OS (osCheckout).
+os_checkout() {
+    sed -i "s|^\\( *\\)checkout=\"[^\"]*\"|\\1checkout=\"$2\"|" "$1"
+    grep -q "checkout=\"$2\"" "$1"
+}

@@ -7,9 +7,10 @@ load helpers
 
 setup() {
     common_setup
+    origin_and_clone
     repo=$HOME/succubi-os
     state=$XDG_STATE_HOME/succubi-updates
-    mkdir -p "$repo/.git" "$state"
+    mkdir -p "$state"
     echo '{"count":2,"commits":["a one","b two"],"deploying":false,"dirty":false}' >"$state/status.json"
 
     stub systemd-cat 'cat >>"$LOG/journal"'
@@ -47,16 +48,17 @@ notify -a SuccubiOS -i succubus Deployed This machine runs the latest ~/succubi-
     [ "$status" -eq 1 ]
     [ "$(order)" = "pull $repo
 deploy switch bar=1 deploying=true
-notify -a SuccubiOS -i succubus -u critical Deploy failed or cancelled journalctl --user -t deploy-from-bar shows why.
-recount lock=free" ]
+recount lock=free
+notify -a SuccubiOS -i succubus -u critical Deploy failed or cancelled journalctl --user -t deploy-from-bar shows why." ]
 }
 
 @test "deploy-from-bar: a failed pull stops before the deploy" {
     PULL_RC=1 run "$bar"
     [ "$status" -eq 1 ]
-    [[ $(order) == *"notify -a SuccubiOS -i succubus -u critical Deploy: git pull failed"* ]]
     [[ $(order) != *"deploy switch"* ]]
-    [[ $(order) == *"recount lock=free" ]]
+    # The bar is up to date before the notification, as when it goes well.
+    [ "$(sed -n '2,3p' "$LOG/order")" = "recount lock=free
+notify -a SuccubiOS -i succubus -u critical Deploy: git pull failed Updated." ]
 }
 
 @test "deploy-from-bar: if the recount fails, the bar still stops saying Deploying" {
@@ -77,7 +79,7 @@ recount lock=free" ]
 }
 
 @test "deploy-from-bar: a ~/succubi-os without .git isn't pulled" {
-    rmdir "$repo/.git"
+    rm -rf "$repo/.git"
     run "$bar"
     [ "$status" -eq 0 ]
     [[ $(order) != *pull* ]]
@@ -163,7 +165,113 @@ notify -a SuccubiOS -i succubus Deployed This machine runs the latest ~/nixos." 
 }
 
 @test "deploy-from-bar: with both folders, ~/succubi-os is the one" {
-    mkdir -p "$HOME/nixos/.git"
+    git clone --quiet "$T/origin" "$HOME/nixos" 2>/dev/null
     run "$bar"
     [ "$(sed -n 1p "$LOG/order")" = "pull $repo" ]
+}
+
+@test "deploy-from-bar: a repo with nowhere to pull from isn't pulled" {
+    git -C "$repo" branch --quiet --unset-upstream
+    run "$bar"
+    [ "$status" -eq 0 ]
+    [[ $(order) != *pull* ]]
+    [[ $(order) == *"deploy switch"* ]]
+}
+
+# --- a config repo: the machine's own, with the OS as a flake input ----
+
+# As someone git knows nothing about but what its config says: the tests'
+# own name, which git would commit as whatever a repo's config says, out
+# of the way.
+nobody() { env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$@"; }
+
+# nix flake update: moves the lock to $NEW_REV, when there is one.
+nix_updates() {
+    stub nix '
+        echo "nix $*" >>"$LOG/order"
+        if [ -n "${NIX_RC:-}" ]; then echo "error: unable to download"; exit "$NIX_RC"; fi
+        if [ -n "${NEW_REV:-}" ]; then
+            jq --arg rev "$NEW_REV" ".nodes.\"succubi-os\".locked.rev = \$rev" "$HOME/.succubi-os/flake.lock" >"$T/lock"
+            cp "$T/lock" "$HOME/.succubi-os/flake.lock"
+        fi'
+}
+
+@test "deploy-from-bar: a config repo gets the latest SuccubiOS, and the new lock is committed" {
+    config_repo
+    nix_updates
+    old=$(jq -r '.nodes."succubi-os".locked.rev' "$config/flake.lock")
+    NEW_REV=0123456789abcdef0123456789abcdef01234567 run nobody "$bar"
+    [ "$status" -eq 0 ]
+    [ "$(order)" = "nix flake update succubi-os --flake $config
+deploy switch bar=1 deploying=true
+recount lock=free
+notify -a SuccubiOS -i succubus Deployed This machine runs the latest ~/.succubi-os." ]
+    # Committed, under a name of its own: this repo has none to commit as.
+    [ -z "$(git -C "$config" status --porcelain)" ]
+    [ "$(git -C "$config" log -1 --format='%an: %s')" = "SuccubiOS: SuccubiOS ${old:0:7} to 0123456" ]
+    grep -q "SuccubiOS: ${old:0:7} to 0123456." "$LOG/journal"
+}
+
+@test "deploy-from-bar: a config repo already on the latest SuccubiOS commits nothing" {
+    config_repo
+    nix_updates
+    run "$bar"
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$config" log --format=%s)" = "this machine" ]
+    [[ $(order) == *"deploy switch"* ]]
+}
+
+@test "deploy-from-bar: a config repo commits as whoever git says its owner is" {
+    config_repo
+    nix_updates
+    git -C "$config" config user.name Someone
+    git -C "$config" config user.email someone@example.org
+    NEW_REV=0123456789abcdef0123456789abcdef01234567 run nobody "$bar"
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$config" log -1 --format=%an)" = Someone ]
+}
+
+@test "deploy-from-bar: the latest SuccubiOS out of reach stops before the deploy, and says so" {
+    config_repo
+    nix_updates
+    NIX_RC=1 run "$bar"
+    [ "$status" -eq 1 ]
+    [ "$(order)" = "nix flake update succubi-os --flake $config
+recount lock=free
+notify -a SuccubiOS -i succubus -u critical Deploy: couldn't get the latest SuccubiOS error: unable to download" ]
+}
+
+@test "deploy-from-bar: a config repo's first deploy (--setup) builds what the install pinned" {
+    config_repo
+    nix_updates
+    run "$bar" --setup
+    [ "$status" -eq 0 ]
+    [[ $(order) != *"nix flake update"* ]]
+    [[ $(order) == *"deploy switch"* ]]
+}
+
+@test "deploy-from-bar: where the OS is worked on, its checkout is pulled and the lock left alone" {
+    config_repo
+    nix_updates
+    os_checkout "$bar" "$repo"
+    lock=$(cat "$config/flake.lock")
+    NEW_REV=0123456789abcdef0123456789abcdef01234567 run "$bar"
+    [ "$status" -eq 0 ]
+    [ "$(order)" = "pull $repo
+deploy switch bar=1 deploying=true
+recount lock=free
+notify -a SuccubiOS -i succubus Deployed This machine runs the latest ~/.succubi-os." ]
+    [ "$(cat "$config/flake.lock")" = "$lock" ]
+}
+
+@test "deploy-from-bar: a config repo pushed somewhere is pulled before the OS is updated" {
+    config_repo
+    nix_updates
+    git init --quiet --bare "$T/config-origin"
+    git -C "$config" remote add origin "$T/config-origin"
+    git -C "$config" push --quiet -u origin main 2>/dev/null
+    run "$bar"
+    [ "$status" -eq 0 ]
+    [ "$(sed -n '1,2p' "$LOG/order")" = "pull $config
+nix flake update succubi-os --flake $config" ]
 }

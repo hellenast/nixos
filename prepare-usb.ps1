@@ -5,18 +5,23 @@ Makes the install stick from Windows, as prepare-usb.sh does from Linux
 
 .DESCRIPTION
 The stick gets:
-  partitions 1-2  this repo's live ISO: the desktop itself to look around in,
+  partitions 1-2  the live ISO: the desktop itself to look around in,
                   with a window that installs it, in minutes and without
                   internet. Windows can't build it, so it's downloaded from
-                  the repo's releases on GitHub, in parts (about 6 GB in all),
+                  the releases on GitHub, in parts (about 6 GB in all),
                   each checked against its SHA-256. When none is published,
                   or with -Minimal, NixOS's own minimal installer ISO instead
                   (text only; it downloads what it installs, and the script
                   says what to type). -Iso writes another one.
-  partition 3     FAT32 "NIXCFG" (at most 31 GiB, Windows' FAT32 limit): this
-                  repo with the age key next to flake.nix, and an empty
+  partition 3     FAT32 "NIXCFG" (at most 31 GiB, Windows' FAT32 limit): what's
+                  yours. With -Config, a config repo (the machines' own
+                  settings: ~/.succubi-os on a machine that runs SuccubiOS)
+                  with its age key next to flake.nix, which the installer
+                  finds and installs from. Without, the stick installs a
+                  new machine, which gets a config of its own. And an empty
                   personal-secrets folder for someone's own tokens (its
-                  README.txt).
+                  README.txt). The OS itself isn't here: it comes with the
+                  ISO.
 
 -VM DIR writes no stick: it puts the installer ISO and nixcfg.iso, a disc with
 what NIXCFG would hold, in DIR, to attach to a VM (Hyper-V, VirtualBox,
@@ -27,13 +32,13 @@ succubi-os and personal-secrets as plain folders, in DIR, to put on sticks by
 other means (Rufus or balenaEtcher for the ISO, a stick labelled NIXCFG for
 the folders).
 
--IsoOnly DIR writes no stick and takes no repo: it downloads the live ISO into
+-IsoOnly DIR writes no stick and takes nothing else: it downloads the live ISO into
 DIR, checked and in one piece, for a tool that takes an ISO file (Ventoy,
 Rufus, a virtual machine). It's what the Get-SuccubiOS-ISO.cmd attached to
 each release runs (installer/get-iso.cmd), so that nobody has to join the
 release's parts by hand. -Release picks which release, by its tag.
 
-Run it from this repo's folder (a git clone or the downloaded zip), in
+Run it from SuccubiOS's folder (a git clone or the downloaded zip), in
 PowerShell; it asks for administrator rights when it needs them:
   powershell -ExecutionPolicy Bypass -File prepare-usb.ps1
   powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -VM C:\succubi-os-vm
@@ -49,18 +54,21 @@ The folder for the ISO and NIXCFG's files, instead of a stick.
 The folder to download the live ISO into, and nothing else.
 .PARAMETER Release
 The tag of the release to download the live ISO from. Default: live-iso, the
-one the repo's workflow keeps up to date.
+one the workflow keeps up to date.
 .PARAMETER Iso
 An ISO file to write instead of downloading NixOS's.
+.PARAMETER Config
+The folder of the config repo to put on it. Default: none, for a new machine
+with a new config.
 .PARAMETER AgeKey
-The age key (key.txt) to put on it. Default: asks; Enter goes without.
+The config's age key (key.txt) to put on it. Default: asks; Enter goes without.
 .PARAMETER Minimal
-NixOS's own small text-only ISO instead of this repo's live one.
+NixOS's own small text-only ISO instead of the live one.
 .PARAMETER NoKey
 Leave the age key off, without asking.
 .PARAMETER ConfigOnly
-Only refresh NIXCFG (repo and key) on a stick made before; with -Folder, only
-the succubi-os folder; with -VM, only nixcfg.iso.
+Only refresh NIXCFG (config and key) on a stick made before; with -Folder,
+only the succubi-os folder; with -VM, only nixcfg.iso.
 #>
 [CmdletBinding()]
 param(
@@ -70,6 +78,7 @@ param(
     [string]$IsoOnly = '',
     [string]$Release = '',
     [string]$Iso = '',
+    [string]$Config = '',
     [string]$AgeKey = '',
     [switch]$NoKey,
     [switch]$ConfigOnly,
@@ -84,13 +93,14 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest crawls with it
 Set-StrictMode -Version 2
 
+# The OS: where the script is. Not what goes on NIXCFG.
 $Repo = $PSScriptRoot
-# Where NixOS's own ISO fetches fresh-install.sh from, for the short way to
-# start the install the end of this script shows. A fork changes this.
+# How an installer that doesn't have it (NixOS's own ISO) gets the
+# installer, as the end of this script shows. A fork changes this.
+$RunInstaller = "sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install"
 # Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
 # -Release names another release than the one the workflow keeps up to date.
 $ReleaseUrl = 'https://github.com/hellenast/succubi-os/releases/download/' + $(if ($Release) { $Release } else { 'live-iso' })
-$ScriptUrl = 'https://raw.githubusercontent.com/hellenast/succubi-os/main/fresh-install.sh'
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
 $MaxConfigMiB = 31 * 1024 # FAT32 as Windows makes it stops at 32 GB
@@ -117,10 +127,26 @@ function Remove-Stage {
 function Warn([string]$Message) { Write-Host "!! $Message" -ForegroundColor Yellow }
 function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 
-# -IsoOnly is the one thing done without the repo: the script by itself,
-# as the release's Get-SuccubiOS-ISO.cmd downloads it.
-if (-not $IsoOnly -and -not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like the repo (no flake.nix)." }
-if ($IsoOnly -and ($VM -or $Folder -or $Disk -ge 0 -or $Iso -or $Minimal -or $ConfigOnly)) { Die '-IsoOnly only downloads the live ISO: leave the other options out.' }
+# Test-Config DIR: DIR is a config repo: a flake with SuccubiOS as an input
+# and machines in hosts (fresh-install.sh looks for the same). Not the OS
+# itself, which has the installer in it.
+function Test-Config([string]$Dir) {
+    $flake = Join-Path $Dir 'flake.nix'
+    if (-not (Test-Path -PathType Leaf $flake) -or -not (Test-Path -PathType Container (Join-Path $Dir 'hosts'))) { return $false }
+    if (Test-Path -PathType Leaf (Join-Path $Dir 'fresh-install.sh')) { return $false }
+    return [bool](Select-String -Quiet -SimpleMatch -Pattern 'succubi-os' -Path $flake)
+}
+# Test-OsCopy DIR: DIR is a copy of the OS, as sticks held one when the
+# machines lived inside it.
+function Test-OsCopy([string]$Dir) {
+    return (Test-Path -PathType Leaf (Join-Path $Dir 'flake.nix')) -and (Test-Path -PathType Leaf (Join-Path $Dir 'fresh-install.sh'))
+}
+
+# -IsoOnly is the one thing done without the OS's folder: the script by
+# itself, as the release's Get-SuccubiOS-ISO.cmd downloads it.
+if (-not $IsoOnly -and -not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like SuccubiOS (no flake.nix)." }
+if ($IsoOnly -and ($VM -or $Folder -or $Disk -ge 0 -or $Iso -or $Minimal -or $ConfigOnly -or $Config)) { Die '-IsoOnly only downloads the live ISO: leave the other options out.' }
+if ($ConfigOnly -and -not $Config) { Die 'Nothing to refresh: -ConfigOnly copies a config repo again, and none was given (-Config DIR).' }
 if ($VM -and $Folder) { Die '-VM and -Folder are two different things: pick one.' }
 if (($VM -or $Folder) -and $Disk -ge 0) { Die '-VM and -Folder write no stick: leave out -Disk.' }
 
@@ -134,6 +160,13 @@ foreach ($name in 'Iso', 'AgeKey') {
     $full = (Resolve-Path -LiteralPath $value).Path
     Set-Variable -Name $name -Value $full
     $PSBoundParameters[$name] = $full
+}
+# The same for the config repo, a folder.
+if ($Config) {
+    if (-not (Test-Path -LiteralPath $Config -PathType Container)) { Die "-Config: no folder at $Config." }
+    $Config = (Resolve-Path -LiteralPath $Config).Path
+    $PSBoundParameters['Config'] = $Config
+    if (-not (Test-Config $Config)) { Die "$Config isn't a config repo (a flake.nix with succubi-os as an input, next to hosts)." }
 }
 
 # --- Administrator rights (writing a whole disk takes them) ---
@@ -570,8 +603,8 @@ function Fetch-File([string]$Url, [string]$Path) {
     }
 }
 
-# Get-LiveIso DIR: this repo's live ISO (the desktop itself, with a window
-# that installs it), from its releases on GitHub, into DIR. A release's
+# Get-LiveIso DIR: the live ISO (the desktop itself, with a window that
+# installs it), from the OS's releases on GitHub, into DIR. A release's
 # files can't be larger than 2 GiB, so it's there in parts, with a list of
 # them and their SHA-256 (the ISO's own first): each part is checked, then
 # the whole. One already there with the right checksum is reused, and so
@@ -704,7 +737,8 @@ function Get-Iso([string]$Dir) {
 # --- What NIXCFG holds ---
 
 function Get-AgeKey {
-    if ($NoKey) { return $null }
+    # A key is for a config's secrets: no config, no key.
+    if ($NoKey -or -not $Config) { return $null }
     $path = $AgeKey
     if (-not $path) {
         Write-Host ''
@@ -718,42 +752,59 @@ function Get-AgeKey {
     return (Resolve-Path $path).Path
 }
 
-# Fill-Config DEST SECRETS: the repo in DEST\succubi-os, with the age key,
-# and a personal-secrets folder: SECRETS, kept as it is, or created.
-function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
-    $copy = Join-Path $Dest 'succubi-os'
-    # A stick or a folder made while the copy was still called nixos has it
-    # under that name. Left there, fresh-install.sh would find two copies
-    # and ask which: it takes the new name, or goes when a copy under the
-    # new one is there too. Only a copy of the repo, and never the repo this
-    # runs from.
-    $old = Join-Path $Dest 'nixos'
-    $sep = [IO.Path]::DirectorySeparatorChar
-    $isRepo = [IO.Path]::GetFullPath($old).TrimEnd($sep) -eq [IO.Path]::GetFullPath($Repo).TrimEnd($sep)
-    if (-not $isRepo -and (Test-Path -PathType Leaf (Join-Path $old 'fresh-install.sh')) -and (Test-Path -PathType Leaf (Join-Path $old 'flake.nix'))) {
-        if (Test-Path $copy) { Remove-Item -Recurse -Force $old } else { Rename-Item $old 'succubi-os' }
-        Write-Host '    nixos, the copy''s folder under its old name, is succubi-os now.'
+# Remove-OsCopies DEST [-OnStick]: a stick made while the machines lived
+# inside the OS holds a copy of the OS, in succubi-os (or nixos, its name
+# before that). The ISO brings the OS now, and the installer would only say
+# it found a copy it doesn't use: off the stick it goes. In a folder it
+# could as well be someone's own clone: it stays, and when it's where the
+# config's copy goes, it's theirs to move.
+function Remove-OsCopies([string]$Dest, [switch]$OnStick) {
+    foreach ($name in 'nixos', 'succubi-os') {
+        $old = Join-Path $Dest $name
+        if (-not (Test-OsCopy $old)) { continue }
+        if ($OnStick) {
+            Remove-Item -Recurse -Force -LiteralPath $old
+            Write-Host "    $name held a copy of the OS, from when the machines lived inside it: removed (the ISO brings the OS)."
+        } elseif ($name -eq 'succubi-os' -and $Config) {
+            Die "$old, where the config's copy goes, is a copy of the OS: move it away, or pick another folder."
+        }
     }
-    # FAT keeps no symlinks: no `result` links. /MIR: a refresh leaves no
-    # stale files. /A-:SH: .git and the like visible, for the disc's sake.
-    $null = & robocopy $Repo $copy /MIR /COPY:DT /DCOPY:T /A-:SH /FFT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP `
-        /XD (Join-Path $Repo 'result') /XF result 'result-*'
-    if ($LASTEXITCODE -ge 8) { Die "Copying the repo to $copy failed (robocopy exit $LASTEXITCODE)." }
+}
 
-    # Git for Windows checks files out with CRLF line endings by default,
-    # and bash can't run a script that has them: back to LF, for every text
-    # file (one without NUL bytes) but those in .git.
-    $script = [IO.File]::ReadAllBytes((Join-Path $copy 'fresh-install.sh'))
-    if ([Text.Encoding]::ASCII.GetString($script).Contains("`r`n")) {
-        Step 'Converting line endings back to LF (the clone has CRLF ones)'
-        Get-ChildItem -Recurse -File -Force $copy | Where-Object { $_.FullName -notlike "*\.git\*" } | ForEach-Object {
-            $bytes = [IO.File]::ReadAllBytes($_.FullName)
-            if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return }
-            $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes) # byte-for-byte
-            if ($text.Contains("`r`n")) {
-                [IO.File]::WriteAllBytes($_.FullName, [Text.Encoding]::GetEncoding(28591).GetBytes($text.Replace("`r`n", "`n")))
+# Fill-Config DEST SECRETS KEY [-OnStick]: the config repo in
+# DEST\succubi-os, with the age key, and a personal-secrets folder:
+# SECRETS, kept as it is, or created. Without a config repo, only the
+# folder. -OnStick: DEST is the stick's NIXCFG, where nothing else lives.
+function Fill-Config([string]$Dest, [string]$Secrets, $Key, [switch]$OnStick) {
+    $copy = Join-Path $Dest 'succubi-os'
+    Remove-OsCopies $Dest -OnStick:$OnStick
+    if ($Config) {
+        # FAT keeps no symlinks: no `result` links. /MIR: a refresh leaves
+        # no stale files. /A-:SH: .git and the like visible, for the disc's
+        # sake.
+        $null = & robocopy $Config $copy /MIR /COPY:DT /DCOPY:T /A-:SH /FFT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP `
+            /XD (Join-Path $Config 'result') /XF result 'result-*'
+        if ($LASTEXITCODE -ge 8) { Die "Copying the config to $copy failed (robocopy exit $LASTEXITCODE)." }
+
+        # Git for Windows checks files out with CRLF line endings by
+        # default, which Linux reads as part of the text: back to LF, for
+        # every text file (one without NUL bytes) but those in .git.
+        $flake = [IO.File]::ReadAllBytes((Join-Path $copy 'flake.nix'))
+        if ([Text.Encoding]::ASCII.GetString($flake).Contains("`r`n")) {
+            Step 'Converting line endings back to LF (the clone has CRLF ones)'
+            Get-ChildItem -Recurse -File -Force $copy | Where-Object { $_.FullName -notlike "*\.git\*" } | ForEach-Object {
+                $bytes = [IO.File]::ReadAllBytes($_.FullName)
+                if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return }
+                $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes) # byte-for-byte
+                if ($text.Contains("`r`n")) {
+                    [IO.File]::WriteAllBytes($_.FullName, [Text.Encoding]::GetEncoding(28591).GetBytes($text.Replace("`r`n", "`n")))
+                }
             }
         }
+    } elseif (Test-Config $copy) {
+        Write-Host '    No config repo to copy: the one already in succubi-os stays as it is.'
+    } else {
+        Write-Host '    No config repo: this installs a new machine, with a new config of its own (-Config DIR puts one along).'
     }
 
     if ($Key) {
@@ -776,19 +827,27 @@ function Fill-Config([string]$Dest, [string]$Secrets, $Key) {
     if ($Secrets -ne $target) {
         $null = & robocopy $Secrets $target /MIR /NFL /NDL /NJH /NJS /NP
     }
-    $size = (Get-ChildItem -Recurse -File -Force $copy | Measure-Object -Sum Length).Sum
-    Write-Host ('    {0:N1} MiB of config.' -f ($size / 1MB))
+    if ($Config) {
+        $size = (Get-ChildItem -Recurse -File -Force $copy | Measure-Object -Sum Length).Sum
+        Write-Host ('    {0:N1} MiB of config, from {1}.' -f ($size / 1MB), $Config)
+    }
 }
 
-# Out-Dir DIR: DIR, made and absolute, as long as it's outside the repo
-# (which gets copied into it, and would then hold its own copy).
+# Out-Dir DIR: DIR, made and absolute, as long as it's outside the OS and
+# the config repo (which gets copied into it, and would then hold its own
+# copy), and the config's copy wouldn't land on the config repo itself.
 function Out-Dir([string]$Dir) {
     # Relative to where it's run from, unless it's absolute already.
     $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
     $sep = [IO.Path]::DirectorySeparatorChar
-    $repoFull = [IO.Path]::GetFullPath($Repo).TrimEnd($sep) + $sep
-    if (($full.TrimEnd($sep) + $sep).StartsWith($repoFull, [StringComparison]::OrdinalIgnoreCase)) {
-        Die "$full is inside the repo, which gets copied into it: pick a folder outside $Repo."
+    foreach ($one in @($Repo, $Config) | Where-Object { $_ }) {
+        $oneFull = [IO.Path]::GetFullPath($one).TrimEnd($sep) + $sep
+        if (($full.TrimEnd($sep) + $sep).StartsWith($oneFull, [StringComparison]::OrdinalIgnoreCase)) {
+            Die "$full is inside ${one}: pick a folder outside it."
+        }
+    }
+    if ($Config -and ((Join-Path $full 'succubi-os').TrimEnd($sep) + $sep).Equals([IO.Path]::GetFullPath($Config).TrimEnd($sep) + $sep, [StringComparison]::OrdinalIgnoreCase)) {
+        Die "$(Join-Path $full 'succubi-os'), where the config's copy goes, is the config repo itself: pick another folder."
     }
     New-Item -ItemType Directory -Force -Path $full | Out-Null
     return $full
@@ -817,15 +876,16 @@ if ($Folder) {
     $Folder = Out-Dir $Folder
     $isoName = Iso-Into $Folder
     $key = Get-AgeKey
-    Step 'Copying the repo'
+    Step 'What NIXCFG holds'
     Fill-Config $Folder (Join-Path $Folder 'personal-secrets') $key
+    $folders = if (Test-Path (Join-Path $Folder 'succubi-os')) { 'succubi-os and personal-secrets' } else { 'personal-secrets' }
 
     Write-Host ''
     Get-ChildItem $Folder | Format-Table Name, @{ n = 'MiB'; e = { if ($_.PSIsContainer) { '' } else { [int]($_.Length / 1MB) } } } -AutoSize | Out-Host
     Write-Host 'Done. To install from it:'
     Write-Host "  1. Write $isoName to a stick, with any tool that writes ISOs:"
     Write-Host '     Rufus (in DD mode) or balenaEtcher.'
-    Write-Host '  2. Copy succubi-os and personal-secrets to the top of a second stick, FAT32 or exFAT,'
+    Write-Host "  2. Copy $folders to the top of a second stick, FAT32 or exFAT,"
     Write-Host '     labelled NIXCFG (Format... in Explorer, Volume label).'
     if ($key) { Write-Host '     succubi-os\key.txt is the age key: keep it safe.' }
     Write-Host '  3. Boot the first stick (UEFI) with both plugged in, then:'
@@ -835,9 +895,9 @@ if ($Folder) {
     } elseif ($isoName -like 'succubios-installer*') {
         Write-Host '       sudo fresh-install'
     } else {
-        Write-Host '       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh'
+        Write-Host "       $RunInstaller"
     }
-    Write-Host "After changing the repo: prepare-usb.ps1 -Folder $Folder -ConfigOnly"
+    if ($Config) { Write-Host "After changing the config: prepare-usb.ps1 -Folder $Folder -Config $Config -ConfigOnly" }
     exit 0
 }
 
@@ -856,7 +916,7 @@ if ($VM) {
         $image = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
         $image.ChooseImageDefaultsForMediaType(13) # DVD+RW DL: room for 8 GB
         $image.FileSystemsToCreate = 4             # UDF
-        $image.VolumeName = 'NIXCFG'               # what fresh-install looks for
+        $image.VolumeName = 'NIXCFG'               # what the installer looks for
         $image.Root.AddTree($stage, $false)
         $out = Join-Path $VM 'nixcfg.iso'
         [NixcfgDisk]::SaveStream($image.CreateResultImage().ImageStream, $out)
@@ -875,10 +935,10 @@ if ($VM) {
     } elseif ($isoName -like 'succubios-installer*') {
         Write-Host '  sudo fresh-install'
     } else {
-        Write-Host '  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh'
+        Write-Host "  $RunInstaller"
     }
-    Write-Host "After changing the repo: prepare-usb.ps1 -VM $VM -ConfigOnly"
-    Write-Host 'nixcfg.iso holds the age key: delete it once the VM is installed.'
+    if ($Config) { Write-Host "After changing the config: prepare-usb.ps1 -VM $VM -Config $Config -ConfigOnly" }
+    if ($key) { Write-Host 'nixcfg.iso holds the age key: delete it once the VM is installed.' }
     exit 0
 }
 
@@ -945,7 +1005,7 @@ if ($ConfigOnly) {
     if (-not $root) { Die "Windows shows no NIXCFG on disk $Disk ($desc): the stick has none, or this Windows won't open it. Without -ConfigOnly the whole stick is written again, NIXCFG with it (what its personal-secrets holds isn't kept)." }
     $key = Get-AgeKey
     Step "Refreshing NIXCFG ($root) on disk $Disk ($desc)"
-    Fill-Config $root (Join-Path $root 'personal-secrets') $key
+    Fill-Config $root (Join-Path $root 'personal-secrets') $key -OnStick
     Write-Host 'Done.'
     if ($script:Elevated) { Read-Host 'Press Enter to close' | Out-Null }
     exit 0
@@ -983,7 +1043,8 @@ $offset = 446 + 16 * $slot
 $key = Get-AgeKey
 Write-Host ''
 Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue | Format-Table PartitionNumber, DriveLetter, @{ n = 'Size'; e = { '{0:N1} GB' -f ($_.Size / 1GB) } } -AutoSize | Out-Host
-Write-Host ("Will write {0} ({1} MiB), then NIXCFG with the repo{2} ({3:N1} GiB)." -f (Split-Path -Leaf $isoPath), [int]($isoBytes / 1MB), $(if ($key) { ' and the age key' } else { '' }), ($configMiB / 1024))
+$holds = if ($Config) { "the config ($Config)" + $(if ($key) { ' and its age key' } else { '' }) } else { 'no config (a new machine gets a new one)' }
+Write-Host ("Will write {0} ({1} MiB), then NIXCFG with {2} ({3:N1} GiB)." -f (Split-Path -Leaf $isoPath), [int]($isoBytes / 1MB), $holds, ($configMiB / 1024))
 $answer = Read-Host "EVERYTHING ON DISK $Disk ($desc) WILL BE ERASED. Type YES"
 if ($answer -cne 'YES') { Die 'Aborted; nothing written.' }
 
@@ -1044,19 +1105,12 @@ if ((Split-Path -Leaf $isoPath) -like 'succubios-live*') {
     Write-Host 'Done. Boot the machine from the stick (UEFI), then run:'
     Write-Host '  sudo fresh-install'
 } else {
-    # NixOS's own ISO has no fresh-install command. The short way: fetch
-    # the script, which searches the sticks and finds NIXCFG by itself.
+    # NixOS's own ISO has no fresh-install command: Nix fetches it, and
+    # it searches the sticks and finds NIXCFG by itself.
     Write-Host 'Done. Boot the machine from the stick (UEFI). Online (a network cable, or nmtui'
-    Write-Host 'for Wi-Fi), fetch the installer script and run it; it finds this stick by itself:'
+    Write-Host 'for Wi-Fi), run the installer; Nix fetches it, and it finds this stick by itself:'
     Write-Host '  sudo loadkeys br-abnt2    (first, only on an ABNT2 keyboard: the console starts in US)'
-    Write-Host "  curl -LO $ScriptUrl"
-    Write-Host '  sudo bash fresh-install.sh'
-    # Offline: the ISO holds the stick's whole disk while running, so NIXCFG
-    # only mounts through a loop device over that disk, at the partition's
-    # offset.
-    Write-Host 'Or offline, from the stick itself:'
-    Write-Host '  sudo bash -c ''p=$(blkid -L NIXCFG); n=${p##*/}; d=$(basename $(readlink -f /sys/class/block/$n/..)); mount -o ro,loop,offset=$((512 * $(cat /sys/class/block/$n/start))) /dev/$d /mnt'''
-    Write-Host '  sudo bash /mnt/succubi-os/fresh-install.sh'
+    Write-Host "  $RunInstaller"
 }
 Write-Host '(docs/installing.md has the rest.) Eject the stick before unplugging it.'
 if ($script:Elevated) { Read-Host 'Press Enter to close' | Out-Null }

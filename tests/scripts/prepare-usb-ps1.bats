@@ -31,6 +31,101 @@ setup() {
     [ "$status" -eq 0 ]
 }
 
+# --- what goes on NIXCFG: a config repo, never the OS ---
+
+# config_fns WHAT: the script's own functions for telling a config repo
+# from a copy of the OS, then WHAT (PowerShell), with $Config from CONFIG.
+config_fns() {
+    FILE=$repo/prepare-usb.ps1 WHAT=$1 run pwsh -NoProfile -Command '
+        $ErrorActionPreference = "Stop"
+        Set-StrictMode -Version 2
+        $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
+        foreach ($name in "Test-Config", "Test-OsCopy", "Remove-OsCopies") {
+            $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $true)
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+        function Die([string]$Message) { Write-Host "!! $Message"; exit 1 }
+        $Config = $env:CONFIG
+        . ([scriptblock]::Create($env:WHAT))
+    '
+}
+
+# config_repo DIR / os_copy DIR: a config repo, and a copy of the OS as a
+# stick made before has it, with the machines inside.
+config_repo() {
+    mkdir -p "$1/hosts/box"
+    echo '{ inputs.succubi-os.url = "github:hellenast/succubi-os"; }' >"$1/flake.nix"
+}
+os_copy() {
+    mkdir -p "$1/hosts/box"
+    echo '{ description = "succubi-os, older"; }' >"$1/flake.nix"
+    echo 'echo installing' >"$1/fresh-install.sh"
+}
+
+@test "-Config: a config repo is a flake with the OS as an input and hosts, and the OS isn't one" {
+    config_repo "$T/mine"
+    os_copy "$T/os"
+    mkdir -p "$T/other/hosts" "$T/bare"
+    echo '{ }' >"$T/other/flake.nix"
+    echo '{ inputs.succubi-os.url = "x"; }' >"$T/bare/flake.nix"
+    DIRS="$T/mine $T/os $T/other $T/bare $T/nowhere" config_fns '
+        foreach ($dir in -split $env:DIRS) { Write-Host "$(Split-Path -Leaf $dir): $(Test-Config $dir)" }'
+    [ "$status" -eq 0 ]
+    [ "$output" = "mine: True
+os: False
+other: False
+bare: False
+nowhere: False" ]
+}
+
+@test "-Config: one that isn't a config repo is refused before anything else" {
+    mkdir "$T/empty"
+    run pwsh -NoProfile -File "$repo/prepare-usb.ps1" -Folder "$T/out" -Config "$T/empty"
+    [ "$status" -eq 1 ]
+    [[ $output == *"!! $T/empty isn't a config repo (a flake.nix with succubi-os as an input, next to hosts)."* ]]
+    run pwsh -NoProfile -File "$repo/prepare-usb.ps1" -Folder "$T/out" -Config "$T/nowhere"
+    [ "$status" -eq 1 ]
+    [[ $output == *"!! -Config: no folder at $T/nowhere."* ]]
+    run pwsh -NoProfile -File "$repo/prepare-usb.ps1" -Folder "$T/out" -ConfigOnly
+    [ "$status" -eq 1 ]
+    [[ $output == *"!! Nothing to refresh: -ConfigOnly copies a config repo again, and none was given (-Config DIR)."* ]]
+    [ ! -e "$T/out" ]
+}
+
+@test "the stick: a copy of the OS from before, under either name, goes, and nothing else does" {
+    os_copy "$T/stick/succubi-os"
+    os_copy "$T/stick/nixos"
+    config_repo "$T/stick/mine"
+    mkdir -p "$T/stick/personal-secrets" && echo token >"$T/stick/personal-secrets/env"
+    DEST=$T/stick CONFIG='' config_fns 'Remove-OsCopies $env:DEST -OnStick'
+    [ "$status" -eq 0 ]
+    [ "$output" = "    nixos held a copy of the OS, from when the machines lived inside it: removed (the ISO brings the OS).
+    succubi-os held a copy of the OS, from when the machines lived inside it: removed (the ISO brings the OS)." ]
+    [ "$(LC_ALL=C ls "$T/stick")" = "mine
+personal-secrets" ]
+    [ "$(cat "$T/stick/personal-secrets/env")" = token ]
+}
+
+@test "-Folder: a copy of the OS where the config's copy goes is theirs to move, and one called nixos stays" {
+    os_copy "$T/out/succubi-os"
+    os_copy "$T/out/nixos"
+    config_repo "$T/mine"
+    DEST=$T/out CONFIG=$T/mine config_fns 'Remove-OsCopies $env:DEST'
+    [ "$status" -eq 1 ]
+    [ "$output" = "!! $T/out/succubi-os, where the config's copy goes, is a copy of the OS: move it away, or pick another folder." ]
+    # With no config to copy, nothing goes there: both stay.
+    DEST=$T/out CONFIG='' config_fns 'Remove-OsCopies $env:DEST'
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ -f "$T/out/succubi-os/fresh-install.sh" ] && [ -f "$T/out/nixos/fresh-install.sh" ]
+}
+
+@test "NixOS's own ISO: the installer is one command, fetched by Nix, and nothing is read off NIXCFG to start it" {
+    [ "$(grep -c 'Write-Host "  *\$RunInstaller"' "$repo/prepare-usb.ps1")" -eq 3 ]
+    grep -q "^\$RunInstaller = \"sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install\"$" "$repo/prepare-usb.ps1"
+    ! grep -n 'succubi-os/fresh-install.sh\|raw.githubusercontent' "$repo/prepare-usb.ps1"
+}
+
 # --- NIXCFG's filesystem, which the script makes itself ---
 
 # make_fat SECTORS: the script's own MakeFat32 (its C#, as PowerShell
@@ -333,6 +428,13 @@ iso_only() {
     grep -qF 'set "SUCCUBIOS_REF=@REF@"' "$cmd"
     # cmd.exe wants CRLF line ends, and the options it passes exist.
     [ "$(grep -c $'\r$' "$cmd")" -eq "$(wc -l <"$cmd")" ]
+    # Kept in git with them, not converted on the way out: a conversion
+    # (eol=crlf) or anything else that makes GitHub's archive of a commit
+    # differ from the commit gives the same commit two hashes, and the
+    # lock the installer writes for a new machine names one of them
+    # (.gitattributes, installer/config-lock.nix).
+    grep -qxF '*.cmd -text' "$GITATTRIBUTES"
+    ! grep -v '^ *#' "$GITATTRIBUTES" | grep -nE 'eol=crlf|export-ignore|export-subst|ident|filter=|working-tree-encoding'
     grep -qF '[string]$IsoOnly' "$repo/prepare-usb.ps1"
     grep -qF '[string]$Release' "$repo/prepare-usb.ps1"
 }

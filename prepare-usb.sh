@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Makes a USB stick for installing any machine in hosts/ from scratch
+# Makes a USB stick for installing SuccubiOS on a machine from scratch
 # (docs/installing.md). Any stick with room for the ISO and a bit more:
-#   partitions 1-2  the installer ISO (boots in UEFI and BIOS mode): this
-#                   repo's live one (installer/live.nix), the desktop
-#                   itself to look around in, with a window that installs
-#                   it, in minutes and without internet. With Nix around
-#                   (NixOS or not) it's built here; without, or with
-#                   --release, it's downloaded from the repo's releases on
-#                   GitHub. --minimal is the small text-only one instead,
-#                   which downloads what it installs: built here
-#                   (installer/iso.nix, with a `fresh-install` command),
-#                   or without Nix, or with --download, NixOS's own.
-#                   --iso writes another one.
-#   partition 3     FAT32 "NIXCFG", the rest of the stick: this repo (working
-#                   tree and .git) with the age key next to flake.nix, which
-#                   fresh-install.sh finds and installs. And an empty
-#                   personal-secrets/ folder, for collecting someone's own
-#                   tokens before their old system is erased (its README).
+#   partitions 1-2  the installer ISO (boots in UEFI and BIOS mode): the
+#                   live one (installer/live.nix), the desktop itself to
+#                   look around in, with a window that installs it, in
+#                   minutes and without internet. With Nix around (NixOS or
+#                   not) it's built here; without, or with --release, it's
+#                   downloaded from the releases on GitHub. --minimal is the
+#                   small text-only one instead, which downloads what it
+#                   installs: built here (installer/iso.nix, with a
+#                   `fresh-install` command), or without Nix, or with
+#                   --download, NixOS's own. --iso writes another one.
+#   partition 3     FAT32 "NIXCFG", the rest of the stick: what's yours. A
+#                   config repo (the machines' own settings; ~/.succubi-os
+#                   on a machine that runs SuccubiOS), working tree and
+#                   .git, with its age key next to flake.nix, which the
+#                   installer finds and installs from. Without one the stick
+#                   installs a new machine, which gets a config of its own.
+#                   And a personal-secrets/ folder, for collecting someone's
+#                   own tokens before their old system is erased (its
+#                   README). The OS itself isn't here: it comes with the ISO.
 #
 # For a virtual machine, --vm DIR writes no stick: it puts the installer ISO
 # and nixcfg.iso, a disc with what NIXCFG would hold, in DIR, to attach to
@@ -32,28 +35,37 @@
 #   DEVICE         the stick, e.g. /dev/sdb (default: asks among USB drives)
 #   --vm DIR       the two ISOs for a virtual machine, in DIR, instead
 #   --folder DIR   the ISO and NIXCFG's files, in DIR, instead
+#   --config DIR   the config repo to put on it (default: ~/.succubi-os,
+#                  when there is one)
+#   --no-config    no config repo: for a new machine, with a new config
 #   --iso FILE     write this ISO instead of building or downloading one
-#   --release      download the live ISO from the repo's releases instead
-#                  of building it
+#   --release      download the live ISO from the releases instead of
+#                  building it
 #   --minimal      the small text-only ISO instead of the live one
 #   --download     download NixOS's minimal ISO even with Nix around
 #   --key FILE     the age key to put on it (default: /var/lib/sops-nix/key.txt)
 #   --no-key       leave the age key off
-#   --config-only  only refresh NIXCFG (repo and key) on a stick made before,
-#                  with --vm, only nixcfg.iso, and with --folder, only
-#                  succubi-os/
+#   --config-only  only refresh NIXCFG (config and key) on a stick made
+#                  before, with --vm, only nixcfg.iso, and with --folder,
+#                  only succubi-os/
 #
+# From anywhere with Nix, without a copy of the OS:
+#   sudo nix run github:hellenast/succubi-os#prepare-usb -- [OPTIONS] [DEVICE]
 # prepare-usb.ps1 does the same from Windows.
 set -euo pipefail
 
+# The OS: what the ISO is built from. Not what goes on NIXCFG.
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 KEY=/var/lib/sops-nix/key.txt
-MIN_CONFIG_MIB=256 # the repo takes a few MiB; FAT32 wants some room anyway
+MIN_CONFIG_MIB=256 # a config takes a few MiB; FAT32 wants some room anyway
+# How an installer that doesn't have it gets the installer.
+RUN_INSTALLER="sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install"
 
 # Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
 RELEASE_URL=${SUCCUBIOS_RELEASE_URL:-https://github.com/hellenast/succubi-os/releases/download/live-iso}
 
 ISO='' DOWNLOAD=0 RELEASE=0 MINIMAL=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR='' FOLDER=''
+CONFIG='' WITH_CONFIG=1
 
 die() {
     echo "!! $*" >&2
@@ -79,6 +91,13 @@ while (($#)); do
             shift
             ;;
         --no-key) WITH_KEY=0 ;;
+        --config)
+            CONFIG=${2-}
+            [[ -d $CONFIG ]] || die "--config needs the config repo's folder."
+            CONFIG=$(realpath "$CONFIG")
+            shift
+            ;;
+        --no-config) WITH_CONFIG=0 ;;
         --config-only) CONFIG_ONLY=1 ;;
         --vm)
             VM_DIR=${2-}
@@ -99,13 +118,11 @@ while (($#)); do
     esac
     shift
 done
-[[ -f $REPO/flake.nix ]] || die "$REPO doesn't look like the repo."
+[[ -f $REPO/flake.nix && -f $REPO/installer/personal-secrets-README.txt ]] || die "$REPO doesn't look like SuccubiOS."
+((WITH_CONFIG)) || [[ -z $CONFIG ]] || die "--config and --no-config: pick one."
 [[ -z $VM_DIR || -z $FOLDER ]] || die "--vm and --folder are two different things: pick one."
 [[ -z $VM_DIR$FOLDER || -z $DEV ]] || die "--vm and --folder write no stick: leave out $DEV."
 if [[ -z $VM_DIR$FOLDER ]] && ((EUID != 0)); then die "Run it as root: sudo bash prepare-usb.sh"; fi
-if ((WITH_KEY)) && [[ -e $KEY && ! -r $KEY ]]; then
-    die "Can't read the age key ($KEY) without root: sudo bash prepare-usb.sh ..., or --no-key to go without it."
-fi
 
 # Nix, when it's there: NixOS has it, and so does any Linux it was
 # installed on (in /nix/var/nix/profiles/default, which sudo's PATH skips).
@@ -127,6 +144,35 @@ as_user() {
 }
 nix_cmd() { as_user "$NIX" --extra-experimental-features "nix-command flakes" "$@"; }
 
+# is_config DIR — DIR is a config repo: a flake with SuccubiOS as an input
+# and machines in hosts/ (fresh-install.sh looks for the same). Not the OS
+# itself, which has the installer in it.
+is_config() {
+    [[ -f $1/flake.nix && -d $1/hosts && ! -f $1/fresh-install.sh ]] && grep -q 'succubi-os' "$1/flake.nix" 2>/dev/null
+}
+# is_os_copy DIR — DIR is a copy of the OS, as sticks held one when the
+# machines lived inside it.
+is_os_copy() { [[ -f $1/flake.nix && -f $1/fresh-install.sh ]]; }
+
+# The config repo that goes along: the one given, or the one of whoever
+# runs this. None is fine: the stick then installs a new machine.
+if ((WITH_CONFIG)); then
+    if [[ -n $CONFIG ]]; then
+        is_config "$CONFIG" || die "$CONFIG isn't a config repo (a flake.nix with succubi-os as an input, next to hosts/)."
+    else
+        # shellcheck disable=SC2016 # expanded by the user's shell, not this one
+        own=$(as_user bash -c 'echo "$HOME"')/.succubi-os
+        if is_config "$own"; then CONFIG=$own; fi
+    fi
+fi
+if [[ -z $CONFIG ]]; then WITH_KEY=0; fi
+if ((CONFIG_ONLY)) && [[ -z $CONFIG ]]; then
+    die "Nothing to refresh: no config repo$( ((WITH_CONFIG)) && echo " in ~/.succubi-os (--config DIR gives one)")."
+fi
+if ((WITH_KEY)) && [[ -e $KEY && ! -r $KEY ]]; then
+    die "Can't read the age key ($KEY) without root: sudo bash prepare-usb.sh ..., or --no-key to go without it."
+fi
+
 # Every command that's needed, or what to install for the missing ones.
 # Package names differ a bit between distributions; these are the usual.
 need() {
@@ -142,7 +188,7 @@ need() {
 
 # --- The ISO ---
 
-# What the stick boots: a given ISO, the repo's own build, or NixOS's.
+# What the stick boots: a given ISO, the OS's own build, or NixOS's.
 # Sets ISO.
 get_iso() {
     if [[ -n $ISO ]]; then return 0; fi
@@ -154,33 +200,33 @@ get_iso() {
             attr=installer-iso-minimal
             echo "==> Building the minimal installer ISO from $REPO (the first time: ~75 MiB of downloads, a few minutes)"
         else
-            echo "==> Building the live ISO from $REPO: the desktop of every machine in hosts/, and an ISO of"
-            echo "    about 6 GiB. What this machine's own system doesn't already have is downloaded (up to"
-            echo "    some 15 GiB), and packing it takes ten minutes or so. --release downloads it ready-made;"
-            echo "    --minimal builds the small text-only one."
+            echo "==> Building the live ISO from $REPO: the whole desktop, and an ISO of about 6 GiB. What"
+            echo "    this machine's own system doesn't already have is downloaded (up to some 15 GiB), and"
+            echo "    packing it takes ten minutes or so. --release downloads it ready-made; --minimal builds"
+            echo "    the small text-only one."
         fi
         out=$(nix_cmd build --no-link --print-out-paths "path:$REPO#$attr")
         isos=("${out%%$'\n'*}"/iso/*.iso)
         ISO=${isos[0]}
         [[ -f $ISO ]] || die "The build produced no ISO."
     elif ((MINIMAL || DOWNLOAD)); then
-        if [[ -z $NIX ]]; then echo "==> No Nix here, so NixOS's own installer ISO it is (without the fresh-install command)"; fi
+        if [[ -z $NIX ]]; then echo "==> No Nix here, so NixOS's own installer ISO it is (it downloads the installer when asked to)"; fi
         download_iso "$1"
     elif ! download_release "$1"; then
         echo "==> No live ISO to download from $RELEASE_URL (offline, or none published yet):"
-        echo "    NixOS's own installer ISO it is (text only, without the fresh-install command)"
+        echo "    NixOS's own installer ISO it is (text only; it downloads the installer when asked to)"
         download_iso "$1"
     fi
 }
 
-# download_release DIR — this repo's live ISO, from its releases on
+# download_release DIR — the live ISO, from the OS's releases on
 # GitHub, into DIR. A release's files can't be larger than 2 GiB, so it's
 # there in parts, with a list of them and their SHA-256 (the ISO's own
 # first): each part is checked, then the whole. One already there with
 # the right checksum is reused, and so are parts a run that stopped left.
 # Fails, with nothing said, when there's no list to download.
 download_release() {
-    local dir=$1 name=succubios-live-x86_64-linux.iso list sha part part_sha commit here
+    local dir=$1 name=succubios-live-x86_64-linux.iso list sha part part_sha
     local -a parts=()
     need curl sha256sum
     [[ $(uname -m) == x86_64 ]] || return 1
@@ -189,14 +235,6 @@ download_release() {
     [[ $sha =~ ^[0-9a-f]{64}$ ]] || die "Unexpected list of parts at $RELEASE_URL/$name.sha256."
     as_user mkdir -p "$dir"
     ISO=$dir/$name
-    # The commit it was built from: an install copies from the stick what
-    # still matches the repo on it, and downloads the rest.
-    commit=$(awk '$1 == "#" && $2 == "commit" { print $3 }' <<<"$list")
-    here=$(as_user git -C "$REPO" rev-parse HEAD 2>/dev/null) || here=''
-    if [[ -n $commit && -n $here && $commit != "$here" ]]; then
-        echo "    The published ISO was built from commit ${commit:0:7}, and this copy of the repo is at ${here:0:7}:"
-        echo "    an install downloads what changed between the two, so it needs to be online."
-    fi
     if [[ -f $ISO ]] && sha256sum "$ISO" | grep -q "^$sha "; then
         echo "==> $name already downloaded"
         return 0
@@ -276,57 +314,68 @@ download_iso() {
 
 # --- What NIXCFG holds ---
 
-# fill_config DIR [SECRETS] — the repo in DIR/succubi-os, with the age key,
-# and a personal-secrets/ folder: DIR's own, or a copy of SECRETS.
+# fill_config DIR [SECRETS] — the config repo in DIR/succubi-os, with the
+# age key, and a personal-secrets/ folder: DIR's own, or a copy of SECRETS.
+# Without a config repo, only the folder.
+ON_STICK=0 # DIR is the stick's NIXCFG, where nothing else lives
 fill_config() {
-    local dest=$1 secrets=${2-$1/personal-secrets} entry old=$1/nixos
-    # A stick or a folder made while the copy was still called nixos/ has
-    # it under that name. Left there, fresh-install.sh would find two
-    # copies and ask which: it takes the new name, or goes when a copy
-    # under the new one is there too. Only a copy of the repo, and never
-    # the repo this runs from.
-    if [[ -f $old/fresh-install.sh && -f $old/flake.nix && ! $old -ef $REPO ]]; then
-        if [[ -e $dest/succubi-os ]]; then
+    local dest=$1 secrets=${2-$1/personal-secrets} entry old name
+    # A stick made while the machines lived inside the OS holds a copy of
+    # the OS, in succubi-os/ (or nixos/, its name before that). The ISO
+    # brings the OS now, and the installer would only say it found a copy it
+    # doesn't use: off the stick it goes. In a folder it could as well be
+    # someone's own checkout: it stays, and when it's where the config's
+    # copy goes, it's theirs to move.
+    for name in nixos succubi-os; do
+        old=$dest/$name
+        is_os_copy "$old" || continue
+        if ((ON_STICK)); then
             rm -rf "$old"
-        else
-            mv "$old" "$dest"/succubi-os
+            echo "    $name/ held a copy of the OS, from when the machines lived inside it: removed (the ISO brings the OS)."
+        elif [[ $name == succubi-os && -n $CONFIG ]]; then
+            die "$old, where the config's copy goes, is a copy of the OS: move it away, or pick another folder."
         fi
-        echo "    nixos/, the copy's folder under its old name, is succubi-os/ now."
-    fi
-    # FAT keeps no permissions or symlinks: no `result` links (and no modes;
-    # fresh-install.sh restores them from git). A refresh leaves no stale
-    # files behind.
-    if command -v rsync >/dev/null; then
-        rsync -rt --delete --exclude /result --exclude '/result-*' "$REPO"/ "$dest"/succubi-os/
+    done
+    if [[ -n $CONFIG ]]; then
+        # FAT keeps no permissions or symlinks: no `result` links (and no
+        # modes; the installer restores them from git). A refresh leaves no
+        # stale files behind.
+        if command -v rsync >/dev/null; then
+            rsync -rt --delete --exclude /result --exclude '/result-*' "$CONFIG"/ "$dest"/succubi-os/
+        else
+            rm -rf "$dest"/succubi-os
+            mkdir -p "$dest"/succubi-os
+            for entry in "$CONFIG"/* "$CONFIG"/.[!.]*; do
+                case ${entry##*/} in result | result-*) continue ;; esac
+                if [[ -e $entry ]]; then cp -r --no-preserve=mode,ownership "$entry" "$dest"/succubi-os/; fi
+            done
+        fi
+        if ((WITH_KEY)); then
+            if [[ -f $KEY ]]; then
+                cp "$KEY" "$dest"/succubi-os/key.txt
+                echo "    Age key copied (succubi-os/key.txt): keep it safe, anyone holding it can read the secrets."
+            else
+                warn "No $KEY here, so it goes without the age key (--key FILE gives one)."
+            fi
+        fi
+    elif is_config "$dest/succubi-os"; then
+        echo "    No config repo to copy: the one already in succubi-os/ stays as it is."
     else
-        rm -rf "$dest"/succubi-os
-        mkdir -p "$dest"/succubi-os
-        for entry in "$REPO"/* "$REPO"/.[!.]*; do
-            case ${entry##*/} in result | result-*) continue ;; esac
-            if [[ -e $entry ]]; then cp -r --no-preserve=mode,ownership "$entry" "$dest"/succubi-os/; fi
-        done
-    fi
-    if ((WITH_KEY)); then
-        if [[ -f $KEY ]]; then
-            cp "$KEY" "$dest"/succubi-os/key.txt
-            echo "    Age key copied (succubi-os/key.txt): keep it safe, anyone holding it can read the secrets."
-        else
-            warn "No $KEY here, so it goes without the age key (--key FILE gives one)."
-        fi
+        echo "    No config repo$( ((WITH_CONFIG)) && echo " in ~/.succubi-os"): this installs a new machine, with a new config of its own (--config DIR puts one along)."
     fi
     personal_secrets "$secrets"
     if [[ $secrets != "$dest/personal-secrets" ]]; then
         rm -rf "$dest"/personal-secrets
         cp -r "$secrets" "$dest"/personal-secrets
     fi
-    echo "    $(du -sh "$dest"/succubi-os | cut -f1) of config."
+    if [[ -n $CONFIG ]]; then echo "    $(du -sh "$dest"/succubi-os | cut -f1) of config, from $CONFIG."; fi
 }
 
 # personal_secrets DIR — where the tokens of whoever the machine is for get
-# collected, by hand, before the old system goes: fresh-install.sh carries
+# collected, by hand, before the old system goes: the installer carries
 # them into the new home, for `secrets init` there. Next to succubi-os/, not
-# in it: a refresh never deletes them, and they never become part of
-# ~/succubi-os. What's already in them is kept.
+# in it: a refresh never deletes them, and they never become part of the
+# config repo. What's already in them is kept.
 personal_secrets() {
     local dir=$1 name filled=''
     mkdir -p "$dir"
@@ -344,7 +393,7 @@ personal_secrets() {
 # --- A virtual machine: two ISOs, no stick ---
 
 # make_disc DIR — an ISO image of DIR on stdout, labelled NIXCFG (what
-# fresh-install.sh and the `fresh-install` command look for on a disc),
+# the installer looks for on a disc),
 # with Rock Ridge for the file names.
 make_disc() {
     local dir=$1 tool
@@ -362,12 +411,18 @@ make_disc() {
     nix_cmd shell --inputs-from "path:$REPO" nixpkgs#xorriso -c xorriso -as mkisofs -quiet -R -V NIXCFG -o - "$dir"
 }
 
-# out_dir DIR — DIR, made and absolute, as long as it's outside the repo
-# (which gets copied into it, and would then hold its own copy).
+# out_dir DIR — DIR, made and absolute, as long as it's outside the OS and
+# the config repo (which gets copied into it, and would then hold its own
+# copy).
 out_dir() {
-    local dir
+    local dir repo
     dir=$(realpath -m "$1")
-    case $dir/ in "$REPO"/*) die "$dir is inside the repo, which gets copied into it: pick a folder outside $REPO." ;; esac
+    for repo in "$REPO" ${CONFIG:+"$CONFIG"}; do
+        case $dir/ in "$repo"/*) die "$dir is inside $repo: pick a folder outside it." ;; esac
+    done
+    if [[ -n $CONFIG && $dir/succubi-os -ef $CONFIG ]]; then
+        die "$dir/succubi-os, where the config's copy goes, is the config repo itself: pick another folder."
+    fi
     as_user mkdir -p "$dir"
     printf '%s\n' "$dir"
 }
@@ -429,9 +484,9 @@ prepare_vm() {
     echo "of 64 GB or more, with two CD/DVD drives: ${iso_name:-the installer ISO} first,"
     echo "nixcfg.iso second. Boot it, then:"
     if ! how_to_start "$iso_name" ""; then
-        echo "  sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh"
+        echo "  $RUN_INSTALLER"
     fi
-    echo "After changing the repo: bash $0 --vm $VM_DIR --config-only"
+    if [[ -n $CONFIG ]]; then echo "After changing the config: bash $0 --vm $VM_DIR --config-only"; fi
 }
 
 # --- Files in a folder, to put on sticks by other means ---
@@ -439,10 +494,15 @@ prepare_vm() {
 prepare_folder() {
     FOLDER=$(out_dir "$FOLDER")
     iso_into "$FOLDER"
-    echo "==> Copying the repo"
+    local folders=personal-secrets/
+    echo "==> What NIXCFG holds"
     fill_config "$FOLDER"
     if [[ -f $FOLDER/succubi-os/key.txt ]]; then chmod 600 "$FOLDER"/succubi-os/key.txt; fi
-    if [[ -n $OWNER ]]; then chown -R "$OWNER": "$FOLDER"/succubi-os "$FOLDER"/personal-secrets; fi
+    if [[ -d $FOLDER/succubi-os ]]; then folders="succubi-os/ and personal-secrets/"; fi
+    if [[ -n $OWNER ]]; then
+        chown -R "$OWNER": "$FOLDER"/personal-secrets
+        if [[ -n $CONFIG ]]; then chown -R "$OWNER": "$FOLDER"/succubi-os; fi
+    fi
 
     echo
     ls -lh "$FOLDER"
@@ -450,13 +510,13 @@ prepare_folder() {
     echo "Done. To install from it:"
     echo "  1. Write ${ISO_NAME:-the installer ISO} to a stick, with any tool that"
     echo "     writes ISOs: dd, GNOME Disks, balenaEtcher, Rufus (in DD mode)."
-    echo "  2. Copy succubi-os/ and personal-secrets/ to the top of a second stick, FAT32 or exFAT,"
+    echo "  2. Copy $folders to the top of a second stick, FAT32 or exFAT,"
     echo "     labelled NIXCFG$( [[ -f $FOLDER/succubi-os/key.txt ]] && echo ' (succubi-os/key.txt is the age key: keep it safe)')."
     echo "  3. Boot the first stick (UEFI) with both plugged in, then:"
     if ! how_to_start "$ISO_NAME" "     "; then
-        echo "       sudo mount -o ro /dev/disk/by-label/NIXCFG /mnt && sudo bash /mnt/succubi-os/fresh-install.sh"
+        echo "       $RUN_INSTALLER"
     fi
-    echo "After changing the repo: bash $0 --folder $FOLDER --config-only"
+    if [[ -n $CONFIG ]]; then echo "After changing the config: bash $0 --folder $FOLDER --config-only"; fi
 }
 
 if [[ -n $VM_DIR ]]; then
@@ -513,11 +573,12 @@ unmount_all() {
     done < <(lsblk -nro MOUNTPOINT "$DEV" | sort -r)
 }
 
-# Puts the repo and the key on a NIXCFG partition.
+# Puts the config and the key on a NIXCFG partition.
 copy_config() {
     local part=$1 mnt
     mnt=$(mktemp -d)
     mount "$part" "$mnt"
+    ON_STICK=1
     fill_config "$mnt"
     sync
     umount "$mnt"
@@ -550,7 +611,12 @@ config_mib=$(((stick_bytes / 512 - start) / 2048))
 echo
 lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DEV"
 echo
-echo "Will write ${ISO##*/} ($((iso_bytes / 1048576)) MiB), then NIXCFG with the repo$( ((WITH_KEY)) && [[ -f $KEY ]] && echo ' and the age key') ($((config_mib / 1024)) GiB)."
+if [[ -n $CONFIG ]]; then
+    holds="the config ($CONFIG)$( ((WITH_KEY)) && [[ -f $KEY ]] && echo ' and its age key')"
+else
+    holds="no config (a new machine gets a new one)"
+fi
+echo "Will write ${ISO##*/} ($((iso_bytes / 1048576)) MiB), then NIXCFG with $holds ($((config_mib / 1024)) GiB)."
 read -rp "EVERYTHING ON $DEV ($DESC) WILL BE ERASED. Type YES: " answer
 [[ $answer == YES ]] || die "Aborted; nothing written."
 
@@ -579,7 +645,7 @@ done
 unmount_all # a desktop may automount the ISO's partitions right away
 mkfs.vfat -F 32 -n NIXCFG "$part" >/dev/null
 
-echo "==> Copying the repo"
+echo "==> Filling NIXCFG"
 copy_config "$part"
 
 echo "==> Reading the ISO part back from the stick (all but the partition table, which now lists NIXCFG too)"
@@ -595,9 +661,7 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
 echo
 echo "Done. Boot the machine from the stick (UEFI), then:"
 if ! how_to_start "${ISO##*/}" ""; then
-    # A stock ISO has no fresh-install command, and holds the stick's whole
-    # disk while running, so NIXCFG only mounts through a loop device over
-    # that disk, at the partition's offset.
-    echo "  sudo bash -c 'p=\$(blkid -L NIXCFG); n=\${p##*/}; d=\$(basename \$(readlink -f /sys/class/block/\$n/..)); mount -o ro,loop,offset=\$((512 * \$(cat /sys/class/block/\$n/start))) /dev/\$d /mnt'"
-    echo "  sudo bash /mnt/succubi-os/fresh-install.sh"
+    # A stock ISO has no fresh-install command: Nix fetches it, and it
+    # finds NIXCFG on the stick by itself.
+    echo "  $RUN_INSTALLER"
 fi

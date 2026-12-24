@@ -40,6 +40,9 @@ pkgs.runCommand (if mutation != null then "scripts-mutation" else if coverage th
       zstd
       # prepare-usb.ps1 runs in it, up to what only Windows has.
       powershell
+      # The filesystem it makes for NIXCFG, checked and read back.
+      dosfstools
+      mtools
     ] ++ pkgs.lib.optionals (coverage || mutation != null) [ python3 ];
     FRESH_INSTALL = ../fresh-install.sh;
     # Run as it is, with --folder: no stick and no root.

@@ -72,10 +72,11 @@ $Repo = $PSScriptRoot
 $ScriptUrl = 'https://raw.githubusercontent.com/hellenast/succubi-os/main/fresh-install.sh'
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
-$MaxConfigMiB = 31 * 1024 # Windows formats FAT32 up to 32 GB
+$MaxConfigMiB = 31 * 1024 # FAT32 as Windows makes it stops at 32 GB
 
 function Die([string]$Message) {
     Write-Host "!! $Message" -ForegroundColor Red
+    Remove-Stage
     if ($script:Elevated) { Read-Host 'Press Enter to close' | Out-Null }
     exit 1
 }
@@ -84,6 +85,13 @@ function Die([string]$Message) {
 # script and took the message with it, leaving a stick that looks done.
 trap {
     Die "Unexpected error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message) Nothing after it ran: a stick this was writing isn't finished, so don't install from it."
+}
+# What goes on NIXCFG is gathered in a folder of its own first, age key
+# included: gone again however the script ends.
+$script:Stage = $null
+function Remove-Stage {
+    if ($script:Stage -and (Test-Path -LiteralPath $script:Stage)) { Remove-Item -Recurse -Force -LiteralPath $script:Stage -ErrorAction SilentlyContinue }
+    $script:Stage = $null
 }
 function Warn([string]$Message) { Write-Host "!! $Message" -ForegroundColor Yellow }
 function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
@@ -130,6 +138,7 @@ if (-not $VM -and -not $Folder -and -not $isAdmin) {
 
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -191,33 +200,51 @@ public static class NixcfgDisk {
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Writing at byte " + offset);
     }
 
-    // The image from its second sector on, then clearMiB of zeros at
-    // clearAt (a stale filesystem where NIXCFG goes), and only then the
-    // first sector, given with NIXCFG already in its partition table: until
-    // that last write the stick has no partitions for Windows to mount.
-    public static void WriteImage(int disk, string image, byte[] firstSector, long clearAt) {
+    // The image from its second sector on, then NIXCFG's filesystem
+    // (MakeFat32's file) at nixcfgAt. The first sector is left as Windows
+    // cleared it: the stick has no partitions yet, so nothing of Windows'
+    // is mounted on it, in the way of the writing or adding to it.
+    public static void WriteBody(int disk, string image, string nixcfg, long nixcfgAt) {
         IntPtr buffer = Alloc();
         try {
-            using (SafeFileHandle handle = Open(disk, true))
-            using (FileStream input = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.Read, Chunk)) {
-                long total = input.Length, written = 512;
-                byte[] data = new byte[Chunk];
-                input.Position = 512;
-                DateTime shown = DateTime.MinValue;
-                while (true) {
-                    int count = 0, n;
-                    while (count < Chunk && (n = input.Read(data, count, Chunk - count)) > 0) count += n;
-                    if (count == 0) break;
-                    WriteAt(handle, buffer, data, count, written);
-                    written += count;
-                    if ((DateTime.Now - shown).TotalMilliseconds > 500 || written == total) {
-                        Console.Write("\r    {0} / {1} MiB", written >> 20, total >> 20);
-                        shown = DateTime.Now;
-                    }
+            using (SafeFileHandle handle = Open(disk, true)) {
+                Copy(handle, buffer, image, 512, 512, true);
+                Copy(handle, buffer, nixcfg, 0, nixcfgAt, false);
+                FlushFileBuffers(handle);
+            }
+        } finally {
+            VirtualFree(buffer, UIntPtr.Zero, 0x8000);
+        }
+    }
+
+    static void Copy(SafeFileHandle handle, IntPtr buffer, string file, long from, long to, bool show) {
+        using (FileStream input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, Chunk)) {
+            long total = input.Length, read = from;
+            byte[] data = new byte[Chunk];
+            input.Position = from;
+            DateTime shown = DateTime.MinValue;
+            while (true) {
+                int count = 0, n;
+                while (count < Chunk && (n = input.Read(data, count, Chunk - count)) > 0) count += n;
+                if (count == 0) break;
+                WriteAt(handle, buffer, data, count, to);
+                to += count;
+                read += count;
+                if (show && ((DateTime.Now - shown).TotalMilliseconds > 500 || read == total)) {
+                    Console.Write("\r    {0} / {1} MiB", read >> 20, total >> 20);
+                    shown = DateTime.Now;
                 }
-                Console.WriteLine();
-                byte[] zeros = new byte[1 << 20];
-                WriteAt(handle, buffer, zeros, zeros.Length, clearAt);
+            }
+            if (show) Console.WriteLine();
+        }
+    }
+
+    // The first sector, last: its partition table is what shows Windows
+    // the stick's partitions, NIXCFG among them.
+    public static void WriteFirstSector(int disk, byte[] firstSector) {
+        IntPtr buffer = Alloc();
+        try {
+            using (SafeFileHandle handle = Open(disk, true)) {
                 WriteAt(handle, buffer, firstSector, 512, 0);
                 FlushFileBuffers(handle);
                 uint returned;
@@ -285,6 +312,215 @@ public static class NixcfgDisk {
             }
         } finally {
             Marshal.FreeHGlobal(read);
+        }
+    }
+    // --- NIXCFG's filesystem, made here and written like the ISO ---
+    //
+    // Windows isn't asked to format NIXCFG: on a stick that holds the ISO
+    // it lists no volume for the partition (the ISO's partition table
+    // comes with a second one, a GPT), and some Windows keep the partition
+    // offline, where even format.com can't write. So the filesystem is
+    // built in a file, FAT32 with long names, and goes on with the rest.
+
+    class Node {
+        public string Name, Source;
+        public bool IsDir;
+        public long Size, Clusters;
+        public uint First;
+        public DateTime Time;
+        public List<Node> Children = new List<Node>();
+    }
+
+    static void Put16(byte[] to, int at, int value) { to[at] = (byte)value; to[at + 1] = (byte)(value >> 8); }
+    static void Put32(byte[] to, int at, long value) { Put16(to, at, (int)(value & 0xFFFF)); Put16(to, at + 2, (int)((value >> 16) & 0xFFFF)); }
+
+    static Node Scan(string path, string name) {
+        Node node = new Node();
+        node.Name = name;
+        node.Source = path;
+        node.IsDir = Directory.Exists(path);
+        node.Time = node.IsDir ? Directory.GetLastWriteTime(path) : File.GetLastWriteTime(path);
+        if (name.Length > 255) throw new IOException("A name over 255 characters: " + path);
+        if (!node.IsDir) {
+            node.Size = new FileInfo(path).Length;
+            if (node.Size >= 0xFFFFFFFFL) throw new IOException("Too big for FAT32 (4 GiB): " + path);
+            return node;
+        }
+        string[] entries = Directory.GetFileSystemEntries(path);
+        Array.Sort(entries, StringComparer.Ordinal);
+        foreach (string entry in entries) {
+            // No links on FAT, and none followed.
+            if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0) continue;
+            node.Children.Add(Scan(entry, Path.GetFileName(entry)));
+        }
+        return node;
+    }
+
+    // How many 32-byte entries a name takes: its long-name ones, and one.
+    static int Entries(string name) { return (name.Length + 12) / 13 + 1; }
+
+    static void Measure(Node node, bool root, int clusterBytes) {
+        if (!node.IsDir) { node.Clusters = (node.Size + clusterBytes - 1) / clusterBytes; return; }
+        long entries = root ? 1 : 2; // the label, or . and ..
+        foreach (Node child in node.Children) { entries += Entries(child.Name); Measure(child, false, clusterBytes); }
+        node.Clusters = Math.Max(1, (entries * 32 + clusterBytes - 1) / clusterBytes);
+    }
+
+    // Clusters in the order Write goes: a folder, then each thing in it.
+    static void Place(Node node, ref long next) {
+        node.First = node.Clusters > 0 ? (uint)next : 0;
+        next += node.Clusters;
+        foreach (Node child in node.Children) Place(child, ref next);
+    }
+
+    static void Chain(Node node, byte[] fat) {
+        for (long i = 0; i < node.Clusters; i++)
+            Put32(fat, (int)(node.First + i) * 4, i == node.Clusters - 1 ? 0x0FFFFFFF : node.First + i + 1);
+        foreach (Node child in node.Children) Chain(child, fat);
+    }
+
+    static byte[] Entry(byte[] name, int attributes, uint first, long size, DateTime time) {
+        byte[] entry = new byte[32];
+        Array.Copy(name, entry, 11);
+        entry[11] = (byte)attributes;
+        int date = ((Math.Min(Math.Max(time.Year, 1980), 2107) - 1980) << 9) | (time.Month << 5) | time.Day;
+        int clock = (time.Hour << 11) | (time.Minute << 5) | (time.Second / 2);
+        Put16(entry, 14, clock); Put16(entry, 16, date); Put16(entry, 18, date);
+        Put16(entry, 20, (int)(first >> 16));
+        Put16(entry, 22, clock); Put16(entry, 24, date);
+        Put16(entry, 26, (int)(first & 0xFFFF));
+        Put32(entry, 28, size);
+        return entry;
+    }
+
+    static byte[] Name11(string text) {
+        byte[] name = new byte[11];
+        for (int i = 0; i < 11; i++) name[i] = i < text.Length ? (byte)text[i] : (byte)' ';
+        return name;
+    }
+
+    static byte[] Folder(Node node, Node parent, string label, int clusterBytes) {
+        MemoryStream data = new MemoryStream();
+        if (parent == null) {
+            data.Write(Entry(Name11(label), 0x08, 0, 0, DateTime.Now), 0, 32);
+        } else {
+            data.Write(Entry(Name11("."), 0x10, node.First, 0, node.Time), 0, 32);
+            // The top folder is cluster 0 to the ones in it.
+            data.Write(Entry(Name11(".."), 0x10, parent.Source == null ? 0 : parent.First, 0, parent.Time), 0, 32);
+        }
+        int[] at = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+        int number = 0;
+        foreach (Node child in node.Children) {
+            // The short name nothing reads: the long one goes with every
+            // entry, and keeps the name's case.
+            byte[] name = Name11("N" + (++number).ToString("D7"));
+            int sum = 0;
+            for (int i = 0; i < 11; i++) sum = (((sum & 1) << 7) + (sum >> 1) + name[i]) & 0xFF;
+            int pieces = (child.Name.Length + 12) / 13;
+            for (int piece = pieces; piece >= 1; piece--) {
+                byte[] entry = new byte[32];
+                entry[0] = (byte)(piece | (piece == pieces ? 0x40 : 0));
+                entry[11] = 0x0F;
+                entry[13] = (byte)sum;
+                for (int i = 0; i < 13; i++) {
+                    int index = (piece - 1) * 13 + i;
+                    Put16(entry, at[i], index < child.Name.Length ? child.Name[index] : index == child.Name.Length ? 0 : 0xFFFF);
+                }
+                data.Write(entry, 0, 32);
+            }
+            data.Write(Entry(name, child.IsDir ? 0x10 : 0x20, child.First, child.IsDir ? 0 : child.Size, child.Time), 0, 32);
+        }
+        byte[] all = new byte[node.Clusters * clusterBytes];
+        Array.Copy(data.ToArray(), all, (int)data.Length);
+        return all;
+    }
+
+    static void Write(Node node, Node parent, string label, int clusterBytes, Stream output) {
+        if (node.IsDir) {
+            byte[] folder = Folder(node, parent, label, clusterBytes);
+            output.Write(folder, 0, folder.Length);
+            foreach (Node child in node.Children) Write(child, node, label, clusterBytes, output);
+            return;
+        }
+        long left = node.Size;
+        byte[] data = new byte[1 << 20];
+        using (FileStream input = new FileStream(node.Source, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+            int n;
+            while (left > 0 && (n = input.Read(data, 0, (int)Math.Min(data.Length, left))) > 0) { output.Write(data, 0, n); left -= n; }
+        }
+        if (left > 0) throw new IOException("Got shorter while it was read: " + node.Source);
+        long pad = node.Clusters * clusterBytes - node.Size;
+        if (pad > 0) output.Write(new byte[pad], 0, (int)pad);
+    }
+
+    // What folder holds, as the start of a FAT32 filesystem of `sectors`
+    // sectors that begins `hidden` sectors into its disk: everything up to
+    // the last cluster in use, in the file `image`. The rest of the
+    // partition is free space, and can hold anything.
+    public static void MakeFat32(string folder, long sectors, long hidden, string label, string image) {
+        long bytes = sectors * 512;
+        // The cluster sizes Windows picks.
+        int perCluster = bytes <= 260L << 20 ? 1 : bytes <= 8L << 30 ? 8 : bytes <= 16L << 30 ? 16 : 32;
+        int clusterBytes = perCluster * 512;
+        const int reserved = 32;
+        long perFat = 128 * perCluster + 1; // sectors a FAT sector accounts for, both FATs counted
+        long fatSectors = (sectors - reserved + perFat - 1) / perFat;
+        long clusters = (sectors - reserved - 2 * fatSectors) / perCluster;
+        if (clusters < 65525 || clusters > 0x0FFFFFF0) throw new IOException("No FAT32 of " + (bytes >> 20) + " MiB.");
+
+        Node top = Scan(folder, "");
+        Measure(top, true, clusterBytes);
+        long next = 2;
+        Place(top, ref next);
+        // To the folders in it, the top one is cluster 0: told apart by Source.
+        top.Source = null;
+        if (next - 2 > clusters) throw new IOException("NIXCFG is too small for what goes on it: " + (((next - 2) * clusterBytes) >> 20) + " MiB.");
+
+        byte[] fat = new byte[fatSectors * 512];
+        Put32(fat, 0, 0x0FFFFFF8);
+        Put32(fat, 4, 0x0FFFFFFF);
+        Chain(top, fat);
+
+        byte[] boot = new byte[512];
+        boot[0] = 0xEB; boot[1] = 0x58; boot[2] = 0x90;
+        Array.Copy(System.Text.Encoding.ASCII.GetBytes("MSWIN4.1"), 0, boot, 3, 8);
+        Put16(boot, 11, 512);
+        boot[13] = (byte)perCluster;
+        Put16(boot, 14, reserved);
+        boot[16] = 2;
+        boot[21] = 0xF8;
+        Put16(boot, 24, 63); Put16(boot, 26, 255);
+        Put32(boot, 28, hidden);
+        Put32(boot, 32, sectors);
+        Put32(boot, 36, fatSectors);
+        Put32(boot, 44, 2);  // the top folder's cluster
+        Put16(boot, 48, 1);  // where the free-space sector is
+        Put16(boot, 50, 6);  // and the spare boot sector
+        boot[64] = 0x80;
+        boot[66] = 0x29;
+        Put32(boot, 67, DateTime.Now.Ticks & 0xFFFFFFFFL);
+        Array.Copy(Name11(label), 0, boot, 71, 11);
+        Array.Copy(System.Text.Encoding.ASCII.GetBytes("FAT32   "), 0, boot, 82, 8);
+        boot[510] = 0x55; boot[511] = 0xAA;
+
+        byte[] info = new byte[512];
+        Put32(info, 0, 0x41615252);
+        Put32(info, 484, 0x61417272);
+        Put32(info, 488, clusters - (next - 2));
+        Put32(info, 492, next);
+        info[510] = 0x55; info[511] = 0xAA;
+
+        byte[] start = new byte[reserved * 512];
+        foreach (int copy in new int[] { 0, 6 }) {
+            Array.Copy(boot, 0, start, copy * 512, 512);
+            Array.Copy(info, 0, start, (copy + 1) * 512, 512);
+            start[(copy + 2) * 512 + 510] = 0x55; start[(copy + 2) * 512 + 511] = 0xAA;
+        }
+        using (FileStream output = File.Create(image)) {
+            output.Write(start, 0, start.Length);
+            output.Write(fat, 0, fat.Length);
+            output.Write(fat, 0, fat.Length);
+            Write(top, null, label, clusterBytes, output);
         }
     }
 }
@@ -530,18 +766,16 @@ if ($stick.IsBoot -or $stick.IsSystem) { Die "Disk $Disk holds the running Windo
 if ($stick.LogicalSectorSize -ne 512) { Die "Disk $Disk has $($stick.LogicalSectorSize)-byte sectors; the ISO's partition table assumes 512." }
 $desc = '{0}, {1:N1} GB' -f $stick.FriendlyName, ($stick.Size / 1GB)
 
-# NIXCFG is reached by its drive letter, not as one of Windows' volumes
-# (Get-Volume, Format-Volume): on a stick that holds the ISO, Windows has
+# For -ConfigOnly, NIXCFG is reached by its drive letter, not as one of
+# Windows' volumes (Get-Volume): on a stick that holds the ISO, Windows has
 # the partition and gives it a letter, but lists no volume for it. The
 # ISO's partition table comes with a second one of another kind (GPT),
 # and "No MSFT_Volume objects found" is all those commands say then.
 
 # Get-Letter PARTITION: its drive letter, given one if it has none. Nothing
 # when Windows won't give it one. A partition Windows has offline is
-# brought online first: some Windows leave the stick's that way once its
-# partition table is rewritten, and an offline one takes a letter but no
-# writing ("Invalid media or Track 0 bad" is format's word for it) and
-# shows no label.
+# brought online first: some Windows leave the stick's that way, and an
+# offline one takes a letter but shows no label, and no files.
 function Get-Letter($Part) {
     for ($pass = 0; $pass -lt 2; $pass++) {
         $now = Get-Partition -DiskNumber $Disk -PartitionNumber $Part.PartitionNumber -ErrorAction SilentlyContinue
@@ -570,46 +804,9 @@ function Get-NixcfgRoot {
     }
 }
 
-# Format-Nixcfg PARTITION: FAT32, labelled NIXCFG, with format.com, which
-# takes a drive letter. Nothing when done, or why it couldn't. Windows
-# lists a new partition a moment before it can be given a letter or
-# formatted, so each is tried again for a while.
-function Format-Nixcfg($Part) {
-    $last = 'Windows gave the new partition no drive letter.'
-    for ($try = 0; $try -lt 40; $try++) {
-        if ($try) {
-            Start-Sleep -Milliseconds 500
-            Update-HostStorageCache -ErrorAction SilentlyContinue
-        }
-        $letter = Get-Letter $Part
-        if (-not $letter) { continue }
-        # No question asked: /Y, and nothing to read an answer from.
-        $said = '' | & format.com "${letter}:" /FS:FAT32 /V:NIXCFG /Q /Y 2>&1 | Out-String
-        if ($LASTEXITCODE -eq 0 -and (Get-Label $letter) -eq 'NIXCFG') { return }
-        $last = "format ${letter}: failed: " + (($said -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ')
-    }
-    return $last
-}
-
-# What Windows makes of the stick, for whoever looks into a stick it
-# wouldn't format. Each line on its own: one failing leaves the others.
-function Show-StickState {
-    Write-Host '    What Windows shows of the stick (what a bug report needs):'
-    $shows = @(
-        { $os = Get-CimInstance Win32_OperatingSystem; "Windows $($os.Version), PowerShell $($PSVersionTable.PSVersion)" },
-        { $off = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\mountmgr').PSObject.Properties['NoAutoMount']; "Automatic mounting turned off (NoAutoMount): $([bool]($off -and $off.Value -eq 1))" },
-        { Get-Disk -Number $Disk | Format-List Number, FriendlyName, BusType, PartitionStyle, IsOffline, IsReadOnly, Size },
-        { Get-Partition -DiskNumber $Disk | Format-Table PartitionNumber, Offset, Size, MbrType, IsHidden, IsOffline, IsActive, DriveLetter -AutoSize },
-        { Get-CimInstance Win32_LogicalDisk | Format-Table DeviceID, DriveType, VolumeName, FileSystem, Size -AutoSize }
-    )
-    foreach ($show in $shows) {
-        try { & $show | Out-String -Width 200 | ForEach-Object { $_.Trim("`r", "`n") } | Where-Object { $_ } | Out-Host } catch { Write-Host "    ($($_.Exception.Message))" }
-    }
-}
-
 if ($ConfigOnly) {
     $root = Get-NixcfgRoot
-    if (-not $root) { Die "Disk $Disk ($desc) has no NIXCFG partition; make the stick without -ConfigOnly first." }
+    if (-not $root) { Die "Windows shows no NIXCFG on disk $Disk ($desc): the stick has none, or this Windows won't open it. Without -ConfigOnly the whole stick is written again, NIXCFG with it (what its personal-secrets holds isn't kept)." }
     $key = Get-AgeKey
     Step "Refreshing NIXCFG ($root) on disk $Disk ($desc)"
     Fill-Config $root (Join-Path $root 'personal-secrets') $key
@@ -654,12 +851,21 @@ Write-Host ("Will write {0} ({1} MiB), then NIXCFG with the repo{2} ({3:N1} GiB)
 $answer = Read-Host "EVERYTHING ON DISK $Disk ($desc) WILL BE ERASED. Type YES"
 if ($answer -cne 'YES') { Die 'Aborted; nothing written.' }
 
-# Whether the stick holds the ISO as the file has it: all but the first
-# sector, whose partition table lists NIXCFG too.
-function Test-Iso {
-    $count = [long][Math]::Floor($isoBytes / 512) * 512 - 512
-    return [NixcfgDisk]::HashDisk($Disk, 512, $count) -eq [NixcfgDisk]::HashFile($isoPath, 512, $count)
+# NIXCFG's filesystem is made here, in a file, and written to the stick
+# like the ISO (MakeFat32 says why Windows isn't asked to format it). All
+# of it before the stick is touched: what fails here leaves it as it was.
+Step 'Gathering what NIXCFG holds'
+$script:Stage = Join-Path ([IO.Path]::GetTempPath()) ('nixcfg-' + [Guid]::NewGuid().ToString('N'))
+$files = Join-Path $script:Stage 'files'
+$nixcfg = Join-Path $script:Stage 'nixcfg.img'
+New-Item -ItemType Directory -Force -Path $files | Out-Null
+Fill-Config $files (Join-Path $files 'personal-secrets') $key
+try {
+    [NixcfgDisk]::MakeFat32($files, $configMiB * 2048, $startSector, 'NIXCFG', $nixcfg)
+} catch {
+    Die "Making NIXCFG's filesystem failed: $($_.Exception.GetBaseException().Message)"
 }
+$nixcfgBytes = (Get-Item $nixcfg).Length
 
 Step 'Clearing the stick'
 # Its partitions go first, so Windows has nothing mounted on it to guard.
@@ -668,44 +874,29 @@ try { Clear-Disk -Number $Disk -RemoveData -RemoveOEM -Confirm:$false } catch {
     if ($_.Exception.Message -notmatch 'not.*initialized|RAW') { Die "Couldn't clear disk ${Disk}: $($_.Exception.Message)" }
 }
 
-Step 'Writing the ISO'
+Step 'Writing the ISO, and NIXCFG after it'
 try {
-    [NixcfgDisk]::WriteImage($Disk, $isoPath, $firstSector, $startSector * 512)
+    [NixcfgDisk]::WriteBody($Disk, $isoPath, $nixcfg, $startSector * 512)
 } catch {
     Die "Writing the stick failed: $($_.Exception.GetBaseException().Message)"
 }
 
-Step 'Formatting NIXCFG'
-Update-Disk -Number $Disk -ErrorAction SilentlyContinue
-$part = $null
-for ($try = 0; $try -lt 20 -and -not $part; $try++) {
-    Start-Sleep -Milliseconds 500
-    Update-HostStorageCache -ErrorAction SilentlyContinue
-    $part = Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq $startSector * 512 }
+# Read back while the stick still has no partition table: Windows mounts
+# nothing of it, and so adds nothing to what's compared.
+Step 'Reading the stick back'
+$failing = "The stick doesn't hold what was written to it: it's likely failing (or not the size it claims). Try another stick."
+try {
+    $isoCount = [long][Math]::Floor($isoBytes / 512) * 512 - 512
+    if ([NixcfgDisk]::HashDisk($Disk, 512, $isoCount) -ne [NixcfgDisk]::HashFile($isoPath, 512, $isoCount)) { Die $failing }
+    if ([NixcfgDisk]::HashDisk($Disk, $startSector * 512, $nixcfgBytes) -ne [NixcfgDisk]::HashFile($nixcfg, 0, $nixcfgBytes)) { Die $failing }
+    # And then the partition table, the stick's first sector.
+    [NixcfgDisk]::WriteFirstSector($Disk, $firstSector)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    if ([NixcfgDisk]::HashDisk($Disk, 0, 512) -ne [BitConverter]::ToString($sha.ComputeHash($firstSector))) { Die $failing }
+} catch {
+    Die "Reading the stick back failed: $($_.Exception.GetBaseException().Message)"
 }
-if (-not $part) { Die "Windows doesn't show the new partition. Unplug the stick, plug it back in, and format its last partition as FAT32 named NIXCFG, then run this with -ConfigOnly." }
-$why = Format-Nixcfg $part
-if ($why) {
-    # The ISO is the part that boots: said whether it's good before giving
-    # up, so the stick is of use, with the repo on another one.
-    Warn "Couldn't format NIXCFG: $why"
-    Show-StickState
-    Step 'Reading the ISO back from the stick'
-    $good = $false
-    try { $good = Test-Iso } catch { Warn "Reading the stick failed: $($_.Exception.GetBaseException().Message)" }
-    if (-not $good) { Die "And the stick doesn't hold the ISO as written: it's likely failing (or not the size it claims). Try another stick." }
-    Die "The ISO on the stick is good and boots, but the stick has no NIXCFG: the repo goes on a second stick instead (docs/installing.md, 'Files in a folder instead', from step 2; -Folder writes its files)."
-}
-
-Step 'Copying the repo'
-$root = Get-NixcfgRoot
-if (-not $root) { Die "NIXCFG got no drive letter; give it one in Disk Management, then run this with -ConfigOnly." }
-Fill-Config $root (Join-Path $root 'personal-secrets') $key
-
-Step 'Reading the ISO back from the stick (all but the partition table, which now lists NIXCFG too)'
-if (-not (Test-Iso)) {
-    Die "The stick doesn't hold what was written to it: it's likely failing (or not the size it claims). Try another stick."
-}
+Remove-Stage
 Write-Host '    Written correctly.'
 
 Write-Host ''

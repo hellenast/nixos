@@ -31,20 +31,126 @@ setup() {
     [ "$status" -eq 0 ]
 }
 
-# --- NIXCFG, through its drive letter ---
+# --- NIXCFG's filesystem, which the script makes itself ---
 
-# nixcfg WHAT: the script's own functions for NIXCFG, with stand-ins for
-# Windows' storage commands and format.com, then WHAT (PowerShell). The
-# stick: its ISO's boot partition (1) and the new one (2), neither with a
+# make_fat SECTORS: the script's own MakeFat32 (its C#, as PowerShell
+# compiles it) on $T/src, into $T/img: a partition of SECTORS sectors,
+# grown to its full size for the tools that check it.
+make_fat() {
+    FILE=$repo/prepare-usb.ps1 SRC=$T/src OUT=$T/img SECTORS=$1 run pwsh -NoProfile -Command '
+        $ErrorActionPreference = "Stop"
+        $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
+        $code = $ast.Find({ param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -match "class NixcfgDisk" }, $true).Value
+        Add-Type -TypeDefinition $code
+        try { [NixcfgDisk]::MakeFat32($env:SRC, [long]$env:SECTORS, 3446784, "NIXCFG", $env:OUT) } catch { Write-Host "failed: $($_.Exception.GetBaseException().Message)"; exit 1 }
+    '
+    if [[ $status -eq 0 ]]; then truncate -s $(($1 * 512)) "$T/img"; fi
+}
+
+# A tree with what a filesystem can get wrong: names long and short, with
+# spaces, dots, capitals and letters outside ASCII, the longest name there
+# is, folders in folders, an empty file and an empty folder, a file over
+# many clusters, and more files in a folder than one cluster lists.
+tree() {
+    mkdir -p "$T/src/succubi-os/modules/home" "$T/src/personal-secrets" "$T/src/an empty folder" "$T/src/many"
+    echo '{ }' >"$T/src/succubi-os/flake.nix"
+    echo 'echo installing' >"$T/src/succubi-os/fresh-install.sh"
+    echo 'a module' >"$T/src/succubi-os/modules/home/A Module With Capitals.nix"
+    echo 'hidden' >"$T/src/succubi-os/.gitattributes"
+    echo 'accents' >"$T/src/succubi-os/coração — notes.txt"
+    : >"$T/src/personal-secrets/env"
+    head -c 3000001 /dev/urandom >"$T/src/succubi-os/big.bin"
+    echo 'the longest' >"$T/src/$(printf 'n%.0s' {1..255})"
+    for i in {1..300}; do echo "$i" >"$T/src/many/file number $i, with a name long enough.txt"; done
+}
+
+# What the image holds, copied out to $T/out. In UTF-8: mtools writes
+# names in the locale's letters, and has "_" for the rest.
+copy_out() {
+    mkdir "$T/out"
+    LC_ALL=C.UTF-8 MTOOLS_SKIP_CHECK=1 mcopy -s -n -i "$T/img" ::/ "$T/out/"
+}
+
+@test "NIXCFG's filesystem: one fsck finds nothing wrong with, holding the same files, labelled NIXCFG" {
+    tree
+    make_fat $((2543 * 2048))
+    [ "$status" -eq 0 ]
+    run fsck.vfat -n "$T/img"
+    [ "$status" -eq 0 ]
+    copy_out
+    diff -r "$T/src" "$T/out"
+    [[ $(MTOOLS_SKIP_CHECK=1 mlabel -s -i "$T/img" ::) == *"NIXCFG"* ]]
+}
+
+@test "NIXCFG's filesystem: the smallest and the largest stick's, each with its cluster size" {
+    tree
+    # 256 MiB, 12.9 GiB (a 16 GB stick's) and 31 GiB.
+    for mib in 256 13256 31744; do
+        make_fat $((mib * 2048))
+        [ "$status" -eq 0 ]
+        run fsck.vfat -n "$T/img"
+        [ "$status" -eq 0 ]
+        copy_out
+        diff -r "$T/src" "$T/out"
+        rm -r "$T/out" "$T/img"
+    done
+}
+
+@test "NIXCFG's filesystem: a file's time is kept, to the two seconds FAT counts in" {
+    tree
+    touch -d '2026-05-17 13:14:16' "$T/src/succubi-os/flake.nix"
+    make_fat $((256 * 2048))
+    [[ $(MTOOLS_SKIP_CHECK=1 mdir -i "$T/img" ::/succubi-os) == *"2026-05-17  13:14"*"flake.nix"* ]]
+}
+
+@test "NIXCFG's filesystem: a symlink isn't followed, and isn't there" {
+    tree
+    ln -s /nix/store/x "$T/src/succubi-os/result"
+    ln -s "$T/src/many" "$T/src/succubi-os/a-link-to-a-folder"
+    make_fat $((256 * 2048))
+    [ "$status" -eq 0 ]
+    copy_out
+    [ ! -e "$T/out/succubi-os/result" ] && [ ! -e "$T/out/succubi-os/a-link-to-a-folder" ]
+    [ -f "$T/out/succubi-os/flake.nix" ]
+}
+
+@test "NIXCFG's filesystem: what doesn't fit, or a partition too small for FAT32, is said, not written" {
+    tree
+    make_fat $((16 * 2048))
+    [ "$status" -eq 1 ]
+    [[ $output == "failed: No FAT32 of 16 MiB." ]]
+    head -c $((70 << 20)) /dev/zero >"$T/src/too-much"
+    make_fat $((64 * 2048))
+    [ "$status" -eq 1 ]
+    [[ $output == "failed: NIXCFG is too small for what goes on it: "*" MiB." ]]
+}
+
+@test "the stick: Windows formats nothing, and the partition table comes last, after the reading back" {
+    # On a stick with the ISO, Windows lists no volume for NIXCFG, and on
+    # some keeps its partition offline: neither formats.
+    ! grep -v '^ *\(#\|//\)' "$repo/prepare-usb.ps1" | grep -n -E 'Get-Volume|Format-Volume|format\.com|diskpart'
+    body=$(grep -n '\[NixcfgDisk\]::WriteBody(' "$repo/prepare-usb.ps1" | cut -d: -f1)
+    read_iso=$(grep -n 'HashDisk(\$Disk, 512, \$isoCount)' "$repo/prepare-usb.ps1" | cut -d: -f1)
+    read_nixcfg=$(grep -n 'HashDisk(\$Disk, \$startSector \* 512, \$nixcfgBytes)' "$repo/prepare-usb.ps1" | cut -d: -f1)
+    first=$(grep -n '\[NixcfgDisk\]::WriteFirstSector(' "$repo/prepare-usb.ps1" | cut -d: -f1)
+    [ "$body" -lt "$read_iso" ] && [ "$read_iso" -lt "$read_nixcfg" ] && [ "$read_nixcfg" -lt "$first" ]
+    # And the folder NIXCFG's files are gathered in, age key included, goes however it ends.
+    sed -n '/^function Die/,/^}/p' "$repo/prepare-usb.ps1" | grep -q 'Remove-Stage'
+}
+
+# --- -ConfigOnly: NIXCFG through its drive letter ---
+
+# nixcfg WHAT: the script's own functions for finding NIXCFG, with
+# stand-ins for Windows' storage commands, then WHAT (PowerShell). The
+# stick: its ISO's boot partition (1) and NIXCFG's (2), neither with a
 # letter. Windows gives a letter from the LETTER_AT-th time it's asked (0:
-# never), and format.com fails its first FORMAT_FAILS times, and for as
-# long as the partition is offline, where its label doesn't show either.
+# never), and a partition that's offline shows no label.
 nixcfg() {
     FILE=$repo/prepare-usb.ps1 WHAT=$1 run pwsh -NoProfile -Command '
         $ErrorActionPreference = "Stop"
         Set-StrictMode -Version 2
         $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
-        foreach ($name in "Get-Letter", "Get-Label", "Get-NixcfgRoot", "Format-Nixcfg") {
+        foreach ($name in "Get-Letter", "Get-Label", "Get-NixcfgRoot") {
             $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $true)
             . ([scriptblock]::Create($fn.Extent.Text))
         }
@@ -54,8 +160,6 @@ nixcfg() {
             [pscustomobject]@{ PartitionNumber = 2; Offset = 1628438528; MbrType = 0x0C; DriveLetter = [char]0; Label = ""; IsOffline = $false })
         $script:asked = 0
         $script:log = @()
-        function Start-Sleep { param($Milliseconds) }
-        function Update-HostStorageCache { [CmdletBinding()] param() }
         function Get-Partition {
             [CmdletBinding()] param($DiskNumber, $PartitionNumber)
             if ($DiskNumber -ne 3) { throw "another disk: $DiskNumber" }
@@ -80,78 +184,13 @@ nixcfg() {
             }
         }
         function Get-Label([string]$Letter) { ($script:parts | Where-Object { [string]$_.DriveLetter -eq $Letter -and -not $_.IsOffline }).Label }
-        function format.com {
-            $to = $args[0]; $label = ($args -like "/V:*").Substring(3)
-            $script:log += "format $args"
-            $offline = ($script:parts | Where-Object { "$($_.DriveLetter):" -eq $to }).IsOffline
-            if ($offline) { $global:LASTEXITCODE = 4; "Invalid media or Track 0 bad - disk unusable."; "Format failed."; return }
-            if ($script:log.Where({ $_ -like "format *" }).Count -le [int]$env:FORMAT_FAILS) { $global:LASTEXITCODE = 1; "Formatting..."; "The volume is in use."; return }
-            ($script:parts | Where-Object { "$($_.DriveLetter):" -eq $to }).Label = $label
-            $global:LASTEXITCODE = 0
-            "Format complete."
-        }
         $result = . ([scriptblock]::Create($env:WHAT))
         Write-Host "returned [$result]"
         $script:log | ForEach-Object { Write-Host $_ }
     '
 }
 
-@test "NIXCFG: the new partition is given a drive letter, and formatted through it" {
-    LETTER_AT=1 nixcfg 'Format-Nixcfg $script:parts[1]'
-    [ "$status" -eq 0 ]
-    [ "$output" = "returned []
-letter for 2
-format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
-}
-
-@test "NIXCFG: a letter Windows only gives after a while is waited for" {
-    LETTER_AT=5 nixcfg 'Format-Nixcfg $script:parts[1]'
-    [ "$status" -eq 0 ]
-    [ "$output" = "returned []
-letter for 2
-format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
-}
-
-@test "NIXCFG: a format that fails at first is tried again" {
-    LETTER_AT=1 FORMAT_FAILS=2 nixcfg 'Format-Nixcfg $script:parts[1]'
-    [ "$status" -eq 0 ]
-    [ "${lines[0]}" = "returned []" ]
-    [ "$(grep -c '^format F:' <<<"$output")" -eq 3 ]
-    [ "$(grep -c '^letter for' <<<"$output")" -eq 1 ]
-}
-
-@test "NIXCFG: a partition Windows gives no letter is given up on, with why, and nothing formatted" {
-    LETTER_AT=0 nixcfg 'Format-Nixcfg $script:parts[1]'
-    [ "$status" -eq 0 ]
-    [ "$output" = "returned [Windows gave the new partition no drive letter.]" ]
-}
-
-@test "NIXCFG: a format that keeps failing is given up on, with what format said last" {
-    LETTER_AT=1 FORMAT_FAILS=1000 nixcfg 'Format-Nixcfg $script:parts[1]'
-    [ "$status" -eq 0 ]
-    [ "${lines[0]}" = "returned [format F: failed: Formatting... The volume is in use.]" ]
-}
-
-@test "NIXCFG: a partition Windows has offline is brought online, then formatted" {
-    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; Format-Nixcfg $script:parts[1]'
-    [ "$status" -eq 0 ]
-    [ "$output" = "returned []
-partition 2 offline: False
-letter for 2
-format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
-}
-
-@test "NIXCFG: one that's offline with a letter already is brought online too, to format and to find" {
-    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; $script:parts[1].DriveLetter = [char]"D"; Format-Nixcfg $script:parts[1]'
-    [ "$output" = "returned []
-partition 2 offline: False
-format D: /FS:FAT32 /V:NIXCFG /Q /Y" ]
-    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; $script:parts[1].DriveLetter = [char]"D"; $script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
-    [ "$output" = 'returned [D:\]
-partition 2 offline: False' ]
-}
-
-@test "NIXCFG: found by its label, through a letter, with no volume listed by Windows" {
+@test "-ConfigOnly: NIXCFG is found by its label, through a letter, with no volume listed by Windows" {
     LETTER_AT=1 nixcfg '$script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
     [ "$status" -eq 0 ]
     # The ISO's boot partition is left without a letter.
@@ -159,39 +198,21 @@ partition 2 offline: False' ]
 letter for 2' ]
 }
 
-@test "NIXCFG: a stick without one has none, whatever its partitions hold" {
+@test "-ConfigOnly: a partition Windows has offline is brought online, with a letter already or not" {
+    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; $script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
+    [ "$output" = 'returned [F:\]
+partition 2 offline: False
+letter for 2' ]
+    LETTER_AT=1 nixcfg '$script:parts[1].IsOffline = $true; $script:parts[1].DriveLetter = [char]"D"; $script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
+    [ "$output" = 'returned [D:\]
+partition 2 offline: False' ]
+}
+
+@test "-ConfigOnly: a stick without NIXCFG, or one Windows gives no letter, has none" {
     LETTER_AT=1 nixcfg '$script:parts[1].Label = "DATA"; Get-NixcfgRoot'
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = "returned []" ]
-}
-
-@test "NIXCFG: nothing goes through Windows' volumes, and a stick it couldn't format still has its ISO read back" {
-    # On a stick with the ISO, Get-Volume and Format-Volume find none.
-    ! grep -v '^ *#' "$repo/prepare-usb.ps1" | grep -n -E 'Get-Volume|Format-Volume'
-    grep -q '^\$why = Format-Nixcfg \$part$' "$repo/prepare-usb.ps1"
-    # Between the failure and giving up: what Windows shows, and the ISO checked.
-    sed -n '/^if (\$why) {$/,/^}$/p' "$repo/prepare-usb.ps1" >"$T/failed"
-    grep -q 'Show-StickState' "$T/failed"
-    grep -q 'Test-Iso' "$T/failed"
-}
-
-# Show-StickState's lines as PowerShell runs them here, where none of
-# Windows' commands exist: each fails on its own, and none ends the script.
-@test "what Windows shows of the stick: a line that fails leaves the others, and the script going" {
-    FILE=$repo/prepare-usb.ps1 run pwsh -NoProfile -Command '
-        $ErrorActionPreference = "Stop"
-        Set-StrictMode -Version 2
-        $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
-        $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Show-StickState" }, $true)
-        . ([scriptblock]::Create($fn.Extent.Text))
-        $Disk = 3
-        function Get-Disk { param($Number) [pscustomobject]@{ Number = $Number; FriendlyName = "A stick"; BusType = "USB"; PartitionStyle = "MBR"; IsOffline = $false; IsReadOnly = $false; Size = 8GB } }
-        Show-StickState
-        Write-Host "still going"
-    '
+    LETTER_AT=0 nixcfg '$script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
     [ "$status" -eq 0 ]
-    [[ $output == *"What Windows shows of the stick"* ]]
-    [[ $output == *"FriendlyName"*": A stick"* ]]
-    [[ $output == *"(The term 'Get-Partition' is not recognized"* ]]
-    [[ ${lines[-1]} == "still going" ]]
+    [ "$output" = "returned []" ]
 }

@@ -1,6 +1,8 @@
 # Getting started
 
-How to use this repo on machines other than mine.
+**Installing SuccubiOS on a computer of yours takes none of this any more**: the install stick sets a new machine up with a small config repo of its own, `~/.succubi-os`, which has this repo as an input ([installing.md](installing.md)). A machine set up the way this page describes moves to one with [migrating.md](migrating.md).
+
+What follows is the older way, for changing the OS itself in a fork of this repo.
 
 1. Fork/clone the repo to `~/succubi-os`, which is where `git clone` puts it when run in the home folder. The commands (`deploy` and the rest) look for it there.
 2. Put yourself in `user.json`: username, name, time zone, language (locale). (If you'd rather keep pulling from this repo than fork it, leave `user.json` as it is: each of your machines takes a `user.json` of its own in its `hosts/<name>/` folder instead, which `fresh-install.sh` writes from what it asks you, and `succubi-settings` changes afterwards: [machines.md](machines.md#where-the-settings-are).) Replace `sshAuthorizedKeys` there too: it holds my desktop's public key, which every machine but the desktop lets in over SSH, as the user and as root (`system/ssh.nix`). Put your own master machine's key there, or `[]` for no SSH server anywhere. What else all your machines share (cursor theme, first wallpaper) is in `variables.nix`. (`fresh-install.sh` also asks, per machine, whether to let those keys in.)

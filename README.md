@@ -13,10 +13,11 @@ flake.nix            inputs, and one configuration per machine in hosts/
 user.json            who uses the machines: username, name, time zone, language, SSH keys
 variables.nix        what else every machine shares: cursor, first wallpaper
 hosts/<name>/        each machine: its variables.nix and hardware-configuration.nix
-prepare-usb.sh       makes the install stick: the live ISO + this repo + the age key (or, with --vm, two ISOs for a VM; with --folder, the files in a folder)
+prepare-usb.sh       makes the install stick: the live ISO, and a machine's own config repo with its age key when there is one (or, with --vm, two ISOs for a VM; with --folder, the files in a folder)
 prepare-usb.ps1      the same, from Windows
 fresh-install.sh     from-scratch install, run from that stick: by its install window, or `sudo fresh-install`
 installer/           the stick's ISOs: the live desktop with its install window (nix build .#installer-iso), and a minimal text one
+templates/config/    what a machine's own config repo starts as (~/.succubi-os, which the installer makes)
 secrets/             sops-encrypted secrets (safe to commit)
 modules/
   default.nix        the list of system modules
@@ -45,7 +46,8 @@ docs/
 - [Backups](docs/backups.md) — nightly, encrypted, to Proton Drive; restoring
 - [When something breaks](docs/recovery.md) — going back to an earlier system, from the desktop, the boot menu or the install stick
 - [Keyboard shortcuts](docs/keybinds.md) — every shortcut of the desktop, and which ones this repo changes
-- [Installing from scratch](docs/installing.md) — full-disk-encrypted reinstall with disko
+- [Installing](docs/installing.md) — the install stick, the install window, and what ends up on the disk
+- [Moving a machine to a config repo](docs/migrating.md) — for a machine installed when its settings still lived in this repo
 - [Modules](docs/modules.md) — what every module does
 - [Manual setup](docs/manual-setup.md) — everything `nixos-rebuild` can't do for you
   - [Secrets](docs/secrets.md) — sops-nix and the age key

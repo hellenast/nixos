@@ -113,8 +113,9 @@ pkgs.testers.runNixOSTest {
     }];
   };
 
-  testScript = let
+  testScript = { nodes, ... }: let
     user = host.specialArgs.username;
+    gvfs = nodes.machine.services.gvfs.package;
   in ''
     # Units that can't work in a VM, and why. Anything else that fails, at
     # boot or in the user's session ("user:<unit>"), fails the test.
@@ -225,6 +226,24 @@ pkgs.testers.runNixOSTest {
             # And back with game mode off: the setting was left alone.
             machine.succeed(as_user("caelestia shell gameMode disable"))
             wait_for_bar_pixel(opaque, same=False)
+
+        with subtest("a gvfs started outside the session can't mount on ~/.gvfs"):
+            # A program run with a cleared environment gets a private D-Bus
+            # and its own gvfs, without $XDG_RUNTIME_DIR, which mounts on
+            # ~/.gvfs. Its mount, left dead when it went, made GTK's file
+            # pickers fail on the home folder (desktop/thunar.nix). Started
+            # here the same way, it has to find ~/.gvfs read-only and root's.
+            home = machine.succeed("getent passwd ${user} | cut -d: -f6").strip()
+            assert machine.succeed(f"stat -c %U:%a {home}/.gvfs").strip() == "root:555"
+            machine.succeed(
+                f"su ${user} -s /bin/sh -c 'env -i HOME={home} PATH=/run/current-system/sw/bin "
+                "dbus-run-session -- sh -c \"${gvfs}/libexec/gvfsd & sleep 5; "
+                f"findmnt {home}/.gvfs > /tmp/gvfs-mount; kill \\$!\"'"
+            )
+            mounted = machine.succeed("cat /tmp/gvfs-mount").strip()
+            assert not mounted, f"the stray gvfs mounted on ~/.gvfs: {mounted}"
+            # And the home folder lists, as a file picker would.
+            machine.succeed(f"su ${user} -s /bin/sh -c 'ls -a {home} > /dev/null'")
     except Exception:
         # Where it stopped, for the run's artifacts (check.yml).
         machine.screenshot("failure")

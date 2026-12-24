@@ -1,4 +1,4 @@
-{ pkgs, inputs, username, ... }:
+{ config, pkgs, inputs, username, ... }:
 
 let
   dots = inputs.caelestia-dots-src;
@@ -37,6 +37,24 @@ in
   # deletes instead of moving to the trash. It also enables browsing
   # network locations (sftp://, smb://, ...).
   services.gvfs.enable = true;
+
+  # gvfs mounts its FUSE view in $XDG_RUNTIME_DIR/gvfs. A gvfs started
+  # without that variable (a program run with a cleared environment finds
+  # no session bus, GLib starts a private one with dbus-launch, and that
+  # bus starts its own gvfs) falls back to ~/.gvfs. When that gvfs went
+  # away, the mount stayed behind dead, and every GTK file picker failed
+  # on the home folder: "Error when getting information for file
+  # ~/.gvfs: Transport endpoint is not connected", in Drawing after a
+  # screenshot.
+  #
+  # So ~/.gvfs is an empty folder owned by root that nobody can write to:
+  # fusermount3 won't mount on a folder the user can't write to, and that
+  # gvfs goes on without its FUSE view, which only programs that don't use
+  # GIO read. The session's own gvfs is unaffected. Made again at every
+  # boot and deploy, a leftover folder of the user's included.
+  systemd.tmpfiles.rules = [
+    "d ${config.users.users.${username}.home}/.gvfs 0555 root root -"
+  ];
 
   home-manager.users.${username} = {
     home.packages = with pkgs; [

@@ -57,6 +57,16 @@ It asks for administrator rights, lists the USB drives, and makes the same stick
 
 `Get-Help .\prepare-usb.ps1 -Detailed` lists the options.
 
+### Only the ISO
+
+Someone who just wants the ISO file, for Ventoy, another ISO writer or a virtual machine, doesn't need the repo. A release holds it in parts (GitHub takes no file over 2 GiB), and next to them `Get-SuccubiOS-ISO.cmd`: saved into a folder with 12 GB free and double-clicked on Windows, it downloads the parts, checks each, joins them and checks the result, leaving `succubios-live-x86_64-linux.iso` there. It runs `prepare-usb.ps1 -IsoOnly`, which with the repo at hand is also a command (`-Release` names a release other than the workflow's `live-iso`):
+
+```
+powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -IsoOnly C:\Users\me\Downloads
+```
+
+On Linux or macOS the parts are joined with `cat`, as the release's notes show. An ISO installed this way, with no `NIXCFG` stick next to it, installs the copy of the repo it was built from.
+
 ### Files in a folder instead
 
 To put things on sticks some other way — a favourite ISO writer, a stick the script can't partition, a copy made on another machine — both scripts write the files to a folder instead, formatting nothing:

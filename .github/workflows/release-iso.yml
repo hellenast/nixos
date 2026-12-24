@@ -78,6 +78,10 @@ jobs:
             sha256sum "$name".part*
           } > "$name.sha256"
           cat "$name.sha256"
+          # What a Windows user double-clicks instead of joining the parts
+          # by hand (installer/get-iso.cmd): it runs this commit's
+          # prepare-usb.ps1 -IsoOnly against this release.
+          sed -e 's/@TAG@/live-iso/' -e "s/@REF@/$GITHUB_SHA/" "$GITHUB_WORKSPACE/installer/get-iso.cmd" > Get-SuccubiOS-ISO.cmd
           ls -lh
 
       - name: Publish the release
@@ -88,7 +92,9 @@ jobs:
           {
             echo "The install stick's live ISO, built from ${GITHUB_SHA::7}: SuccubiOS itself to look around in, with a window that installs it."
             echo
-            echo "It's $size, in parts of at most 1.9 GiB. \`prepare-usb.sh --release\` (Linux) and \`prepare-usb.ps1\` (Windows) download them, check them, join them and write the stick; docs/installing.md has the rest. By hand:"
+            echo "It's $size, in parts of at most 1.9 GiB. \`prepare-usb.sh --release\` (Linux) and \`prepare-usb.ps1\` (Windows) download them, check them, join them and write the stick; docs/installing.md has the rest."
+            echo
+            echo "For the ISO alone on Windows (for Ventoy, Rufus or a virtual machine): download \`Get-SuccubiOS-ISO.cmd\` below into a folder with 12 GB free and double-click it. It downloads the parts, checks them and leaves one ISO there. By hand, on Linux or macOS:"
             echo
             echo '```'
             echo 'cat succubios-live-x86_64-linux.iso.part* > succubios-live-x86_64-linux.iso'

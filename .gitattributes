@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# cmd.exe reads its batch files with CRLF line ends, wherever they were
+# checked out (installer/get-iso.cmd goes onto a release as it is).
+*.cmd text eol=crlf

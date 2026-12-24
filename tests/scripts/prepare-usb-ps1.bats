@@ -278,3 +278,61 @@ release() {
     [ "$status" -eq 0 ]
     [[ $output == *none* ]]
 }
+
+# --- -IsoOnly: the ISO alone, for a tool that takes a file ------------------
+
+# iso_only ROOM: the script's own Save-LiveIso into $T/out, wanting ROOM
+# bytes free there, with the same stand-ins for GitHub as live_iso.
+iso_only() {
+    FILE=$repo/prepare-usb.ps1 RELEASE=$T/release OUT=$T/out ROOM=$1 run pwsh -NoProfile -Command '
+        $ErrorActionPreference = "Stop"
+        $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
+        foreach ($name in "Get-LiveIso", "Save-LiveIso") {
+            $function = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $true)
+            Invoke-Expression $function.Extent.Text
+        }
+        function Step([string]$Message) { Write-Host "==> $Message" }
+        function Die([string]$Message) { Write-Host "!! $Message"; exit 1 }
+        function Fetch-Text([string]$Url) { Get-Content -Raw (Join-Path $env:RELEASE (Split-Path -Leaf $Url)) }
+        function Fetch-File([string]$Url, [string]$Path) { Copy-Item (Join-Path $env:RELEASE (Split-Path -Leaf $Url)) $Path }
+        $ReleaseUrl = "https://example.org/v0.0.1"
+        Save-LiveIso $env:OUT ([long]$env:ROOM)
+    '
+}
+
+@test "-IsoOnly: the parts become one checked ISO in the folder, with nothing to join by hand" {
+    release
+    iso_only 1000
+    [ "$status" -eq 0 ]
+    [[ $output == *"Done: $T/out/succubios-live-x86_64-linux.iso"* ]]
+    [[ $output == *"Ventoy: copy that file to the Ventoy stick."* ]]
+    cmp "$T/whole.iso" "$T/out/succubios-live-x86_64-linux.iso"
+    [ -z "$(find "$T/out" -name '*.part*')" ]
+}
+
+@test "-IsoOnly: too little room is said before anything is downloaded" {
+    release
+    iso_only 9000000000000000
+    [ "$status" -eq 1 ]
+    [[ $output == *"GB free, and the download needs"* ]]
+    [ -z "$(ls -A "$T/out")" ]
+}
+
+@test "-IsoOnly: with nothing published there, it says so instead of ending quietly" {
+    mkdir "$T/release"
+    iso_only 1000
+    [ "$status" -eq 1 ]
+    [[ $output == *"Nothing to download at https://example.org/v0.0.1"* ]]
+}
+
+@test "the release's double-click file runs the script's -IsoOnly, in its own folder" {
+    local cmd=$GET_ISO_CMD
+    grep -qF -- "-IsoOnly \$env:SUCCUBIOS_DIR" "$cmd"
+    grep -qF -- "-Release \$env:SUCCUBIOS_TAG" "$cmd"
+    grep -qF 'set "SUCCUBIOS_TAG=@TAG@"' "$cmd"
+    grep -qF 'set "SUCCUBIOS_REF=@REF@"' "$cmd"
+    # cmd.exe wants CRLF line ends, and the options it passes exist.
+    [ "$(grep -c $'\r$' "$cmd")" -eq "$(wc -l <"$cmd")" ]
+    grep -qF '[string]$IsoOnly' "$repo/prepare-usb.ps1"
+    grep -qF '[string]$Release' "$repo/prepare-usb.ps1"
+}

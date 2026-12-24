@@ -27,6 +27,12 @@ succubi-os and personal-secrets as plain folders, in DIR, to put on sticks by
 other means (Rufus or balenaEtcher for the ISO, a stick labelled NIXCFG for
 the folders).
 
+-IsoOnly DIR writes no stick and takes no repo: it downloads the live ISO into
+DIR, checked and in one piece, for a tool that takes an ISO file (Ventoy,
+Rufus, a virtual machine). It's what the Get-SuccubiOS-ISO.cmd attached to
+each release runs (installer/get-iso.cmd), so that nobody has to join the
+release's parts by hand. -Release picks which release, by its tag.
+
 Run it from this repo's folder (a git clone or the downloaded zip), in
 PowerShell; it asks for administrator rights when it needs them:
   powershell -ExecutionPolicy Bypass -File prepare-usb.ps1
@@ -39,6 +45,11 @@ The stick's disk number (Get-Disk). Default: asks among USB drives.
 The folder for the two ISOs for a virtual machine, instead of a stick.
 .PARAMETER Folder
 The folder for the ISO and NIXCFG's files, instead of a stick.
+.PARAMETER IsoOnly
+The folder to download the live ISO into, and nothing else.
+.PARAMETER Release
+The tag of the release to download the live ISO from. Default: live-iso, the
+one the repo's workflow keeps up to date.
 .PARAMETER Iso
 An ISO file to write instead of downloading NixOS's.
 .PARAMETER AgeKey
@@ -56,6 +67,8 @@ param(
     [int]$Disk = -1,
     [string]$VM = '',
     [string]$Folder = '',
+    [string]$IsoOnly = '',
+    [string]$Release = '',
     [string]$Iso = '',
     [string]$AgeKey = '',
     [switch]$NoKey,
@@ -75,7 +88,8 @@ $Repo = $PSScriptRoot
 # Where NixOS's own ISO fetches fresh-install.sh from, for the short way to
 # start the install the end of this script shows. A fork changes this.
 # Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
-$ReleaseUrl = 'https://github.com/hellenast/succubi-os/releases/download/live-iso'
+# -Release names another release than the one the workflow keeps up to date.
+$ReleaseUrl = 'https://github.com/hellenast/succubi-os/releases/download/' + $(if ($Release) { $Release } else { 'live-iso' })
 $ScriptUrl = 'https://raw.githubusercontent.com/hellenast/succubi-os/main/fresh-install.sh'
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
@@ -103,7 +117,10 @@ function Remove-Stage {
 function Warn([string]$Message) { Write-Host "!! $Message" -ForegroundColor Yellow }
 function Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 
-if (-not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like the repo (no flake.nix)." }
+# -IsoOnly is the one thing done without the repo: the script by itself,
+# as the release's Get-SuccubiOS-ISO.cmd downloads it.
+if (-not $IsoOnly -and -not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like the repo (no flake.nix)." }
+if ($IsoOnly -and ($VM -or $Folder -or $Disk -ge 0 -or $Iso -or $Minimal -or $ConfigOnly)) { Die '-IsoOnly only downloads the live ISO: leave the other options out.' }
 if ($VM -and $Folder) { Die '-VM and -Folder are two different things: pick one.' }
 if (($VM -or $Folder) -and $Disk -ge 0) { Die '-VM and -Folder write no stick: leave out -Disk.' }
 
@@ -123,7 +140,7 @@ foreach ($name in 'Iso', 'AgeKey') {
 
 $identity = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 $isAdmin = $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $VM -and -not $Folder -and -not $isAdmin) {
+if (-not $VM -and -not $Folder -and -not $IsoOnly -and -not $isAdmin) {
     # Again, elevated, in a window of its own, with the same arguments.
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Elevated')
     foreach ($entry in $PSBoundParameters.GetEnumerator()) {
@@ -607,6 +624,35 @@ function Get-LiveIso([string]$Dir) {
     Move-Item -Force "$path.part" $path
     foreach ($part in $parts) { Remove-Item (Join-Path $Dir $part.Name) }
     return $path
+}
+
+# Save-LiveIso DIR [ROOM]: -IsoOnly. The live ISO in DIR, whole and
+# checked, and what to do with it. ROOM is the free space it wants there
+# first: the parts and the ISO they're joined into are both on the disk
+# for a moment, about 11 GB, and running out half way would leave someone
+# with a download to start over.
+function Save-LiveIso([string]$Dir, [long]$Room = 12GB) {
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
+    New-Item -ItemType Directory -Force -Path $full | Out-Null
+    $free = ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($full))).AvailableFreeSpace
+    $name = 'succubios-live-x86_64-linux.iso'
+    if (-not (Test-Path (Join-Path $full $name)) -and $free -lt $Room) {
+        Die "$full has $([int]($free / 1GB)) GB free, and the download needs $([int]($Room / 1GB)) GB while it's being put together (the ISO itself is under 6 GB). Make room, or move this file to a folder on another disk and run it there."
+    }
+    Step "The live ISO, from $ReleaseUrl, into $full"
+    $path = Get-LiveIso $full
+    if (-not $path) { Die "Nothing to download at ${ReleaseUrl}: no internet connection, or no ISO published there." }
+    Write-Host ''
+    Write-Host "Done: $path"
+    Write-Host 'It was checked against its SHA-256: this is the whole ISO.'
+    Write-Host '  Ventoy: copy that file to the Ventoy stick.'
+    Write-Host '  A stick of its own: write it with Rufus (in DD mode) or balenaEtcher.'
+    Write-Host 'Installing erases the whole disk you pick; looking around first touches nothing.'
+}
+
+if ($IsoOnly) {
+    Save-LiveIso $IsoOnly
+    exit 0
 }
 
 # Get-InstallerIso DIR: the ISO the stick boots, into DIR: the live one,

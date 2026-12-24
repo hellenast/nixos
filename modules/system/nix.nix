@@ -327,6 +327,17 @@ let
       exec {to_root}>&-
       wait "$root"
 
+      # Built with the OS from a checkout: Nix then gives the config repo
+      # no commit to name, with any input replaced, so the system says
+      # "configuration revision is unknown". Written down here instead,
+      # with "-dirty" as Nix would say it, where the bar's count looks
+      # when the system names none (succubi-updates, below).
+      if [ "''${#override[@]}" -gt 0 ] && [ -e "$repo/.git" ] && built=$(git -C "$repo" rev-parse --verify --quiet HEAD); then
+        if [ -n "$(git -C "$repo" status --porcelain --untracked-files=no)" ]; then built+=-dirty; fi
+        mkdir -p "${updatesState}"
+        echo "$built" > "${updatesState}/deployed"
+      fi
+
       if [ "$out" != "$before" ]; then
         echo
         nvd diff "$before" "$out"
@@ -635,7 +646,16 @@ let
       # copy without .git): what the old deploy, or fresh-install.sh,
       # wrote down, else the checkout.
       if [ -e "$repo/.git" ]; then
-        not_deployed "$repo" "$running" "$(cat "$state/deployed" 2> /dev/null || true)"
+        deployed=$(cat "$state/deployed" 2> /dev/null || true)
+        # deploy's own note of it, for a system built with the OS from a
+        # checkout, says "-dirty" as the system would.
+        case "$deployed" in
+          *-dirty)
+            deployed=''${deployed%-dirty}
+            if [ -z "$running" ]; then dirty=true; fi
+            ;;
+        esac
+        not_deployed "$repo" "$running" "$deployed"
       fi
       status=$(printf '%s' "$subjects" | sed '/^$/d' | head -n 10 \
         | jq -R . | jq -cs --argjson count "$count" --argjson deploying "$deploying" --argjson dirty "$dirty" \

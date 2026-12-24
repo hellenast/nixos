@@ -316,6 +316,8 @@ in_git() {
     run "$deploy" switch </dev/null
     [ "$status" -eq 0 ]
     grep -q "^build --no-link --print-out-paths --option warn-dirty false git+file://$config#nixosConfigurations\." "$LOG/nix"
+    # The system names its own commit: nothing to write down.
+    [ ! -e "$XDG_STATE_HOME/succubi-updates/deployed" ]
     run "$deploy" --help
     [[ $output == *"from ~/.succubi-os and switches"* ]]
 }
@@ -329,6 +331,11 @@ in_git() {
     [ "$status" -eq 0 ]
     [[ $output == *"deploy: SuccubiOS as it is in $repo, not the commit flake.lock pins."* ]]
     grep -q -- "--override-input succubi-os git+file://$repo git+file://$config#nixosConfigurations\." "$LOG/nix"
+    # Nix gives the system no config commit to name then: written down.
+    [ "$(cat "$XDG_STATE_HOME/succubi-updates/deployed")" = "$(git -C "$config" rev-parse HEAD)" ]
+    echo '{ } # changed' >"$config/flake.nix"
+    run "$deploy" switch </dev/null
+    [ "$(cat "$XDG_STATE_HOME/succubi-updates/deployed")" = "$(git -C "$config" rev-parse HEAD)-dirty" ]
     : >"$LOG/nix"
     run "$deploy" dry-build
     grep -q -- "--dry-run .*--override-input succubi-os git+file://$repo git+file://$config#" "$LOG/nix"

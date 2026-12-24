@@ -332,3 +332,18 @@ os_commit() { commit "$os" "$1"; git -C "$os" push --quiet 2>/dev/null; }
     [[ $(field '.commits | join("|")') == *from-elsewhere* ]]
     [ ! -e "$mirror" ]
 }
+
+@test "succubi-updates: a system that names no config commit counts from the one deploy wrote down, dirty or not" {
+    config_setup
+    : >"$T/running"
+    mkdir -p "$XDG_STATE_HOME/succubi-updates"
+    git -C "$config" rev-parse HEAD >"$XDG_STATE_HOME/succubi-updates/deployed"
+    commit "$config" my-own
+    run "$updates"
+    [ "$(field .count)" = 1 ]
+    [ "$(field .dirty)" = false ]
+    echo "$(git -C "$config" rev-parse HEAD)-dirty" >"$XDG_STATE_HOME/succubi-updates/deployed"
+    run "$updates"
+    [ "$(field .count)" = 0 ]
+    [ "$(field .dirty)" = true ]
+}

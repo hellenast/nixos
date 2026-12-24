@@ -1,4 +1,4 @@
-{ config, lib, pkgs, isLaptop, ... }:
+{ config, lib, pkgs, configRoot, isLaptop, ... }:
 
 # Laptops: the few ports they open are open on the home network only. A
 # laptop joins any network, a café's or a hotel's included, and there it
@@ -101,7 +101,7 @@ let
 in
 {
   config = lib.mkIf isLaptop {
-    sops.secrets.home-wifi.sopsFile = ../../secrets/home-network.yaml;
+    sops.secrets.home-wifi.sopsFile = configRoot + "/secrets/home-network.yaml";
 
     # Closed everywhere by default; the home rules open them.
     services.openssh.openFirewall = false;

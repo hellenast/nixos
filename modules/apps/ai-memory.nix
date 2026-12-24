@@ -1,4 +1,4 @@
-{ config, lib, pkgs, inputs, hostname, username, aiMemoryServer, ... }:
+{ config, lib, pkgs, inputs, configRoot, hostname, username, aiMemoryServer, ... }:
 
 # ai-memory (github.com/akitaonrails/ai-memory): long-term memory for
 # Claude Code and Antigravity CLI that every machine shares, instead of each one keeping its
@@ -33,13 +33,13 @@ in
   # (AI_MEMORY_AUTH_TOKEN=...), and bare, for the user's client to read.
   sops.secrets = {
     "ai-memory-token" = {
-      sopsFile = ../../secrets/ai-memory.yaml;
+      sopsFile = configRoot + "/secrets/ai-memory.yaml";
       owner = username;
       mode = "0400";
     };
   } // lib.optionalAttrs isServer {
     "ai-memory-env" = {
-      sopsFile = ../../secrets/ai-memory.yaml;
+      sopsFile = configRoot + "/secrets/ai-memory.yaml";
       owner = config.services.ai-memory.user;
       mode = "0400";
       restartUnits = [ "ai-memory.service" ];

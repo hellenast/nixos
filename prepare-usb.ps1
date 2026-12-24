@@ -530,49 +530,79 @@ if ($stick.IsBoot -or $stick.IsSystem) { Die "Disk $Disk holds the running Windo
 if ($stick.LogicalSectorSize -ne 512) { Die "Disk $Disk has $($stick.LogicalSectorSize)-byte sectors; the ISO's partition table assumes 512." }
 $desc = '{0}, {1:N1} GB' -f $stick.FriendlyName, ($stick.Size / 1GB)
 
-function Get-NixcfgVolume {
-    Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue | Get-Volume -ErrorAction SilentlyContinue |
-        Where-Object { $_.FileSystemLabel -eq 'NIXCFG' } | Select-Object -First 1
-}
+# NIXCFG is reached by its drive letter, not as one of Windows' volumes
+# (Get-Volume, Format-Volume): on a stick that holds the ISO, Windows has
+# the partition and gives it a letter, but lists no volume for it. The
+# ISO's partition table comes with a second one of another kind (GPT),
+# and "No MSFT_Volume objects found" is all those commands say then.
 
-# A drive letter for NIXCFG, for copying to it.
-function Get-NixcfgRoot {
-    $part = Get-Partition -DiskNumber $Disk | Where-Object { ($_ | Get-Volume -ErrorAction SilentlyContinue | Where-Object FileSystemLabel -eq 'NIXCFG') } | Select-Object -First 1
-    if (-not $part) { return $null }
-    if (-not $part.DriveLetter -or $part.DriveLetter -eq [char]0) {
-        $part | Add-PartitionAccessPath -AssignDriveLetter
-        $part = Get-Partition -DiskNumber $Disk -PartitionNumber $part.PartitionNumber
+# Get-Letter PARTITION: its drive letter, given one if it has none. Nothing
+# when Windows won't give it one.
+function Get-Letter($Part) {
+    for ($pass = 0; $pass -lt 2; $pass++) {
+        $now = Get-Partition -DiskNumber $Disk -PartitionNumber $Part.PartitionNumber -ErrorAction SilentlyContinue
+        if ($now -and $now.DriveLetter -and $now.DriveLetter -ne [char]0) { return [string]$now.DriveLetter }
+        if ($pass -eq 0) { try { $Part | Add-PartitionAccessPath -AssignDriveLetter -ErrorAction Stop | Out-Null } catch { } }
     }
-    return "$($part.DriveLetter):\"
 }
 
-# Format-Nixcfg PARTITION: FAT32, labelled NIXCFG. Windows lists a new
-# partition before it has made the volume on it, and Format-Volume given
-# such a partition fails ("No MSFT_Volume objects found ... associated with
-# MSFT_Partition"). So this waits for the volume, and formats that.
+# Get-Label LETTER: the label of the filesystem there, or nothing.
+function Get-Label([string]$Letter) {
+    try { return (New-Object IO.DriveInfo $Letter).VolumeLabel } catch { return '' }
+}
+
+# NIXCFG's top folder (E:\), or nothing on a stick without one. The stick's
+# partitions are each given a letter to look, but for the ISO's own boot
+# partition, which Windows has no business in.
+function Get-NixcfgRoot {
+    foreach ($part in @(Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue | Sort-Object Offset -Descending)) {
+        if ($part.MbrType -eq 0xEF) { continue }
+        $letter = Get-Letter $part
+        if ($letter -and (Get-Label $letter) -eq 'NIXCFG') { return "${letter}:\" }
+    }
+}
+
+# Format-Nixcfg PARTITION: FAT32, labelled NIXCFG, with format.com, which
+# takes a drive letter. Nothing when done, or why it couldn't. Windows
+# lists a new partition a moment before it can be given a letter or
+# formatted, so each is tried again for a while.
 function Format-Nixcfg($Part) {
-    $last = 'Windows made no volume on the new partition.'
-    for ($try = 0; $try -lt 60; $try++) {
+    $last = 'Windows gave the new partition no drive letter.'
+    for ($try = 0; $try -lt 40; $try++) {
         if ($try) {
             Start-Sleep -Milliseconds 500
             Update-HostStorageCache -ErrorAction SilentlyContinue
         }
-        try {
-            $volume = $Part | Get-Volume -ErrorAction Stop
-            if (-not $volume) { continue }
-            $volume | Format-Volume -FileSystem FAT32 -NewFileSystemLabel NIXCFG -Force -Confirm:$false -ErrorAction Stop | Out-Null
-            return
-        } catch {
-            $last = $_.Exception.Message
-        }
+        $letter = Get-Letter $Part
+        if (-not $letter) { continue }
+        # No question asked: /Y, and nothing to read an answer from.
+        $said = '' | & format.com "${letter}:" /FS:FAT32 /V:NIXCFG /Q /Y 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 0 -and (Get-Label $letter) -eq 'NIXCFG') { return }
+        $last = "format ${letter}: failed: " + (($said -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ')
     }
-    Die "Couldn't format NIXCFG: $last The ISO is on the stick, but not the repo: unplug the stick, plug it back in, and run this again."
+    return $last
+}
+
+# What Windows makes of the stick, for whoever looks into a stick it
+# wouldn't format. Each line on its own: one failing leaves the others.
+function Show-StickState {
+    Write-Host '    What Windows shows of the stick (what a bug report needs):'
+    $shows = @(
+        { $os = Get-CimInstance Win32_OperatingSystem; "Windows $($os.Version), PowerShell $($PSVersionTable.PSVersion)" },
+        { $off = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\mountmgr').PSObject.Properties['NoAutoMount']; "Automatic mounting turned off (NoAutoMount): $([bool]($off -and $off.Value -eq 1))" },
+        { Get-Disk -Number $Disk | Format-List Number, FriendlyName, BusType, PartitionStyle, IsOffline, IsReadOnly, Size },
+        { Get-Partition -DiskNumber $Disk | Format-Table PartitionNumber, Offset, Size, MbrType, IsHidden, IsOffline, IsActive, DriveLetter -AutoSize },
+        { Get-CimInstance Win32_LogicalDisk | Format-Table DeviceID, DriveType, VolumeName, FileSystem, Size -AutoSize }
+    )
+    foreach ($show in $shows) {
+        try { & $show | Out-String -Width 200 | ForEach-Object { $_.Trim("`r", "`n") } | Where-Object { $_ } | Out-Host } catch { Write-Host "    ($($_.Exception.Message))" }
+    }
 }
 
 if ($ConfigOnly) {
-    if (-not (Get-NixcfgVolume)) { Die "Disk $Disk ($desc) has no NIXCFG partition; make the stick without -ConfigOnly first." }
-    $key = Get-AgeKey
     $root = Get-NixcfgRoot
+    if (-not $root) { Die "Disk $Disk ($desc) has no NIXCFG partition; make the stick without -ConfigOnly first." }
+    $key = Get-AgeKey
     Step "Refreshing NIXCFG ($root) on disk $Disk ($desc)"
     Fill-Config $root (Join-Path $root 'personal-secrets') $key
     Write-Host 'Done.'
@@ -616,6 +646,13 @@ Write-Host ("Will write {0} ({1} MiB), then NIXCFG with the repo{2} ({3:N1} GiB)
 $answer = Read-Host "EVERYTHING ON DISK $Disk ($desc) WILL BE ERASED. Type YES"
 if ($answer -cne 'YES') { Die 'Aborted; nothing written.' }
 
+# Whether the stick holds the ISO as the file has it: all but the first
+# sector, whose partition table lists NIXCFG too.
+function Test-Iso {
+    $count = [long][Math]::Floor($isoBytes / 512) * 512 - 512
+    return [NixcfgDisk]::HashDisk($Disk, 512, $count) -eq [NixcfgDisk]::HashFile($isoPath, 512, $count)
+}
+
 Step 'Clearing the stick'
 # Its partitions go first, so Windows has nothing mounted on it to guard.
 try { Clear-Disk -Number $Disk -RemoveData -RemoveOEM -Confirm:$false } catch {
@@ -639,7 +676,18 @@ for ($try = 0; $try -lt 20 -and -not $part; $try++) {
     $part = Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq $startSector * 512 }
 }
 if (-not $part) { Die "Windows doesn't show the new partition. Unplug the stick, plug it back in, and format its last partition as FAT32 named NIXCFG, then run this with -ConfigOnly." }
-Format-Nixcfg $part
+$why = Format-Nixcfg $part
+if ($why) {
+    # The ISO is the part that boots: said whether it's good before giving
+    # up, so the stick is of use, with the repo on another one.
+    Warn "Couldn't format NIXCFG: $why"
+    Show-StickState
+    Step 'Reading the ISO back from the stick'
+    $good = $false
+    try { $good = Test-Iso } catch { Warn "Reading the stick failed: $($_.Exception.GetBaseException().Message)" }
+    if (-not $good) { Die "And the stick doesn't hold the ISO as written: it's likely failing (or not the size it claims). Try another stick." }
+    Die "The ISO on the stick is good and boots, but the stick has no NIXCFG: the repo goes on a second stick instead (docs/installing.md, 'Files in a folder instead', from step 2; -Folder writes its files)."
+}
 
 Step 'Copying the repo'
 $root = Get-NixcfgRoot
@@ -647,8 +695,7 @@ if (-not $root) { Die "NIXCFG got no drive letter; give it one in Disk Managemen
 Fill-Config $root (Join-Path $root 'personal-secrets') $key
 
 Step 'Reading the ISO back from the stick (all but the partition table, which now lists NIXCFG too)'
-$count = [long][Math]::Floor($isoBytes / 512) * 512 - 512
-if ([NixcfgDisk]::HashDisk($Disk, 512, $count) -ne [NixcfgDisk]::HashFile($isoPath, 512, $count)) {
+if (-not (Test-Iso)) {
     Die "The stick doesn't hold what was written to it: it's likely failing (or not the size it claims). Try another stick."
 }
 Write-Host '    Written correctly.'

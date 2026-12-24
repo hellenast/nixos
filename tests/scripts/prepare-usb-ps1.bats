@@ -31,61 +31,137 @@ setup() {
     [ "$status" -eq 0 ]
 }
 
-# --- Formatting NIXCFG ---
+# --- NIXCFG, through its drive letter ---
 
-# format_nixcfg READY [ERROR]: the script's Format-Nixcfg on its own, with
-# stand-ins for Windows' storage commands. The partition gets its volume at
-# the READYth time it's asked for (0: never); before that there's none, or
-# with ERROR, asking fails with it. Formatting what has no volume fails as
-# Windows does.
-format_nixcfg() {
-    FILE=$repo/prepare-usb.ps1 READY=$1 ERROR=${2-} run pwsh -NoProfile -Command '
+# nixcfg WHAT: the script's own functions for NIXCFG, with stand-ins for
+# Windows' storage commands and format.com, then WHAT (PowerShell). The
+# stick: its ISO's boot partition (1) and the new one (2), neither with a
+# letter. Windows gives a letter from the LETTER_AT-th time it's asked (0:
+# never), and format.com fails its first FORMAT_FAILS times.
+nixcfg() {
+    FILE=$repo/prepare-usb.ps1 WHAT=$1 run pwsh -NoProfile -Command '
         $ErrorActionPreference = "Stop"
+        Set-StrictMode -Version 2
         $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
-        $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Format-Nixcfg" }, $true)
-        . ([scriptblock]::Create($fn.Extent.Text))
+        foreach ($name in "Get-Letter", "Get-Label", "Get-NixcfgRoot", "Format-Nixcfg") {
+            $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $true)
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+        $Disk = 3
+        $script:parts = @(
+            [pscustomobject]@{ PartitionNumber = 1; Offset = 137216; MbrType = 0xEF; DriveLetter = [char]0; Label = "" },
+            [pscustomobject]@{ PartitionNumber = 2; Offset = 1628438528; MbrType = 0x0C; DriveLetter = [char]0; Label = "" })
         $script:asked = 0
-        function Die([string]$Message) { Write-Host "!! $Message"; exit 1 }
+        $script:log = @()
         function Start-Sleep { param($Milliseconds) }
         function Update-HostStorageCache { [CmdletBinding()] param() }
-        function Get-Volume {
-            [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Partition)
+        function Get-Partition {
+            [CmdletBinding()] param($DiskNumber, $PartitionNumber)
+            if ($DiskNumber -ne 3) { throw "another disk: $DiskNumber" }
+            $script:parts | Where-Object { -not $PartitionNumber -or $_.PartitionNumber -eq $PartitionNumber }
+        }
+        function Add-PartitionAccessPath {
+            [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Partition, [switch]$AssignDriveLetter)
             process {
                 $script:asked++
-                if ([int]$env:READY -and $script:asked -ge [int]$env:READY) { return "volume of $Partition" }
-                if ($env:ERROR) { throw $env:ERROR }
+                if (-not [int]$env:LETTER_AT -or $script:asked -lt [int]$env:LETTER_AT) { throw "not ready" }
+                $script:log += "letter for $($Partition.PartitionNumber)"
+                $Partition.DriveLetter = [char]([int][char]"D" + $Partition.PartitionNumber)
+                "noise"
             }
         }
-        function Format-Volume {
-            [CmdletBinding()] param([Parameter(ValueFromPipeline)]$Volume, $FileSystem, $NewFileSystemLabel, [switch]$Force, [switch]$Confirm)
-            process { Write-Host "formatted $Volume as $FileSystem named $NewFileSystemLabel" }
+        function Get-Label([string]$Letter) { ($script:parts | Where-Object { [string]$_.DriveLetter -eq $Letter }).Label }
+        function format.com {
+            $to = $args[0]; $label = ($args -like "/V:*").Substring(3)
+            $script:log += "format $args"
+            if ($script:log.Where({ $_ -like "format *" }).Count -le [int]$env:FORMAT_FAILS) { $global:LASTEXITCODE = 1; "Formatting..."; "The volume is in use."; return }
+            ($script:parts | Where-Object { "$($_.DriveLetter):" -eq $to }).Label = $label
+            $global:LASTEXITCODE = 0
+            "Format complete."
         }
-        Format-Nixcfg "the partition"
-        Write-Host "asked $script:asked times"
+        $result = . ([scriptblock]::Create($env:WHAT))
+        Write-Host "returned [$result]"
+        $script:log | ForEach-Object { Write-Host $_ }
     '
 }
 
-@test "NIXCFG: a partition Windows has made no volume on yet is waited for, then formatted" {
-    format_nixcfg 4
+@test "NIXCFG: the new partition is given a drive letter, and formatted through it" {
+    LETTER_AT=1 nixcfg 'Format-Nixcfg $script:parts[1]'
     [ "$status" -eq 0 ]
-    [ "$output" = "formatted volume of the partition as FAT32 named NIXCFG
-asked 4 times" ]
+    [ "$output" = "returned []
+letter for 2
+format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
 }
 
-@test "NIXCFG: Windows failing to find the volume is waited out too" {
-    format_nixcfg 3 'No MSFT_Volume objects found'
+@test "NIXCFG: a letter Windows only gives after a while is waited for" {
+    LETTER_AT=5 nixcfg 'Format-Nixcfg $script:parts[1]'
     [ "$status" -eq 0 ]
-    [[ $output == "formatted volume of the partition as FAT32 named NIXCFG"* ]]
+    [ "$output" = "returned []
+letter for 2
+format F: /FS:FAT32 /V:NIXCFG /Q /Y" ]
 }
 
-@test "NIXCFG: a volume that never comes ends with why, and what to do" {
-    format_nixcfg 0 'No MSFT_Volume objects found'
-    [ "$status" -eq 1 ]
-    [[ $output == "!! Couldn't format NIXCFG: No MSFT_Volume objects found The ISO is on the stick"* ]]
-    [[ $output != *formatted* ]]
+@test "NIXCFG: a format that fails at first is tried again" {
+    LETTER_AT=1 FORMAT_FAILS=2 nixcfg 'Format-Nixcfg $script:parts[1]'
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "returned []" ]
+    [ "$(grep -c '^format F:' <<<"$output")" -eq 3 ]
+    [ "$(grep -c '^letter for' <<<"$output")" -eq 1 ]
 }
 
-@test "NIXCFG: the stick is formatted through that, not by handing Format-Volume the partition" {
-    ! grep -n 'part | Format-Volume' "$repo/prepare-usb.ps1"
-    grep -q '^Format-Nixcfg \$part$' "$repo/prepare-usb.ps1"
+@test "NIXCFG: a partition Windows gives no letter is given up on, with why, and nothing formatted" {
+    LETTER_AT=0 nixcfg 'Format-Nixcfg $script:parts[1]'
+    [ "$status" -eq 0 ]
+    [ "$output" = "returned [Windows gave the new partition no drive letter.]" ]
+}
+
+@test "NIXCFG: a format that keeps failing is given up on, with what format said last" {
+    LETTER_AT=1 FORMAT_FAILS=1000 nixcfg 'Format-Nixcfg $script:parts[1]'
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "returned [format F: failed: Formatting... The volume is in use.]" ]
+}
+
+@test "NIXCFG: found by its label, through a letter, with no volume listed by Windows" {
+    LETTER_AT=1 nixcfg '$script:parts[1].Label = "NIXCFG"; Get-NixcfgRoot'
+    [ "$status" -eq 0 ]
+    # The ISO's boot partition is left without a letter.
+    [ "$output" = 'returned [F:\]
+letter for 2' ]
+}
+
+@test "NIXCFG: a stick without one has none, whatever its partitions hold" {
+    LETTER_AT=1 nixcfg '$script:parts[1].Label = "DATA"; Get-NixcfgRoot'
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "returned []" ]
+}
+
+@test "NIXCFG: nothing goes through Windows' volumes, and a stick it couldn't format still has its ISO read back" {
+    # On a stick with the ISO, Get-Volume and Format-Volume find none.
+    ! grep -v '^ *#' "$repo/prepare-usb.ps1" | grep -n -E 'Get-Volume|Format-Volume'
+    grep -q '^\$why = Format-Nixcfg \$part$' "$repo/prepare-usb.ps1"
+    # Between the failure and giving up: what Windows shows, and the ISO checked.
+    sed -n '/^if (\$why) {$/,/^}$/p' "$repo/prepare-usb.ps1" >"$T/failed"
+    grep -q 'Show-StickState' "$T/failed"
+    grep -q 'Test-Iso' "$T/failed"
+}
+
+# Show-StickState's lines as PowerShell runs them here, where none of
+# Windows' commands exist: each fails on its own, and none ends the script.
+@test "what Windows shows of the stick: a line that fails leaves the others, and the script going" {
+    FILE=$repo/prepare-usb.ps1 run pwsh -NoProfile -Command '
+        $ErrorActionPreference = "Stop"
+        Set-StrictMode -Version 2
+        $ast = [Management.Automation.Language.Parser]::ParseFile($env:FILE, [ref]$null, [ref]$null)
+        $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Show-StickState" }, $true)
+        . ([scriptblock]::Create($fn.Extent.Text))
+        $Disk = 3
+        function Get-Disk { param($Number) [pscustomobject]@{ Number = $Number; FriendlyName = "A stick"; BusType = "USB"; PartitionStyle = "MBR"; IsOffline = $false; IsReadOnly = $false; Size = 8GB } }
+        Show-StickState
+        Write-Host "still going"
+    '
+    [ "$status" -eq 0 ]
+    [[ $output == *"What Windows shows of the stick"* ]]
+    [[ $output == *"FriendlyName"*": A stick"* ]]
+    [[ $output == *"(The term 'Get-Partition' is not recognized"* ]]
+    [[ ${lines[-1]} == "still going" ]]
 }

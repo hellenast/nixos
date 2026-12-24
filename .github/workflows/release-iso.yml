@@ -69,9 +69,11 @@ jobs:
         run: |
           iso=$(echo live-iso/iso/*.iso)
           name=$(basename "$iso")
-          mkdir /nix/build/release
-          split --bytes=1900M --numeric-suffixes --suffix-length=2 "$iso" "/nix/build/release/$name.part"
-          cd /nix/build/release
+          # On /nix, where the room is, in a folder of the runner's own:
+          # /nix/build is Nix's, and only root writes there.
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /nix/release
+          split --bytes=1900M --numeric-suffixes --suffix-length=2 "$iso" "/nix/release/$name.part"
+          cd /nix/release
           {
             echo "# commit $GITHUB_SHA"
             echo "$(sha256sum < "$GITHUB_WORKSPACE/$iso" | cut -d' ' -f1)  $name"
@@ -103,5 +105,5 @@ jobs:
           } > notes.md
           # The old one goes first, tag and all: the tag follows the commit.
           gh release delete live-iso --yes --cleanup-tag || true
-          gh release create live-iso /nix/build/release/* \
+          gh release create live-iso /nix/release/* \
             --target "$GITHUB_SHA" --title "Live ISO" --notes-file notes.md --latest=false

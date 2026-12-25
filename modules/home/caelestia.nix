@@ -100,6 +100,11 @@ let
   # lowMemory always, otherwise while game mode is on.
   gifsOff = if lowMemory then "true" else "CState.RuntimeState.gameMode";
 
+  # And when the shell's panels keep their shape as they open (see the
+  # ContentWindow.qml patch below), for a file that imports the state as
+  # `State`.
+  panelsStill = if lowMemory then "true" else "State.RuntimeState.gameMode";
+
   # The same condition for the shell's transparency, off wherever blur is
   # (see the Colours.qml patch below).
   shellOpaque = gifsOff;
@@ -323,13 +328,24 @@ in
             --replace-fail 'radius: Tokens.rounding.extraLarge' 'radius: root.squared ? 0 : Tokens.rounding.extraLarge' \
             --replace-fail 'smoothing: root.contentItem.Config.border.smoothing' 'smoothing: root.squared ? 0 : root.contentItem.Config.border.smoothing'
 
+          # With their slide gone (the next patch), those panels still
+          # moved: the shell stretches a panel by how fast it travels, and
+          # a panel that appears at once then grows as its content loads
+          # was pulled about 1% out of shape and sprang back over a quarter
+          # of a second, most visibly the utilities panel in the bottom
+          # right corner. That stretch isn't an animation with a duration,
+          # so nothing below reaches it: its scale is 0 instead, in game
+          # mode and with lowMemory.
+          substituteInPlace modules/drawers/ContentWindow.qml \
+            --replace-fail 'deformScale: (deformAmount * Config.appearance.deformScale) / 10000' 'deformScale: ${panelsStill} ? 0 : (deformAmount * Config.appearance.deformScale) / 10000'
+
           # Game mode turns Hyprland's animations off; this does the same
           # for the shell's own. Nearly all of them (500+) go through three
           # shared components, Anim, CAnim and AnchorAnim, whose duration
           # becomes 0 while it's on: drawers, popouts and the rest still
           # open and close, just at once. The bar's popouts size
           # themselves with a length of their own (Wrapper/ClipWrapper),
-          # zeroed the same way. Left alone: the few with a fixed duration
+          # zeroed the same way, as is the utilities panel's. Left alone: the few with a fixed duration
           # (keyboard-layout popout, the nexus logo, loading spinners),
           # and the config's duration scale, which the shell would save
           # to shell.json. Imported as CState: Wrapper.qml uses QtQuick's
@@ -356,6 +372,17 @@ in
           import Caelestia.State as CState
           import qs.components' \
             --replace-fail 'duration: content.animLength' 'duration: CState.RuntimeState.gameMode ? 0 : content.animLength'
+          # The utilities panel widens to sit under the sidebar when that
+          # opens, with a length of its own too (twice: there and back).
+          substituteInPlace modules/utilities/Wrapper.qml \
+            --replace-fail 'import Caelestia.Config' 'import Caelestia.Config
+          import Caelestia.State as CState' \
+            --replace-fail 'duration: Tokens.anim.durations.expressiveDefaultSpatial / 2
+                          easing: Tokens.anim.standardAccel' 'duration: CState.RuntimeState.gameMode ? 0 : Tokens.anim.durations.expressiveDefaultSpatial / 2
+                          easing: Tokens.anim.standardAccel' \
+            --replace-fail 'duration: Tokens.anim.durations.expressiveDefaultSpatial / 2
+                          easing: Tokens.anim.standardDecel' 'duration: CState.RuntimeState.gameMode ? 0 : Tokens.anim.durations.expressiveDefaultSpatial / 2
+                          easing: Tokens.anim.standardDecel'
 
           # The power menu's and the media player's GIFs (caelestia-gifs/)
           # gone in game mode, and always with lowMemory: not loaded at all,

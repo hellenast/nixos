@@ -68,36 +68,25 @@
   backupPaths = [ ];
 
   # --- Browser ---
-  # The spaces Zen starts with, in sidebar order, each with a container of
-  # the same name (its own cookies and logins) and its essentials, the
-  # sites pinned at the top (home/apps/zen.nix has how they're written
-  # into the profile, and what `id` is for: `uuidgen` gives a new one). A
-  # config repo's variables.nix that sets this replaces the whole list.
-  zenSpaces = [
-    {
-      name = "Personal";
-      icon = "🤓";
-      id = "882023e4-51d8-4b14-9efe-db286bd2bee8";
-      container = { color = "yellow"; icon = "fingerprint"; };
-      essentials = [
-        "https://mail.proton.me/"
-      ];
-    }
-    {
-      name = "Work";
-      icon = "💼";
-      id = "cf3debfd-b1df-4f2b-8f36-b3c5d04ad331";
-      container = { color = "violet"; icon = "briefcase"; };
-      essentials = [
-        "https://mail.google.com/mail/u/0/"
-        "https://calendar.google.com/calendar/u/0/r"
-        "https://chat.google.com/app/home"
-        "https://outlook.cloud.microsoft/mail/"
-        "https://outlook.cloud.microsoft/calendar/view/workweek"
-        "https://teams.cloud.microsoft/"
-      ];
-    }
-  ];
+  # The spaces Zen is given, in sidebar order: none, so a new install's
+  # browser is as Zen ships it, with nothing pinned. A config repo's
+  # variables.nix lists its own, each with a container of the same name
+  # (its own cookies and logins) and its essentials, the sites pinned at
+  # the top:
+  #
+  #   zenSpaces = [
+  #     {
+  #       name = "Personal";
+  #       icon = "🤓";
+  #       id = "882023e4-51d8-4b14-9efe-db286bd2bee8";
+  #       container = { color = "yellow"; icon = "fingerprint"; };
+  #       essentials = [ "https://mail.proton.me/" ];
+  #     }
+  #   ];
+  #
+  # home/apps/zen.nix has how they're written into the profile, and what
+  # `id` is for: `uuidgen` gives a new one.
+  zenSpaces = [ ];
 
   # --- Environments ---
   # Work kept apart from everything else: each name is an environment, with

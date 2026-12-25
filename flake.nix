@@ -495,6 +495,10 @@
       # Steam's folder (tests/millennium-links.nix).
       millennium-links = import ./tests/millennium-links.nix { pkgs = nixpkgs.legacyPackages.${system}; };
 
+      # What's written into Zen's profile for the spaces a config repo
+      # lists, and that nothing is with none (tests/zen-spaces.nix).
+      zen-spaces = import ./tests/zen-spaces.nix { pkgs = nixpkgs.legacyPackages.${system}; };
+
       # The installer's functions and the deploy scripts, each against
       # stand-ins for what it would change (tests/scripts.nix).
       scripts = import ./tests/scripts.nix {

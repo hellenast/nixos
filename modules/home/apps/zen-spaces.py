@@ -39,7 +39,8 @@ that aren't declared are never touched.
 
 Zen keeps these files in memory and writes them back, so nothing is written
 while it runs: zen.nix runs this at every activation and every time Zen is
-started. Nothing is written either when nothing would change.
+started. Nothing is written either when nothing would change, or when no
+space is declared: the profile is then Zen's own.
 """
 
 import copy
@@ -159,6 +160,12 @@ def main():
 
     with open(declared_path, "rb") as file:
         declared = json.load(file)
+
+    # Nothing declared: the profile is Zen's own. Writing these files, even
+    # with nothing in them, would start a new profile with a session of no
+    # spaces in place of the one Zen makes.
+    if not declared:
+        return
 
     old_containers = read_json(containers_path)
     old_sessions = read_jsonlz4(sessions_path)

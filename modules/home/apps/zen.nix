@@ -14,8 +14,9 @@
 # Expressive app and follows caelestia's light/dark mode; both can be
 # switched off in the mod's Sine settings.
 #
-# Also the extensions and the spaces every install starts with (`extensions`
-# below, and zenSpaces in variables.nix).
+# Also the extensions every install starts with (`extensions` below), and
+# the spaces a config repo lists for its machines (zenSpaces in
+# variables.nix: none unless it does).
 let
   dots = inputs.caelestia-dots-src;
 
@@ -68,11 +69,13 @@ let
     "btroblox@nrmu.eu" = "rebtroblox";                                     # the same for roblox.com
   };
 
-  # The spaces every install starts with (zenSpaces: variables.nix has
-  # the two a machine gets unless its config repo lists its own), in
-  # sidebar order, and the essentials of each. Each space has a container
-  # of the same name, so each keeps its own cookies and logins, and its
-  # essentials are the ones of that container.
+  # The spaces a config repo lists for its machines (zenSpaces, which
+  # variables.nix describes), in sidebar order, and the essentials of each.
+  # Each space has a container of the same name, so each keeps its own
+  # cookies and logins, and its essentials are the ones of that container.
+  # With none listed, which is how the OS comes, nothing below is installed
+  # and the profile is Zen's own: a new install starts with the browser as
+  # Zen ships it. Spaces already in a profile stay there either way.
   #
   # zen-spaces.py, next to this file, writes them into the profile, when Zen
   # isn't running: at every activation and every time Zen is started. It
@@ -209,18 +212,18 @@ in
 
   # A failure here mustn't stop the rest of the activation: Zen still works
   # without it.
-  home.activation.zenSpaces = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  home.activation.zenSpaces = lib.mkIf (spaces != [ ]) (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     $DRY_RUN_CMD ${writeSpaces} \
       || echo "zen.nix: couldn't write Zen's spaces into its profile" >&2
-  '';
+  '');
 
   # Zen is usually open during a rebuild, and the activation then leaves its
   # spaces alone. So they're also written whenever Zen is started: this
   # `zen-beta` goes in front of the browser's own on the PATH, which is how
   # its launcher entry, links from other apps and the macro pad start it.
   # With Zen already running, or nothing to change, it only passes on to
-  # the browser.
-  home.packages = [
+  # the browser. With no spaces listed, `zen-beta` is the browser's own.
+  home.packages = lib.optionals (spaces != [ ]) [
     (lib.hiPrio (pkgs.writeShellScriptBin "zen-beta" ''
       ${writeSpaces} || true
       exec ${config.programs.zen-browser.finalPackage}/bin/zen-beta "$@"
@@ -228,8 +231,8 @@ in
   ];
 
   # Super+W, the dots' browser key, runs `firefox`, which isn't installed:
-  # the key did nothing. Bound again, to Zen, through the `zen-beta`
-  # above. Appended to home/hyprland.nix's hypr-user.lua (`text` merges
+  # the key did nothing. Bound again, to Zen: `zen-beta`, which is the one
+  # above when there are spaces to write. Appended to home/hyprland.nix's hypr-user.lua (`text` merges
   # as lines).
   xdg.configFile."caelestia/hypr-user.lua".text = lib.mkAfter ''
 

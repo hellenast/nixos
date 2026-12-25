@@ -62,6 +62,10 @@ let
   };
   caelestiaShellSettingsFile = pkgs.writeText "caelestia-shell-seed.json" (builtins.toJSON caelestiaShellSettings);
 
+  # SuccubiOS's version, as the settings window's About page says it: the
+  # one line of the VERSION file at the top of the repo.
+  succubiosVersion = lib.removeSuffix "\n" (builtins.readFile ../../VERSION);
+
   # GTK's "animations" setting, which apps take as the desktop asking for
   # reduced motion (Zen among them, home/apps/zen.nix). Game mode turns it
   # off and back on; with lowMemory it stays off (dconf.settings below),
@@ -430,6 +434,27 @@ in
                           }
                       }
                   },'
+
+          # The settings window's About page is about SuccubiOS: its logo,
+          # still (the system's, in the scheme's colour, as in the bar),
+          # where the shell's own was, animated; its name and version
+          # (../../VERSION) under it, where the shell's were; and its
+          # version once more among the software, under the shell's.
+          substituteInPlace modules/nexus/pages/AboutPage.qml \
+            --replace-fail 'import qs.utils' 'import qs.utils
+          import qs.components.effects' \
+            --replace-fail 'AnimatedLogo {' 'ColouredIcon {
+                              source: SysInfo.osLogo
+                              implicitSize: 112
+                              colour: Colours.palette.m3primary' \
+            --replace-fail 'text: "Caelestia"' 'text: "SuccubiOS"' \
+            --replace-fail 'text: CUtils.version ? `v''${CUtils.version}` : "…"' 'text: "v${succubiosVersion}"' \
+            --replace-fail 'value: CUtils.version || "…"' 'value: CUtils.version || "…"
+                  }
+
+                  InfoRow {
+                      label: "SuccubiOS"
+                      value: "${succubiosVersion}"'
 
           # The shell's pickers (the profile picture, a wallpaper from a
           # file) open the system's file picker, the one every app opens,

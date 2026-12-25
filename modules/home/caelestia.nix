@@ -565,6 +565,40 @@ in
           # wins.
           substituteInPlace shell.qml \
             --replace-fail '//@ pragma DefaultEnv QSG_RENDER_LOOP=threaded' '//@ pragma DefaultEnv QSG_RENDER_LOOP=basic'
+
+          # Low memory: game mode is on, and stays on. What it turns off in
+          # Hyprland is already off in the config here (home/hyprland.nix),
+          # but the shell only knew by its two settings below
+          # (lowMemoryCaelestiaSettings), which a shell.json that already
+          # had them keeps as they were, and whatever else asks whether
+          # game mode is on was told no. Now it's told yes: the daemon
+          # turns game mode on when it finds it off, at the start and when
+          # something turns it off (`caelestia shell gameMode disable`),
+          # and applies it without the toast that says so at every login.
+          substituteInPlace daemons/GameMode.qml \
+            --replace-fail 'function syncState(enableDisable: bool): void {' 'function syncState(enableDisable: bool): void {
+                  if (RuntimeState.gameMode)
+                      root.applyGameMode();
+                  else
+                      RuntimeState.gameMode = true;
+                  return;
+          '
+
+          # So there is nothing to switch: its toggle is left out of the
+          # utilities panel, whatever the list of toggles says, and the
+          # settings window loses the two switches about it (whether that
+          # toggle is shown, and the toast for a change that never comes).
+          substituteInPlace modules/utilities/cards/Toggles.qml \
+            --replace-fail 'if (item.id === "vpn")' 'if (item.id === "gameMode")
+                          return false;
+
+                      if (item.id === "vpn")'
+          substituteInPlace modules/nexus/pages/panels/UtilitiesPanel.qml \
+            --replace-fail 'subtext: Tr.tr("Toggle game mode")' 'subtext: Tr.tr("Toggle game mode")
+                      visible: false'
+          substituteInPlace modules/nexus/pages/services/NotificationsPage.qml \
+            --replace-fail 'text: Tr.tr("Game mode changes")' 'text: Tr.tr("Game mode changes")
+                      visible: false'
         '';
       });
 

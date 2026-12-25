@@ -228,8 +228,8 @@ in
     -- config itself. No window, workspace or layer animations, and tearing
     -- allowed, so games (the dots tag them `immediate`) skip vsync's wait
     -- for lower latency. Blur, shadows, gaps and rounding are off too,
-    -- through hypr-vars.lua. Toggling game mode off reloads this config,
-    -- so it changes nothing here.
+    -- through hypr-vars.lua. The shell's game mode itself is always on
+    -- here too, and can't be turned off (home/caelestia.nix).
     hl.config({
       animations = {
         enabled = false,

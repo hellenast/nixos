@@ -3204,6 +3204,11 @@ finish() {
 # live stick's install window (installer/wizard) shows its pages from it,
 # then runs the install with --answers. What the steps say on the way
 # goes to stderr; only the JSON is on stdout.
+#
+# ageKeyFrom is where the key was found, as the steps say it ('/dev/sdb3
+# "NIXCFG" → /succubi-os/key.txt'): words for a person, and no file's
+# path. It isn't --answers' ageKey, and nothing has to hand it back: the
+# install looks for the key again, the same way, and finds the same one.
 describe() {
     local name host row disk size model tran hotplug mounts module dep bytes
     local all_hosts='[]' all_disks='[]' all_modules='[]' locked='[]' best='' best_score=-1 score facts standard
@@ -3282,14 +3287,14 @@ describe() {
         --arg cpu "$DETECTED_CPU" --argjson gpus "$gpus" --argjson gpuBusIds "$buses" --arg maker "$DETECTED_MAKER" \
         --arg suggested "$best" --argjson hosts "$all_hosts" --argjson modules "$all_modules" --argjson locked "$locked" \
         --argjson disks "$all_disks" \
-        --argjson needsAgeKey "$([[ -n $RECIPIENTS ]] && echo true || echo false)" --arg ageKey "$AGE_KEY_FROM" \
+        --argjson needsAgeKey "$([[ -n $RECIPIENTS ]] && echo true || echo false)" --arg ageKeyFrom "$AGE_KEY_FROM" \
         --arg tokens "$PERSONAL_FOUND" \
         --argjson timeZones "$(zones | jq -Rnc '[inputs]')" --argjson locales "$(locales | jq -Rnc '[inputs]')" \
         '{ source: $source, sourceDetails: $sourceDetails, newConfig: $newConfig, uefi: $uefi, online: $online, stick: $stick, coreInstall: $coreInstall,
            ramMib: $ramMib,
            hardware: { laptop: $laptop, cpu: $cpu, gpus: $gpus, gpuBusIds: $gpuBusIds, maker: $maker },
            suggestedHost: $suggested, hosts: $hosts, standard: $standard, modules: $modules, lockedModules: $locked, disks: $disks,
-           needsAgeKey: $needsAgeKey, ageKey: $ageKey, tokens: $tokens, timeZones: $timeZones, locales: $locales }' >&3
+           needsAgeKey: $needsAgeKey, ageKeyFrom: $ageKeyFrom, tokens: $tokens, timeZones: $timeZones, locales: $locales }' >&3
     rm -f "$WORK/age-key.txt"
 }
 

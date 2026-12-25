@@ -252,7 +252,10 @@ Singleton {
     function answers(): var {
         const h = hostInfo;
         // Not which config repo: the script finds the one it described
-        // again, the same way.
+        // again, the same way. Nor the age key, for the same reason:
+        // info.ageKeyFrom says where it was found, in words, and handed
+        // back as the key's file it stopped the install ("isn't a
+        // readable file").
         const a = {
             laptop: laptop,
             ssh: ssh,
@@ -275,8 +278,6 @@ Singleton {
             a.keyboard = { layout: keyboard.layout, variant: keyboard.variant, model: keyboard.model, console: keyboard.console };
         if (ownRootPassword)
             a.rootPassword = rootPassword;
-        if (info.ageKey)
-            a.ageKey = info.ageKey;
         return a;
     }
 

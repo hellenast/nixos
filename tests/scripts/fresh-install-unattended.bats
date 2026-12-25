@@ -481,7 +481,7 @@ describe_run() {
     [ "$(d '[.newConfig, .source, .sourceDetails, .suggestedHost] | join("|")')" = 'true|a new config||' ]
     [ "$(d '.hosts | length')" = 0 ]
     [ "$(d '.standard.username')" = user ]
-    [ "$(d '[.needsAgeKey, .ageKey] | join("|")')" = 'false|' ]
+    [ "$(d '[.needsAgeKey, .ageKeyFrom] | join("|")')" = 'false|' ]
     [ "$(d '.lockedModules | join(" ")')" = 'system/secrets.nix network/protonvpn.nix' ]
 }
 
@@ -504,12 +504,51 @@ describe_run() {
 
 @test "--describe: without the age key, the modules that need the secrets are the locked ones" {
     describe_run "$T/stick"
-    [ "$(jq -r '.ageKey' <<<"$output")" = '' ]
+    [ "$(jq -r '.ageKeyFrom' <<<"$output")" = '' ]
     [ "$(jq -r '.lockedModules | join(" ")' <<<"$output")" = 'system/secrets.nix network/protonvpn.nix' ]
     cp "$T/age-key.txt" "$T/stick/age-key.txt"
     describe_run "$T/stick"
-    [ "$(jq -r '.ageKey != ""' <<<"$output")" = true ]
+    [ "$(jq -r '.ageKeyFrom != ""' <<<"$output")" = true ]
     [ "$(jq -r '.lockedModules | length' <<<"$output")" = 0 ]
+}
+
+# The stick as the live session has it: its NIXCFG partition mounted, the
+# config on it and the age key next to the config's flake.nix
+# (prepare-usb.sh).
+stick_with_key() {
+    cp "$T/age-key.txt" "$T/stick/succubi-os/key.txt"
+    disk /dev/sdb disk '' 58G 1 'Flash Disk' usb 1 1 '' '' '' ''
+    disk /dev/sdb3 part /dev/sdb 50G 1 '' '' '' '' vfat NIXCFG "$T/stick" ''
+}
+
+@test "--describe: a key on the stick is said by where it was found, which is no file's path" {
+    # The install window handed this back as --answers' ageKey, and the
+    # install stopped: "isn't a readable file". Hence its name, and no
+    # ageKey here for anything to hand back.
+    stick_with_key
+    describe_run
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.ageKeyFrom' <<<"$output")" = '/dev/sdb3 "NIXCFG" → /succubi-os/key.txt' ]
+    [ "$(jq -r 'has("ageKey")' <<<"$output")" = false ]
+    [ "$(jq -r '.lockedModules | length' <<<"$output")" = 0 ]
+}
+
+@test "--answers: the key on the stick is found again without being named, as the install window leaves it" {
+    stick_with_key
+    jq -n --arg disk "$D/vda" '{ host: "desk", disk: $disk, password: "secret", luksPassphrase: "disk-secret" }' >"$T/answers.json"
+    unattended --answers "$T/answers.json"
+    [ "$status" -eq 0 ]
+    [[ $output == *'Found it: /dev/sdb3 "NIXCFG" → /succubi-os/key.txt'* ]]
+    [[ $output == *"Age key installed to /var/lib/sops-nix/key.txt."* ]]
+    cmp "$TARGET/var/lib/sops-nix/key.txt" <(printf '# public key: %s\n%s\n' "$(age-keygen -y "$T/age-key.txt")" "$(grep '^AGE-SECRET-KEY' "$T/age-key.txt")")
+}
+
+@test "--answers: where --describe found the key, handed back as ageKey, is refused as the file it isn't" {
+    stick_with_key
+    answers '{ "ageKey": "/dev/sdb3 \"NIXCFG\" → /succubi-os/key.txt" }'
+    unattended --answers "$T/answers.json"
+    [ "$status" -eq 1 ]
+    [[ $output == *'--answers: ageKey /dev/sdb3 "NIXCFG" → /succubi-os/key.txt isn'"'"'t a readable file.'* ]]
 }
 
 @test "--describe: on the live stick, offline: says so, and still describes" {

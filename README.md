@@ -10,6 +10,8 @@ It's an operating system you install from a USB stick and keep up to date from t
 
 Make the install stick (`prepare-usb.sh` on Linux, `prepare-usb.ps1` on Windows), boot it, and its install window asks the rest: [docs/installing.md](docs/installing.md).
 
+Or take the ISO alone from the [releases](https://github.com/hellenast/succubi-os/releases), where its notes say what to expect and how to join its parts, and write it to a stick with any tool, Ventoy included. It's a pre-alpha: installing erases the disk it's given.
+
 ## How a machine is set up
 
 The OS is this repo. A machine's own settings aren't in it: they're in a small **config repo** on the machine, `~/.succubi-os`, which the installer makes. It holds the machine's hardware, who uses it and which modules it leaves out, and names this repo as the OS it's built with:

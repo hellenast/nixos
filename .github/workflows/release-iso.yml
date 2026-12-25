@@ -5,9 +5,9 @@
 # wants Nix and some 15 GiB of downloads.
 #
 # A release's files can't be larger than 2 GiB and the ISO is about 6, so
-# it's published in parts, with a list of them (the ISO's SHA-256 first,
-# then each part's): the scripts check every part, join them and check
-# the whole.
+# it's published in parts, with a list of them (the commit it was built
+# from in a comment, then the ISO's SHA-256, then each part's): the
+# scripts check every part, join them and check the whole.
 #
 # One release, replaced each time: its address stays the same. Started by
 # hand (Actions → Release the live ISO → Run workflow), and after every
@@ -119,7 +119,7 @@ jobs:
             echo
             echo '```'
             echo 'cat succubios-live-x86_64-linux.iso.part* > succubios-live-x86_64-linux.iso'
-            echo 'sha256sum succubios-live-x86_64-linux.iso   # the first line of the .sha256 file'
+            echo "sha256sum succubios-live-x86_64-linux.iso   # has to be the ISO's line in the .sha256 file"
             echo '```'
           } > notes.md
           # The old one goes first, tag and all: the tag follows the commit.

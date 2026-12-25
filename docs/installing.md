@@ -62,7 +62,7 @@ It asks for administrator rights, lists the USB drives, and makes the same stick
 
 ### Only the ISO
 
-Someone who just wants the ISO file, for Ventoy, another ISO writer or a virtual machine, needs nothing else. A release holds it in parts (GitHub takes no file over 2 GiB), and next to them `Get-SuccubiOS-ISO.cmd`: saved into a folder with 12 GB free and double-clicked on Windows, it downloads the parts, checks each, joins them and checks the result, leaving `succubios-live-x86_64-linux.iso` there. It runs `prepare-usb.ps1 -IsoOnly`, which with the script at hand is also a command (`-Release` names a release other than the workflow's `live-iso`):
+Someone who just wants the ISO file, for Ventoy, another ISO writer or a virtual machine, needs nothing else: it's on the [releases page](https://github.com/hellenast/succubi-os/releases). The release named after the version (`v0.0.1`, a pre-alpha) is the one for people, with notes on what to expect; `live-iso` is the one the scripts download, replaced whenever the workflow builds the ISO. A release holds it in parts (GitHub takes no file over 2 GiB), and next to them `Get-SuccubiOS-ISO.cmd`: saved into a folder with 12 GB free and double-clicked on Windows, it downloads the parts, checks each, joins them and checks the result, leaving `succubios-live-x86_64-linux.iso` there. It runs `prepare-usb.ps1 -IsoOnly`, which with the script at hand is also a command (`-Release` names a release other than the workflow's `live-iso`):
 
 ```
 powershell -ExecutionPolicy Bypass -File prepare-usb.ps1 -IsoOnly C:\Users\me\Downloads

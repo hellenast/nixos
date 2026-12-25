@@ -468,7 +468,11 @@ in
           # still (the system's, in the scheme's colour, as in the bar),
           # where the shell's own was, animated; its name and version
           # (../../VERSION) under it, where the shell's were; and its
-          # version once more among the software, under the shell's.
+          # version once more among the software, under the shell's. Its
+          # "Plugins" section goes: the shell has no plugins yet, so all
+          # it said was "Loaded plugins: 0" (upstream's own note there:
+          # "Plugin support is not wired up yet; always 0 for now"), as
+          # the window's Plugins page did before it was taken out.
           substituteInPlace modules/nexus/pages/AboutPage.qml \
             --replace-fail 'import qs.utils' 'import qs.utils
           import qs.components.effects' \
@@ -483,7 +487,23 @@ in
 
                   InfoRow {
                       label: "SuccubiOS"
-                      value: "${succubiosVersion}"'
+                      value: "${succubiosVersion}"' \
+            --replace-fail '        // Plugins
+                  SectionHeader {
+                      text: Tr.tr("Plugins")
+                  }
+
+                  InfoRow {
+                      first: true
+                      last: true
+                      label: Tr.tr("Loaded plugins")
+                      value: root.pluginCount.toString()
+                  }
+          ' "" \
+            --replace-fail '    // Plugin support is not wired up yet; always 0 for now
+              readonly property int pluginCount: 0
+
+          ' ""
 
           # The shell's pickers (the profile picture, a wallpaper from a
           # file) open the system's file picker, the one every app opens,

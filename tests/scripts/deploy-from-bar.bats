@@ -52,6 +52,32 @@ recount lock=free
 notify -a SuccubiOS -i succubus -u critical Deploy failed or cancelled journalctl --user -t deploy-from-bar shows why." ]
 }
 
+@test "deploy-from-bar: deploy is told where to say how far it has got, and nothing of it is left afterwards" {
+    # What the last deploy left, if it was killed.
+    echo '{"step":"fetching","done":3,"total":9,"current":"old","download":""}' >"$state/progress.json"
+    stub deploy '
+        echo "deploy progress=$DEPLOY_PROGRESS was=$(cat "$DEPLOY_PROGRESS")" >>"$LOG/order"
+        echo "{\"step\":\"finishing\"}" >"$DEPLOY_PROGRESS"'
+    # The recount comes before the bar stops saying "Deploying...", so
+    # what deploy said last is still there for it then.
+    stub succubi-updates '
+        state=$XDG_STATE_HOME/succubi-updates
+        echo "recount progress=$(cat "$state/progress.json")" >>"$LOG/order"
+        echo "{\"count\":0,\"commits\":[],\"deploying\":false,\"dirty\":false}" >"$state/status.json"'
+    run "$bar"
+    [ "$status" -eq 0 ]
+    [ "$(order | sed -n 2,3p)" = "deploy progress=$state/progress.json was={}
+recount progress={\"step\":\"finishing\"}" ]
+    [ "$(cat "$state/progress.json")" = '{}' ]
+}
+
+@test "deploy-from-bar: a deploy that fails leaves no progress behind either" {
+    stub deploy 'echo "{\"step\":\"fetching\",\"done\":3,\"total\":9}" >"$DEPLOY_PROGRESS"; exit 1'
+    run "$bar"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$state/progress.json")" = '{}' ]
+}
+
 @test "deploy-from-bar: a failed pull stops before the deploy" {
     PULL_RC=1 run "$bar"
     [ "$status" -eq 1 ]

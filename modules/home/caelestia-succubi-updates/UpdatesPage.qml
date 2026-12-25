@@ -183,6 +183,23 @@ PageBase {
                     font: Tokens.font.body.small
                 }
 
+                // How far the deploy has got, as in the bar's popout.
+                StyledProgressBar {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 6
+                    visible: SuccubiUpdates.progress >= 0
+                    value: Math.max(0, SuccubiUpdates.progress)
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    elide: Text.ElideMiddle
+                    text: SuccubiUpdates.progressText + (SuccubiUpdates.deploying && SuccubiUpdates.step === "fetching" && SuccubiUpdates.fetching !== "" ? `. Now: ${SuccubiUpdates.fetching}` : "")
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.body.small
+                }
+
                 // What the last Check now found: "Up to date" reads the
                 // same before and after a check that finds nothing new.
                 StyledText {

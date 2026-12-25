@@ -40,6 +40,32 @@ ColumnLayout {
         color: Colours.palette.m3onSurfaceVariant
     }
 
+    // How far the deploy has got: a bar, the count of packages, and the
+    // one it's on.
+    StyledProgressBar {
+        Layout.fillWidth: true
+        Layout.topMargin: Tokens.spacing.extraSmall
+        Layout.preferredHeight: 6
+        visible: SuccubiUpdates.progress >= 0
+        value: Math.max(0, SuccubiUpdates.progress)
+    }
+
+    StyledText {
+        Layout.maximumWidth: 420
+        visible: text !== ""
+        wrapMode: Text.Wrap
+        text: SuccubiUpdates.progressText
+        color: Colours.palette.m3onSurfaceVariant
+    }
+
+    StyledText {
+        Layout.maximumWidth: 420
+        visible: SuccubiUpdates.deploying && SuccubiUpdates.step === "fetching" && SuccubiUpdates.fetching !== ""
+        elide: Text.ElideMiddle
+        text: `Now: ${SuccubiUpdates.fetching}`
+        color: Colours.palette.m3onSurfaceVariant
+    }
+
     // Why the count above may be wrong. "no-repo" lasts until the first
     // check that reaches GitHub, which makes ~/succubi-os a git checkout.
     StyledText {
@@ -108,7 +134,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: SuccubiUpdates.checkFailed
             ? "The check failed: journalctl --user -u succubi-updates says why."
-            : `Checked at ${Qt.formatTime(SuccubiUpdates.lastChecked, Qt.locale().timeFormat(Locale.ShortFormat))}`
+            : SuccubiUpdates.lastChecked ? `Checked at ${Qt.formatTime(SuccubiUpdates.lastChecked, Qt.locale().timeFormat(Locale.ShortFormat))}` : ""
         color: SuccubiUpdates.checkFailed ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
     }
 

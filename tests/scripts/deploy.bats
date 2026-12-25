@@ -136,6 +136,100 @@ in_git() {
     ! grep -q succubi-updates "$LOG/calls"
 }
 
+# --- Started by the bar: how far it has got, for the bar to show ---
+
+# A build as Nix reports one without a terminal: what it's going to do,
+# then a line for each package as it starts. Half of them, a pause as
+# long as a big download, the progress file as it is then kept in
+# $LOG/progress-during, and the rest. NIX_FAIL fails it at the end.
+noisy_nix() {
+    stub nix '
+        printf "%s\n" "$*" >>"$LOG/nix"
+        q=$(printf "\047")
+        {
+            echo "these 2 derivations will be built:"
+            echo "  /nix/store/aaaa-unit-example.service.drv"
+            echo "  /nix/store/bbbb-nixos-system-desk-26.11.drv"
+            echo "these 3 paths will be fetched (1.5 GiB download, 4.0 GiB unpacked):"
+            echo "  /nix/store/cccc-firefox-140.0"
+            echo "  /nix/store/dddd-glibc-2.44-57"
+            echo "  /nix/store/eeee-steam-1.0.0.85"
+            echo "copying path ${q}/nix/store/cccc-firefox-140.0${q} from ${q}https://cache.nixos.org${q}..."
+            echo "copying path ${q}/nix/store/dddd-glibc-2.44-57${q} from ${q}https://cache.nixos.org${q}..."
+        } >&2
+        sleep 1.5
+        cp "$DEPLOY_PROGRESS" "$LOG/progress-during"
+        {
+            echo "copying path ${q}/nix/store/eeee-steam-1.0.0.85${q} from ${q}https://cache.nixos.org${q}..."
+            echo "building ${q}/nix/store/aaaa-unit-example.service.drv${q}..."
+            echo "this derivation will be built:"
+            echo "  /nix/store/ffff-late.drv"
+            echo "this path will be fetched (12.5 KiB download, 46.9 KiB unpacked):"
+            echo "  /nix/store/gggg-cowsay-3.8.4"
+            echo "copying path ${q}/nix/store/gggg-cowsay-3.8.4${q} from ${q}https://cache.nixos.org${q}..."
+            echo "building ${q}/nix/store/bbbb-nixos-system-desk-26.11.drv${q}..."
+        } >&2
+        if [ -n "${NIX_FAIL:-}" ]; then echo "error: build failed" >&2; exit 1; fi
+        echo "$FAKE_OUT"'
+}
+
+@test "deploy: started by the bar, it says how far the build has got, then that it's switching" {
+    in_git
+    noisy_nix
+    # The root half, which also keeps what the bar was told when the
+    # built system reached it.
+    stub pkexec '
+        echo ready
+        if IFS= read -r path; then
+            echo "$path" >"$LOG/switched-to"
+            cp "$DEPLOY_PROGRESS" "$LOG/progress-at-switch"
+        fi'
+    DEPLOY_FROM_BAR=1 DEPLOY_PROGRESS=$T/progress.json run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    # During the long download: the two that had started, of the five
+    # announced, the last one's name, and the size Nix gave.
+    [ "$(cat "$LOG/progress-during")" = '{"step":"fetching","done":2,"total":5,"current":"glibc-2.44-57","download":"1.5 GiB"}' ]
+    [ "$(cat "$LOG/progress-at-switch")" = '{"step":"switching"}' ]
+    [ "$(cat "$T/progress.json")" = '{"step":"finishing"}' ]
+    # What was built still reaches the root half, alone: none of what Nix
+    # said on the way is taken for the system's path.
+    [ "$(cat "$LOG/switched-to")" = "$FAKE_OUT" ]
+    # And what Nix said still goes where it went (the journal).
+    [[ $output == *"these 3 paths will be fetched (1.5 GiB download, 4.0 GiB unpacked):"* ]]
+    [[ $output == *"copying path '/nix/store/eeee-steam-1.0.0.85' from 'https://cache.nixos.org'..."* ]]
+}
+
+@test "deploy: started by the bar, a build that fails still stops it, at what it had got to" {
+    in_git
+    noisy_nix
+    NIX_FAIL=1 DEPLOY_FROM_BAR=1 DEPLOY_PROGRESS=$T/progress.json run "$deploy" switch </dev/null
+    [ "$status" -ne 0 ]
+    [ ! -e "$LOG/switched-to" ]
+    [[ $output == *"error: build failed"* ]]
+    # Everything that started, of everything announced, the second
+    # announcement (one of each) included; the size is the bigger one's.
+    [ "$(cat "$T/progress.json")" = '{"step":"fetching","done":6,"total":7,"current":"nixos-system-desk-26.11","download":"1.5 GiB"}' ]
+}
+
+@test "deploy: started by the bar, a build with nothing to fetch says only that it's getting ready" {
+    in_git
+    stub pkexec '
+        echo ready
+        if IFS= read -r path; then cp "$DEPLOY_PROGRESS" "$LOG/progress-at-switch"; fi'
+    NIX_HOOK='case " $* " in *" build "*) cp "$DEPLOY_PROGRESS" "$LOG/progress-during" ;; esac' \
+        DEPLOY_FROM_BAR=1 DEPLOY_PROGRESS=$T/progress.json run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [ "$(cat "$LOG/progress-during")" = '{"step":"preparing"}' ]
+    [ "$(cat "$LOG/progress-at-switch")" = '{"step":"switching"}' ]
+}
+
+@test "deploy: in a terminal, or started by anything else, it writes no progress" {
+    in_git
+    run "$deploy" switch </dev/null
+    [ "$status" -eq 0 ]
+    [ -z "$(find "$T" "$HOME" -name 'progress*.json')" ]
+}
+
 @test "deploy: the wallpapers are synced after a switch, not after 'boot'" {
     in_git
     stub drive-sync 'echo "drive-sync $*" >>"$LOG/calls"' "$SYS"

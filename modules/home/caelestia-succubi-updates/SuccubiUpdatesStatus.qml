@@ -1,6 +1,7 @@
 import QtQuick
 import Caelestia.Config
 import qs.components
+import qs.components.controls
 import qs.services
 
 // The bar's count of commits not deployed here, plus wallpaper changes
@@ -12,6 +13,13 @@ import qs.services
 // hyena-lt-intel), and low-memory machines turn animations off anyway. A
 // dot on the bottom left says the running system was built with
 // uncommitted changes.
+//
+// While a deploy downloads and builds, the icon is a ring instead, as
+// full as the share of the packages it said it would bring that have
+// started (SuccubiUpdates.progress), and has no badge: a new machine's
+// first deploy, which brings everything beyond the core, takes long
+// enough to wonder. It only moves when a package starts, so it redraws
+// no more often than that. The popout has the numbers.
 Item {
     id: root
 
@@ -20,6 +28,9 @@ Item {
     readonly property string name: "succubiupdates"
 
     readonly property bool upToDate: SuccubiUpdates.pending === 0 && !SuccubiUpdates.deploying
+    // A deploy with a share done to show.
+    readonly property bool progressing: SuccubiUpdates.progress >= 0
+    readonly property bool badged: !progressing && SuccubiUpdates.pending > 0
 
     // Room above the icon for the badge's overhang. With an icon above
     // this one (the health icon, home/caelestia.nix), the gap to it is
@@ -39,7 +50,7 @@ Item {
             anchors.bottom: parent.bottom
             text: SuccubiUpdates.deploying ? "sync" : "system_update_alt"
             color: root.colour
-            opacity: root.upToDate ? 0.4 : 1
+            opacity: root.progressing ? 0 : root.upToDate ? 0.4 : 1
 
             Behavior on opacity {
                 Anim {
@@ -48,12 +59,27 @@ Item {
             }
         }
 
+        // The ring, where the icon is, while there's a share to show.
+        Loader {
+            anchors.centerIn: icon
+            active: root.progressing
+
+            sourceComponent: CircularProgress {
+                implicitSize: Math.min(icon.implicitWidth, icon.implicitHeight)
+                strokeWidth: 2
+                spacing: 2
+                value: SuccubiUpdates.progress
+                fgColour: root.colour
+                bgColour: Qt.alpha(root.colour, 0.3)
+            }
+        }
+
         // The number, on the icon's top right corner.
         Rectangle {
             id: badge
 
-            opacity: SuccubiUpdates.pending > 0 ? 1 : 0
-            scale: SuccubiUpdates.pending > 0 ? 1 : 0.5
+            opacity: root.badged ? 1 : 0
+            scale: root.badged ? 1 : 0.5
             x: icon.x + icon.width - width * 2 / 3
             y: icon.y - height / 3
             width: Math.max(height, label.implicitWidth + 6)

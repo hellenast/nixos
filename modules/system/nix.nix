@@ -292,11 +292,103 @@ let
       fi
       exec {from_root}<&-
 
+      # How far it has got, for the bar, when the bar started it
+      # (deploy-from-bar names the file, which the shell watches:
+      # home/caelestia-succubi-updates). A terminal has Nix's own status
+      # line for that, and gets nothing of this.
+      progress="''${DEPLOY_PROGRESS:-}"
+      report() {
+        if [ -n "$progress" ]; then printf '%s\n' "$1" > "$progress" || true; fi
+      }
+
+      # follow_build: Nix's messages on stdin, passed on as they are, and
+      # counted for the bar. Without a terminal Nix says first what it's
+      # going to do ("these 12 derivations will be built:", "these 340
+      # paths will be fetched (1.2 GiB download, 4.8 GiB unpacked):", each
+      # with its list, and more than once when building something turns
+      # up more to build), then a line for each one as it starts
+      # ("copying path '/nix/store/...-firefox-140.0' from ...",
+      # "building '/nix/store/...-system-path.drv'..."). So: how many
+      # have started, of how many, which was the last, and the size of
+      # the biggest download announced.
+      #
+      # Written at most once a second, however fast the lines come, and
+      # once more when they stop, so a long download isn't left showing
+      # the package before it: `read` gives up after a second with
+      # whatever part of a line it has, which is kept for the rest.
+      follow_build() {
+        local part line buf="" rc n=0 total=0 name="" download="" most=0 count shown="" now last=-1
+        while true; do
+          rc=0
+          IFS= read -r -t 1 part || rc=$?
+          if [ "$rc" -gt 128 ]; then
+            buf+=$part
+          else
+            line=$buf$part
+            buf=""
+            if [ "$rc" -eq 0 ] || [ -n "$line" ]; then
+              printf '%s\n' "$line" >&2
+              case "$line" in
+                "these "*" derivations will be built:" | "these "*" paths will be fetched "*)
+                  count=''${line#these }
+                  count=''${count%% *}
+                  if [[ $count =~ ^[0-9]+$ ]]; then
+                    total=$((total + count))
+                    if [[ $line == *" download, "* ]] && [ "$count" -gt "$most" ]; then
+                      most=$count
+                      download=''${line#*\(}
+                      download=''${download%% download*}
+                      download=''${download//[^A-Za-z0-9. ]/}
+                    fi
+                  fi
+                  ;;
+                "this derivation will be built:" | "this path will be fetched "*)
+                  total=$((total + 1))
+                  ;;
+                "copying path '"* | "building '"*)
+                  n=$((n + 1))
+                  # /nix/store/<hash>-<name>, a derivation's with .drv.
+                  name=''${line#*\'}
+                  name=''${name%%\'*}
+                  name=''${name##*/}
+                  name=''${name#*-}
+                  name=''${name%.drv}
+                  name=''${name//[^A-Za-z0-9+._?=-]/}
+                  ;;
+              esac
+            fi
+            if [ "$rc" -ne 0 ]; then break; fi
+            if [ "$SECONDS" = "$last" ]; then continue; fi
+          fi
+          # Nothing to say before Nix has said what it will do.
+          if [ "$total" -gt 0 ] || [ "$n" -gt 0 ]; then
+            now=$(printf '{"step":"fetching","done":%d,"total":%d,"current":"%s","download":"%s"}' "$n" "$total" "$name" "$download")
+            if [ "$now" != "$shown" ]; then
+              report "$now"
+              shown=$now
+            fi
+          fi
+          last=$SECONDS
+        done
+        if [ "$total" -gt 0 ] || [ "$n" -gt 0 ]; then
+          report "$(printf '{"step":"fetching","done":%d,"total":%d,"current":"%s","download":"%s"}' "$n" "$total" "$name" "$download")"
+        fi
+      }
+
       # If the build fails, this exits and closes the pipe: the root half
       # sees no path and stops too. Without Nix's "Git tree is dirty"
       # warning: building uncommitted changes is what deploy is for, and
       # the bar already shows a system built from them.
-      out=$(nix build --no-link --print-out-paths --option warn-dirty false "''${override[@]}" "$flake#$attr")
+      if [ -z "$progress" ]; then
+        out=$(nix build --no-link --print-out-paths --option warn-dirty false "''${override[@]}" "$flake#$attr")
+      else
+        # The same build, with what Nix says on the way read as it comes:
+        # its messages through follow_build, the built system's path into
+        # a file. A build that fails still ends the deploy here (pipefail).
+        report '{"step":"preparing"}'
+        nix build --no-link --print-out-paths --option warn-dirty false "''${override[@]}" "$flake#$attr" 2>&1 > "$tmp/out" | follow_build
+        out=$(cat "$tmp/out")
+      fi
 
       # Built from the copy: a flake.lock Nix updated there is kept, or
       # the update would be redone at every deploy. Only now that the
@@ -323,9 +415,11 @@ let
       fi
 
       before=$(readlink -f /run/current-system)
+      report '{"step":"switching"}'
       echo "$out" >&"$to_root"
       exec {to_root}>&-
       wait "$root"
+      report '{"step":"finishing"}'
 
       # Built with the OS from a checkout: Nix then gives the config repo
       # no commit to name, with any input replaced, so the system says
@@ -694,7 +788,9 @@ let
   # install left for later, without the pull, which is no part of an
   # install. Says how it went in a notification, sent as
   # SuccubiOS with the system's logo (system/branding.nix); the output goes
-  # to the journal (journalctl --user -t deploy-from-bar). Started by the
+  # to the journal (journalctl --user -t deploy-from-bar). How far it has
+  # got meanwhile is `deploy`'s to say, in progress.json next to
+  # status.json, which the bar's icon and popout show. Started by the
   # shell itself rather than as a systemd unit, so it's inside the graphical
   # session and polkit knows which agent should ask.
   deployFromBar = pkgs.writeShellApplication {
@@ -736,8 +832,16 @@ let
         trap - EXIT
         exec 9>&-
         timeout 3m succubi-updates || mark false
+        echo '{}' > "$state/progress.json"
       }
       trap finish EXIT
+
+      # How far the deploy has got, which `deploy` writes as it goes and
+      # the bar shows next to "Deploying...": nothing yet, and nothing
+      # left over from the last one. Emptied and not removed: the bar
+      # watches the file.
+      progress="$state/progress.json"
+      echo '{}' > "$progress"
 
       # The bar says "Deploying..." right away: just that one field in the
       # status file, not a full recount, which fetches from GitHub and
@@ -833,7 +937,7 @@ let
         fi
       fi
 
-      if DEPLOY_FROM_BAR=1 deploy switch < /dev/null; then
+      if DEPLOY_FROM_BAR=1 DEPLOY_PROGRESS="$progress" deploy switch < /dev/null; then
         finish
         if [ "$setup" -eq 1 ]; then
           notify-send -a SuccubiOS -i succubus "The install is finished" "Everything this machine was set up with is here now."

@@ -40,6 +40,42 @@ Singleton {
     // Anything for the Deploy button to do.
     readonly property int pending: count + driveChanges + (setup > 0 ? 1 : 0)
     readonly property bool checking: checkProc.running
+    // How far the deploy that's running has got, as `deploy` writes it
+    // when the bar started it (progress.json, next to status.json): its
+    // step ("preparing": working out what's needed; "fetching":
+    // downloading and building; "switching"; "finishing": what comes
+    // after the switch), and while fetching, how many packages have
+    // started, of how many Nix said there would be, the last one's name,
+    // and the size of the download as Nix gave it ("1.5 GiB"). All empty
+    // with no deploy running, or one started in a terminal.
+    property string step: ""
+    property int fetched: 0
+    property int toFetch: 0
+    property string fetching: ""
+    property string download: ""
+    // The same as a share, 0 to 1, or -1 when there's none to show.
+    readonly property real progress: {
+        if (!deploying)
+            return -1;
+        if (step === "fetching" && toFetch > 0)
+            return Math.min(1, fetched / toFetch);
+        return step === "switching" || step === "finishing" ? 1 : -1;
+    }
+    // And in words, for the popout and the settings window's page.
+    readonly property string progressText: {
+        if (!deploying)
+            return "";
+        if (step === "preparing")
+            return "Working out what's needed...";
+        if (step === "fetching" && toFetch > 0)
+            return `${Math.min(fetched, toFetch)} of ${toFetch} packages` + (download ? `, ${download} to download in all` : "");
+        if (step === "switching")
+            return "Switching to the new system...";
+        if (step === "finishing")
+            return "Finishing up...";
+        return "";
+    }
+
     // When the last Check now finished, and whether it failed (the service
     // itself, not GitHub: that's `problem`). A check that finds nothing new
     // changes nothing else on screen, and without this one looked like a
@@ -107,6 +143,9 @@ Singleton {
             } catch (e) {
                 // Caught mid-write: the next change reloads it.
             }
+            // A deploy starting or ending: its progress file is read
+            // again too, in case it wasn't there to watch until now.
+            progressFile.reload();
         }
         onLoadFailed: {
             root.count = 0;
@@ -119,5 +158,35 @@ Singleton {
             root.driveRemoved = [];
             root.setup = 0;
         }
+    }
+
+    FileView {
+        id: progressFile
+
+        function clear(): void {
+            root.step = "";
+            root.fetched = 0;
+            root.toFetch = 0;
+            root.fetching = "";
+            root.download = "";
+        }
+
+        path: `${Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`}/succubi-updates/progress.json`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const data = JSON.parse(text());
+                root.step = data.step ?? "";
+                root.fetched = data.done ?? 0;
+                root.toFetch = data.total ?? 0;
+                root.fetching = data.current ?? "";
+                root.download = data.download ?? "";
+            } catch (e) {
+                // Caught mid-write: the next change reloads it.
+            }
+        }
+        onLoadFailed: clear()
     }
 }

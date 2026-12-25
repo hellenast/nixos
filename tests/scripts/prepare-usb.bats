@@ -252,6 +252,14 @@ release() {
     cmp "$T/whole.iso" "$out/succubios-live-x86_64-linux.iso"
 }
 
+@test "--release: it's the release named after the OS's version that's downloaded" {
+    echo 9.8.7 >"$repo/VERSION"
+    stub curl 'exit 22' # nothing is fetched: where it would be from is what's checked
+    prepare --release --no-key
+    [ "$status" -eq 1 ]
+    [[ $output == *"Couldn't get the live ISO from https://github.com/hellenast/succubi-os/releases/download/v9.8.7 "* ]]
+}
+
 @test "--release: with nothing published, it says so" {
     mkdir "$T/release"
     SUCCUBIOS_RELEASE_URL=file://$T/release prepare --release --no-key

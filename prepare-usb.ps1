@@ -53,8 +53,9 @@ The folder for the ISO and NIXCFG's files, instead of a stick.
 .PARAMETER IsoOnly
 The folder to download the live ISO into, and nothing else.
 .PARAMETER Release
-The tag of the release to download the live ISO from. Default: live-iso, the
-one the workflow keeps up to date.
+The tag of the release to download the live ISO from. Default: the one named
+after this version of the OS (v and the VERSION file next to this script),
+which the workflow keeps up to date.
 .PARAMETER Iso
 An ISO file to write instead of downloading NixOS's.
 .PARAMETER Config
@@ -98,9 +99,14 @@ $Repo = $PSScriptRoot
 # How an installer that doesn't have it (NixOS's own ISO) gets the
 # installer, as the end of this script shows. A fork changes this.
 $RunInstaller = "sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install"
-# Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
-# -Release names another release than the one the workflow keeps up to date.
-$ReleaseUrl = 'https://github.com/hellenast/succubi-os/releases/download/' + $(if ($Release) { $Release } else { 'live-iso' })
+# Where the live ISO is published, in parts (.github/workflows/release-iso.yml):
+# the release named after this version of the OS (VERSION, next to this
+# script), which the workflow replaces each time it builds the ISO. -Release
+# names another one, and is how the script is told which when it's run by
+# itself, with no VERSION next to it (Get-SuccubiOS-ISO.cmd does).
+$VersionFile = Join-Path $Repo 'VERSION'
+if (-not $Release -and (Test-Path -LiteralPath $VersionFile)) { $Release = 'v' + (Get-Content -LiteralPath $VersionFile -TotalCount 1).Trim() }
+$ReleaseUrl = 'https://github.com/hellenast/succubi-os/releases/download/' + $Release
 $script:Elevated = [bool]$Elevated
 $MinConfigMiB = 256
 $MaxConfigMiB = 31 * 1024 # FAT32 as Windows makes it stops at 32 GB
@@ -146,6 +152,7 @@ function Test-OsCopy([string]$Dir) {
 # itself, as the release's Get-SuccubiOS-ISO.cmd downloads it.
 if (-not $IsoOnly -and -not (Test-Path (Join-Path $Repo 'flake.nix'))) { Die "$Repo doesn't look like SuccubiOS (no flake.nix)." }
 if ($IsoOnly -and ($VM -or $Folder -or $Disk -ge 0 -or $Iso -or $Minimal -or $ConfigOnly -or $Config)) { Die '-IsoOnly only downloads the live ISO: leave the other options out.' }
+if ($IsoOnly -and -not $Release) { Die "Which release to download isn't known: there's no VERSION file next to this script. Name it with -Release, e.g. -Release v0.0.1." }
 if ($ConfigOnly -and -not $Config) { Die 'Nothing to refresh: -ConfigOnly copies a config repo again, and none was given (-Config DIR).' }
 if ($VM -and $Folder) { Die '-VM and -Folder are two different things: pick one.' }
 if (($VM -or $Folder) -and $Disk -ge 0) { Die '-VM and -Folder write no stick: leave out -Disk.' }

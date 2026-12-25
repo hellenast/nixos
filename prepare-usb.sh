@@ -61,8 +61,10 @@ MIN_CONFIG_MIB=256 # a config takes a few MiB; FAT32 wants some room anyway
 # How an installer that doesn't have it gets the installer.
 RUN_INSTALLER="sudo nix --extra-experimental-features 'nix-command flakes' run github:hellenast/succubi-os#fresh-install"
 
-# Where the live ISO is published, in parts (.github/workflows/release-iso.yml).
-RELEASE_URL=${SUCCUBIOS_RELEASE_URL:-https://github.com/hellenast/succubi-os/releases/download/live-iso}
+# Where the live ISO is published, in parts (.github/workflows/release-iso.yml):
+# the release named after this version of the OS (VERSION, next to this
+# script), which the workflow replaces each time it builds the ISO.
+RELEASE_URL=${SUCCUBIOS_RELEASE_URL:-https://github.com/hellenast/succubi-os/releases/download/v$(cat "$REPO/VERSION" 2>/dev/null || true)}
 
 ISO='' DOWNLOAD=0 RELEASE=0 MINIMAL=0 WITH_KEY=1 CONFIG_ONLY=0 DEV='' VM_DIR='' FOLDER=''
 CONFIG='' WITH_CONFIG=1

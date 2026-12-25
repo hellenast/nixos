@@ -1,7 +1,8 @@
 # Builds the install stick's live ISO (installer/live.nix: the desktop
 # itself to look around in, with a window that installs it) and publishes
-# it as the "live-iso" release, which prepare-usb.sh --release and
-# prepare-usb.ps1 download. Windows can't build it, and on Linux the build
+# it as the release of this version of the OS (v and the VERSION file:
+# v0.0.1), which people download from, and prepare-usb.sh --release and
+# prepare-usb.ps1 too. Windows can't build it, and on Linux the build
 # wants Nix and some 15 GiB of downloads.
 #
 # A release's files can't be larger than 2 GiB and the ISO is about 6, so
@@ -9,7 +10,9 @@
 # from in a comment, then the ISO's SHA-256, then each part's): the
 # scripts check every part, join them and check the whole.
 #
-# One release, replaced each time: its address stays the same. Started by
+# One release per version, replaced each time: its address stays the same,
+# and its notes (installer/release-notes.md) are written again with the
+# new ISO's commit, size and checksum. Started by
 # hand (Actions → Release the live ISO → Run workflow), and after every
 # weekly bump of the flake's inputs lands on main, since that's when
 # nearly everything in the ISO changes.
@@ -102,27 +105,33 @@ jobs:
           # What a Windows user double-clicks instead of joining the parts
           # by hand (installer/get-iso.cmd): it runs this commit's
           # prepare-usb.ps1 -IsoOnly against this release.
-          sed -e 's/@TAG@/live-iso/' -e "s/@REF@/$GITHUB_SHA/" "$GITHUB_WORKSPACE/installer/get-iso.cmd" > Get-SuccubiOS-ISO.cmd
+          sed -e "s/@TAG@/v$(cat "$GITHUB_WORKSPACE/VERSION")/" -e "s/@REF@/$GITHUB_SHA/" "$GITHUB_WORKSPACE/installer/get-iso.cmd" > Get-SuccubiOS-ISO.cmd
           ls -lh
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          size=$(du -hL --apparent-size live-iso/iso/*.iso | cut -f1)
-          {
-            echo "The install stick's live ISO, built from ${GITHUB_SHA::7}: SuccubiOS itself to look around in, with a window that installs it."
-            echo
-            echo "It's $size, in parts of at most 1.9 GiB. \`prepare-usb.sh --release\` (Linux) and \`prepare-usb.ps1\` (Windows) download them, check them, join them and write the stick; docs/installing.md has the rest."
-            echo
-            echo "For the ISO alone on Windows (for Ventoy, Rufus or a virtual machine): download \`Get-SuccubiOS-ISO.cmd\` below into a folder with 12 GB free and double-click it. It downloads the parts, checks them and leaves one ISO there. By hand, on Linux or macOS:"
-            echo
-            echo '```'
-            echo 'cat succubios-live-x86_64-linux.iso.part* > succubios-live-x86_64-linux.iso'
-            echo "sha256sum succubios-live-x86_64-linux.iso   # has to be the ISO's line in the .sha256 file"
-            echo '```'
-          } > notes.md
+          version=$(cat VERSION)
+          tag=v$version
+          name=$(basename live-iso/iso/*.iso)
+          # The notes are installer/release-notes.md with this ISO's own
+          # figures in: what to expect, how to get and join the parts, and
+          # how a machine on an older build moves to this one.
+          bytes=$(stat -Lc %s live-iso/iso/*.iso)
+          size=$(awk -v b="$bytes" 'BEGIN { printf "%.1f GiB (%.1f GB)", b / 1024 / 1024 / 1024, b / 1000 / 1000 / 1000 }')
+          parts=$(find /nix/release -name "$name.part*" | wc -l)
+          sha256=$(awk -v n="$name" '$2 == n { print $1 }' "/nix/release/$name.sha256")
+          sed -e "s/@SHORT@/${GITHUB_SHA::7}/g" -e "s/@SHA@/$GITHUB_SHA/g" \
+            -e "s/@SIZE@/$size/" -e "s/@PARTS@/$parts/" -e "s/@SHA256@/$sha256/" \
+            installer/release-notes.md > notes.md
+          if grep -q '@[A-Z0-9]*@' notes.md; then
+            echo "::error::installer/release-notes.md has a placeholder this step doesn't fill."
+            exit 1
+          fi
           # The old one goes first, tag and all: the tag follows the commit.
-          gh release delete live-iso --yes --cleanup-tag || true
-          gh release create live-iso /nix/release/* \
-            --target "$GITHUB_SHA" --title "Live ISO" --notes-file notes.md --latest=false
+          # A pre-release, and said to be one in its title, until the
+          # version is one to rely on.
+          gh release delete "$tag" --yes --cleanup-tag || true
+          gh release create "$tag" /nix/release/* \
+            --target "$GITHUB_SHA" --title "SuccubiOS $version (pre-alpha)" --notes-file notes.md --prerelease

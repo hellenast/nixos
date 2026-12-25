@@ -626,6 +626,9 @@ unmount_all
 echo "==> Writing the ISO"
 dd if="$ISO" of="$DEV" bs=4M conv=fsync status=progress
 sync
+# The ISO's own partitions show up now, and a desktop may mount them.
+udevadm settle
+unmount_all
 
 echo "==> Adding NIXCFG after it"
 # A stick made before still has the old NIXCFG's filesystem where the new
@@ -634,12 +637,25 @@ echo "==> Adding NIXCFG after it"
 # or anything to mistake for a filesystem before it's formatted.
 dd if=/dev/zero of="$DEV" bs=1M seek=$((start / 2048)) count=1 conv=fsync status=none
 echo "start=$start, type=c" | sfdisk --quiet --append --no-reread "$DEV"
-partx -u "$DEV" 2>/dev/null || partx -a "$DEV"
-udevadm settle
+# The kernel only takes a changed table while nothing has the stick's
+# partitions open, and right after the ISO is written something often
+# does for a moment: udev reading the partitions that just appeared, a
+# desktop mounting them. Then partx fails with "Device or resource busy"
+# and the new partition isn't there. So: wait for udev, unmount, ask
+# again, a few times, and go by whether the partition showed up, not by
+# what partx returned (it also fails over the two that were there already).
 # The new partition: the one starting where it was put (sda3, mmcblk0p3, ...).
 part=''
-for sys in /sys/class/block/"${DEV##*/}"/"${DEV##*/}"*; do
-    if [[ $(cat "$sys/start" 2>/dev/null) == "$start" ]]; then part=/dev/${sys##*/}; fi
+for _ in 1 2 3 4 5 6; do
+    udevadm settle
+    unmount_all
+    partx -u "$DEV" 2>/dev/null || partx -a "$DEV" 2>/dev/null || true
+    udevadm settle
+    for sys in /sys/class/block/"${DEV##*/}"/"${DEV##*/}"*; do
+        if [[ $(cat "$sys/start" 2>/dev/null) == "$start" ]]; then part=/dev/${sys##*/}; fi
+    done
+    [[ -z $part ]] || break
+    sleep 2
 done
 [[ -b $part ]] || die "The new partition didn't show up; unplug the stick, plug it back in and run: sudo bash $0 --config-only $DEV (after making NIXCFG by hand)."
 unmount_all # a desktop may automount the ISO's partitions right away

@@ -27,12 +27,12 @@ succubi-settings                              # a menu
 succubi-settings show                         # what's saved, and what isn't deployed yet
 succubi-settings name "Maria Silva"
 succubi-settings timezone Europe/Lisbon       # `succubi-settings timezones` lists them
-succubi-settings locale pt_BR                 # `succubi-settings locales` lists them
+succubi-settings locale pt_BR                 # `succubi-settings locales` lists them; only en_US is supported so far
 succubi-settings ssh-key add 'ssh-ed25519 AAAA... me@laptop'
 succubi-settings ssh-key remove 1             # the first key `show` lists
 ```
 
-The shell's settings window has the same on its **This computer** page (under System): a field each for the name, the time zone and the language, the SSH keys with one to add, and a Deploy button that says what's saved and not on the machine yet. A field saves when it's left, and a value that's refused says why under it. The page is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-settings/`) that runs `succubi-settings`, so the rules below are the same in both.
+The shell's settings window has the same on its **This computer** page (under System): a field each for the name, the time zone and the language, the SSH keys with one to add, and a Deploy button that says what's saved and not on the machine yet. A field saves when it's left, and a value that's refused says why under it. The language's field only shows it: only English (United States) is supported at the moment, so neither the page nor the installer changes it (the command still does, for whoever wants to try another). The page is a patch to the shell (`modules/home/caelestia.nix`, its QML in `modules/home/caelestia-settings/`) that runs `succubi-settings`, so the rules below are the same in both.
 
 - Each value is checked first: a time zone or language that doesn't exist is refused, with the ones close to what was typed.
 - It saves into `~/succubi-os/hosts/<this machine>/user.json`, so only this machine changes, and nothing is committed: on someone else's machine the file stays out of what they pull from me. `--all` (`succubi-settings --all timezone ...`) saves into the shared `user.json` instead, for every machine without a value of its own.

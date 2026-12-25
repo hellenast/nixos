@@ -5,7 +5,9 @@ import qs.components
 import qs.components.controls
 import qs.services
 
-// Who the machine is for: the account, the clock and the language.
+// Who the machine is for: the account, the clock and the language. The
+// language is shown and not for changing: only English (United States) is
+// supported so far (a machine whose config says another keeps it).
 Page {
     id: root
 
@@ -52,12 +54,17 @@ Page {
 
     Picker {
         Layout.fillWidth: true
-        label: "Language (type to search)"
+        label: "Language"
         icon: "translate"
+        disabled: true
         options: Setup.info.locales
         value: Setup.locale
         display: root.language
-        onPicked: code => Setup.locale = code
+    }
+
+    Note {
+        icon: "warning"
+        text: "Only English (United States) is supported at the moment."
     }
 
     SwitchRow {

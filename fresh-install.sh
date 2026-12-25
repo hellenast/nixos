@@ -176,7 +176,9 @@ die() {
 #   newHost           { "name": ..., "from": the machine to copy }; without
 #                     "from", it starts from the OS's standard settings
 #   user              { "username", "name", "timeZone", "locale" }: who
-#                     it's for, when not who the config says
+#                     it's for, when not who the config says. The
+#                     language (locale) is only asked for here: see
+#                     choose_user
 #   laptop            true or false; as detected when left out
 #   keyboard          { "layout", "variant", "model", "console" }: the
 #                     machine's keyboardLayout, keyboardVariant,
@@ -1478,15 +1480,20 @@ read_user() {
 # Shows who the machine would be installed for (its own user.json's user,
 # or the one in a user.json the config's machines share) and asks whether
 # that's right: yes by default for a machine already in hosts/, no for a
-# new one, which starts as a copy. On a no it asks for each of the four,
-# and they become the machine's own hosts/<name>/user.json: only this
-# machine changes. Once installed, `succubi-settings` changes all but the
-# username.
+# new one, which starts as a copy. On a no it asks for the username, the
+# name and the time zone, and they become the machine's own
+# hosts/<name>/user.json: only this machine changes. Once installed,
+# `succubi-settings` changes all but the username.
+#
+# The language is shown and not asked: only English (United States) is
+# supported so far. The machine keeps the one its config says, and an
+# answers file that names one is taken at its word, as the config is.
 choose_user() {
     local answer=y username name zone locale list close file merged
     step "Who uses this machine"
     read_user
     printf '    %-10s %s\n' Username "$USERNAME" Name "$FULL_NAME" "Time zone" "$TIME_ZONE" Language "$LOCALE"
+    [[ -n ${GIVEN[user.locale]+x} ]] || info "The language isn't asked: only English (United States) is supported at the moment."
     if ((NEW_HOST)); then answer=n; fi
     if ((UNATTENDED)); then
         # Who the answers say, or else who the files say. With only some
@@ -1528,8 +1535,9 @@ choose_user() {
             warn "A time zone is written like America/Sao_Paulo."
         fi
     done
+    locale=$LOCALE
     list=$(locales)
-    while true; do
+    while [[ -n ${GIVEN[user.locale]+x} ]]; do
         locale=$(Q=user.locale ask "Language (as in pt_BR or en_US)" "$LOCALE")
         # "pt_BR" for "pt_BR.UTF-8".
         if [[ $locale != *.* ]]; then locale+=.UTF-8; fi

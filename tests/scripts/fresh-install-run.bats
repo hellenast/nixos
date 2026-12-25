@@ -102,16 +102,18 @@ plain=$'\n\n\n\n\n\n\n\nsecret\nsecret\n\nYES\n\n'
 }
 
 @test "a whole install: for someone else: their username on the passwords, the home and the machine's own user.json" {
-    # No to "is that who it's for", then the four of them; the rest as plain.
-    INSTALLED_USER=maria ANSWERS=$'n\nmaria\nMaria Silva\nAmerica/Sao_Paulo\npt_BR\n'${plain#$'\n'} \
+    # No to "is that who it's for", then the three that are asked (not
+    # the language); the rest as plain.
+    INSTALLED_USER=maria ANSWERS=$'n\nmaria\nMaria Silva\nAmerica/Sao_Paulo\n'${plain#$'\n'} \
         install_run --full --host desk --disk "$D/vda" --age-key "$T/age-key.txt" "$T/stick"
     [ "$status" -eq 0 ]
-    [[ $output == *"hosts/desk/user.json: maria (Maria Silva), America/Sao_Paulo, pt_BR.UTF-8."* ]]
+    [[ $output == *"The language isn't asked: only English (United States) is supported at the moment."* ]]
+    [[ $output == *"hosts/desk/user.json: maria (Maria Silva), America/Sao_Paulo, en_US.UTF-8."* ]]
     [[ $output == *"log in to the machine, as maria and as root,"* ]]
     [[ $output == *"User      maria"* ]]
     [[ $output == *"Set for maria and root."* ]]
     [ "$(cat "$T/chpasswd")" = $'maria:hash-of-secret\nroot:hash-of-secret' ]
-    [ "$(jq -c . "$TARGET/home/maria/.succubi-os/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"pt_BR.UTF-8"}' ]
+    [ "$(jq -c . "$TARGET/home/maria/.succubi-os/hosts/desk/user.json")" = '{"username":"maria","userDescription":"Maria Silva","timeZone":"America/Sao_Paulo","defaultLocale":"en_US.UTF-8"}' ]
     # The shared one is as it came.
     cmp "$T/stick/succubi-os/user.json" "$TARGET/home/maria/.succubi-os/user.json"
     [ ! -e "$TARGET/home/tester" ]

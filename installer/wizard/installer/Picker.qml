@@ -19,6 +19,8 @@ ColumnLayout {
     property string value
     // How an option reads in the list (a language's code, spelled out).
     property var display: option => option
+    // Shown, not for changing: nothing can be typed, so no list comes up.
+    property bool disabled
 
     signal picked(string option)
 
@@ -37,6 +39,8 @@ ColumnLayout {
         Layout.fillWidth: true
         placeholderText: root.label
         leadingIcon: root.icon
+        enabled: !root.disabled
+        opacity: root.disabled ? 0.6 : 1
         text: root.display(root.value)
         isError: !activeFocus && text !== root.display(root.value)
         // Enter takes the first match.

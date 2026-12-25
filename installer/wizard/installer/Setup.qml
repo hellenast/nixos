@@ -214,8 +214,7 @@ Singleton {
             return "A name to show at the login screen is missing.";
         if (!info.timeZones.includes(timeZone))
             return "Pick a time zone from the list.";
-        if (!info.locales.includes(locale))
-            return "Pick a language from the list.";
+        // Not the language: it isn't for changing here (UserPage.qml).
         return "";
     }
     readonly property string diskProblem: {

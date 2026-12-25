@@ -237,23 +237,24 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
     [[ $output == *"    Username   tester
     Name       Tester
     Time zone  Europe/Lisbon
-    Language   en_US.UTF-8"* ]]
+    Language   en_US.UTF-8
+    The language isn't asked: only English (United States) is supported at the moment."* ]]
     [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|en_US.UTF-8' ]
     [ ! -e "$WORK/config/$own" ]
 }
 
-@test "choose_user: a no asks for each, and they become the machine's own user.json" {
-    ANSWERS=$'n\nmaria\nMaria Silva\nAmerica/Sao_Paulo\npt_BR.UTF-8' sys "HOST=desk; choose_user; $user"
+@test "choose_user: a no asks for each but the language, and they become the machine's own user.json" {
+    ANSWERS=$'n\nmaria\nMaria Silva\nAmerica/Sao_Paulo' sys "HOST=desk; choose_user; $user"
     [ "$status" -eq 0 ]
     [[ $output == *"Enter keeps what's in the brackets."* ]]
     [ "$(cat "$WORK/config/$own")" = '{
   "username": "maria",
   "userDescription": "Maria Silva",
   "timeZone": "America/Sao_Paulo",
-  "defaultLocale": "pt_BR.UTF-8"
+  "defaultLocale": "en_US.UTF-8"
 }' ]
-    [ "${lines[-2]}" = "    hosts/desk/user.json: maria (Maria Silva), America/Sao_Paulo, pt_BR.UTF-8." ]
-    [ "${lines[-1]}" = 'USER=maria|Maria Silva|America/Sao_Paulo|pt_BR.UTF-8' ]
+    [ "${lines[-2]}" = "    hosts/desk/user.json: maria (Maria Silva), America/Sao_Paulo, en_US.UTF-8." ]
+    [ "${lines[-1]}" = 'USER=maria|Maria Silva|America/Sao_Paulo|en_US.UTF-8' ]
     [[ $output != *"!!"* ]]
     # The shared file is the owner's, and stays as it came; nothing is left behind.
     [ "$(jq -r .username "$WORK/config/user.json")" = tester ]
@@ -261,8 +262,8 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
 }
 
 @test "choose_user: a new machine is asked by default; a yes keeps the shared user" {
-    ANSWERS=$'\nmaria\nMaria\nAsia/Tokyo\nde_DE' sys "HOST=desk NEW_HOST=1; choose_user; $user"
-    [ "${lines[-1]}" = 'USER=maria|Maria|Asia/Tokyo|de_DE.UTF-8' ]
+    ANSWERS=$'\nmaria\nMaria\nAsia/Tokyo' sys "HOST=desk NEW_HOST=1; choose_user; $user"
+    [ "${lines[-1]}" = 'USER=maria|Maria|Asia/Tokyo|en_US.UTF-8' ]
     rm "$WORK/config/$own"
     ANSWERS='y' sys "HOST=desk NEW_HOST=1; choose_user; $user"
     [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|en_US.UTF-8' ]
@@ -270,7 +271,7 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
 }
 
 @test "choose_user: Enter at each keeps what's there, written down for this machine" {
-    ANSWERS=$'n\n\n\n\n' sys "HOST=desk; choose_user; $user"
+    ANSWERS=$'n\n\n\n' sys "HOST=desk; choose_user; $user"
     [ "$status" -eq 0 ]
     [ "$(jq -c . "$WORK/config/$own")" = '{"username":"tester","userDescription":"Tester","timeZone":"Europe/Lisbon","defaultLocale":"en_US.UTF-8"}' ]
 }
@@ -332,32 +333,71 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
     [ "${lines[-1]}" = 'USER=tester|Tester|Mars/Olympus_Mons/Base-1|en_US.UTF-8' ]
 }
 
-@test "choose_user: a language is completed, and one that isn't there is asked again" {
-    ANSWERS=$'n\n\n\n\npt\nportuguese\npt_BR.ISO-8859-1\nca_ES@valencia\nC\npt_BR\n' sys "HOST=desk; choose_user; $user"
+@test "choose_user: the language isn't asked: what's typed after the time zone isn't taken for one" {
+    # Only English (United States) is supported so far.
+    ANSWERS=$'n\n\n\n\npt_BR\n' sys "HOST=desk; choose_user; $user"
     [ "$status" -eq 0 ]
-    [[ $output == *"!!  'pt.UTF-8' isn't a language this can install. Close to it: pt_BR.UTF-8 pt_PT.UTF-8"* ]]
-    [[ $output == *"!!  'portuguese.UTF-8' isn't a language this can install."$'\n'* ]]
-    [[ $output == *"!!  'pt_BR.ISO-8859-1' isn't a language this can install. Close to it: pt_BR.UTF-8"* ]]
-    [[ $output == *"!!  'ca_ES@valencia.UTF-8' isn't a language this can install."$'\n'* ]]
-    [[ $output == *"!!  'C.UTF-8' isn't a language this can install."$'\n'* ]]
-    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|pt_BR.UTF-8' ]
+    [[ $output == *"The language isn't asked: only English (United States) is supported at the moment."* ]]
+    [[ $output != *"!!"* ]]
+    [ "$(jq -r .defaultLocale "$WORK/config/$own")" = en_US.UTF-8 ]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|en_US.UTF-8' ]
 }
 
-@test "choose_user: where glibc's languages can't be found, what's written like one is taken" {
-    # No libc among what's loaded; then one with no languages next to it.
-    echo '7ffc-7ffd rw-p 00000000 00:00 0    [stack]' >"$ROOTFS/proc/self/maps"
-    ANSWERS=$'n\n\n\n\nportuguese\npt_br\nPT_BR\nxx_YY.utf8\nxx_YY\n' sys "HOST=desk; choose_user; $user"
+@test "choose_user: the language isn't asked on a machine whose config has another, which it keeps" {
+    jq '.defaultLocale = "pt_BR.UTF-8"' "$WORK/config/user.json" >"$T/user.json" && mv "$T/user.json" "$WORK/config/user.json"
+    ANSWERS=$'n\nmaria\n\n\nde_DE\n' sys "HOST=desk; choose_user; $user"
     [ "$status" -eq 0 ]
-    [ "$(grep -c 'A language is written like pt_BR: the language, then the country.' <<<"$output")" -eq 4 ]
+    [[ $output == *"    Language   pt_BR.UTF-8"* ]]
+    [ "${lines[-1]}" = 'USER=maria|Tester|Europe/Lisbon|pt_BR.UTF-8' ]
+}
+
+# An answers file's language is taken ($1), with the rest as the files have
+# it: nobody is there to ask, so one that isn't accepted stops the install.
+given_language() { sys "HOST=desk UNATTENDED=1; GIVEN[user.locale]=\$1; choose_user; $user" "$1"; }
+
+@test "choose_user: an answers file's language is completed, and one that isn't there stops the install" {
+    given_language pt_BR
+    [ "$status" -eq 0 ]
+    [[ $output != *"The language isn't asked"* ]]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|pt_BR.UTF-8' ]
+
+    for language in pt portuguese pt_BR.ISO-8859-1 ca_ES@valencia C; do
+        rm -rf "$WORK/asked" "$WORK/config/$own"
+        given_language "$language"
+        [ "$status" -eq 1 ]
+        [[ $output == *"isn't a language this can install."* ]]
+        [ "${lines[-1]}" = '!!  The answers file'"'"'s "user.locale" wasn'"'"'t accepted (above), and nobody is here to ask.' ]
+        [ ! -e "$WORK/config/$own" ]
+    done
+    rm -rf "$WORK/asked"
+    given_language pt
+    [[ $output == *"!!  'pt.UTF-8' isn't a language this can install. Close to it: pt_BR.UTF-8 pt_PT.UTF-8"* ]]
+    rm -rf "$WORK/asked"
+    given_language pt_BR.ISO-8859-1
+    [[ $output == *"!!  'pt_BR.ISO-8859-1' isn't a language this can install. Close to it: pt_BR.UTF-8"* ]]
+}
+
+@test "choose_user: where glibc's languages can't be found, an answers file's is taken when written like one" {
+    # No libc among what's loaded; then none at all; then one with no
+    # languages next to it.
+    echo '7ffc-7ffd rw-p 00000000 00:00 0    [stack]' >"$ROOTFS/proc/self/maps"
+    for language in portuguese pt_br PT_BR xx_YY.utf8; do
+        rm -rf "$WORK/asked"
+        given_language "$language"
+        [ "$status" -eq 1 ]
+        [[ $output == *"A language is written like pt_BR: the language, then the country."* ]]
+    done
+    rm -rf "$WORK/asked"
+    given_language xx_YY
     [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|xx_YY.UTF-8' ]
 
-    rm "$WORK/config/$own" "$ROOTFS/proc/self/maps"
-    ANSWERS=$'n\n\n\n\nxx_YY\n' sys "HOST=desk; choose_user; $user"
+    rm -rf "$WORK/asked" "$WORK/config/$own" "$ROOTFS/proc/self/maps"
+    given_language xx_YY
     [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|xx_YY.UTF-8' ]
 
-    rm "$WORK/config/$own"
+    rm -rf "$WORK/asked" "$WORK/config/$own"
     echo "7f00-7f01 r-xp 00000000 00:1b 123    $ROOTFS/nix/store/other/lib/libc.so.6" >"$ROOTFS/proc/self/maps"
-    ANSWERS=$'n\n\n\n\nxx_YY\n' sys "HOST=desk; choose_user; $user"
+    given_language xx_YY
     [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|xx_YY.UTF-8' ]
 }
 
@@ -392,14 +432,29 @@ user='echo "USER=$USERNAME|$FULL_NAME|$TIME_ZONE|$LOCALE"'
     [ "${lines[-1]}" = 'USER=maria|Tester|Etc/UTC|en_US.UTF-8' ]
 }
 
-@test "choose_user: each of the four is checked against what was typed" {
+@test "choose_user: each of the three typed is checked against what was typed" {
     local line
-    for line in 'username = "other"' 'userDescription = "Other"' 'defaultLocale = "de_DE.UTF-8"'; do
+    for line in 'username = "other"' 'userDescription = "Other"' 'timeZone = "Europe/Paris"'; do
         config
-        sed -i "s/^  disk = .*/&\n  $line;/" "$WORK/config/hosts/desk/variables.nix"
-        ANSWERS=$'n\nmaria\nMaria\nAsia/Tokyo\npt_BR' sys "HOST=desk; choose_user"
+        sed -i "s|^  disk = .*|&\n  $line;|" "$WORK/config/hosts/desk/variables.nix"
+        ANSWERS=$'n\nmaria\nMaria\nAsia/Tokyo' sys "HOST=desk; choose_user"
         [[ $output == *"sets some of these itself"* ]]
     done
+}
+
+@test "choose_user: a language variables.nix sets is the one kept, with nothing to warn about" {
+    sed -i 's/^  disk = .*/&\n  defaultLocale = "de_DE.UTF-8";/' "$WORK/config/hosts/desk/variables.nix"
+    ANSWERS=$'n\nmaria\nMaria\nAsia/Tokyo' sys "HOST=desk; choose_user; $user"
+    [ "$status" -eq 0 ]
+    [[ $output != *"sets some of these itself"* ]]
+    [ "${lines[-1]}" = 'USER=maria|Maria|Asia/Tokyo|de_DE.UTF-8' ]
+}
+
+@test "choose_user: an answers file's language is checked against what variables.nix sets" {
+    sed -i 's/^  disk = .*/&\n  defaultLocale = "de_DE.UTF-8";/' "$WORK/config/hosts/desk/variables.nix"
+    given_language pt_BR
+    [[ $output == *"sets some of these itself"* ]]
+    [ "${lines[-1]}" = 'USER=tester|Tester|Europe/Lisbon|de_DE.UTF-8' ]
 }
 
 @test "choose_user: a user.json without one of the four stops it" {

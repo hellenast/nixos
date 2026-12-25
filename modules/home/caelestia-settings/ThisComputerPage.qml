@@ -128,12 +128,15 @@ PageBase {
             hint: "As in America/Sao_Paulo"
         }
 
+        // Shown and not for changing: only English (United States) is
+        // supported so far.
         SettingField {
             last: true
             key: "defaultLocale"
             command: "locale"
             label: "Language"
-            hint: "Language and formats, as in pt_BR; from the next login"
+            hint: "Only English (United States) is supported at the moment"
+            locked: true
         }
 
         // Remote access
@@ -219,7 +222,8 @@ PageBase {
     // One of user.json's settings as a text field: saved when the field
     // is left, and what `succubi-settings` refuses shown under it. A
     // setting the machine's variables.nix sets itself shows what the
-    // machine uses, and isn't for changing.
+    // machine uses, and isn't for changing. Nor is a locked one, which
+    // says why in its hint.
     component SettingField: TextFieldRow {
         id: setting
 
@@ -228,12 +232,15 @@ PageBase {
         required property string command
         required property string hint
         property string problem
+        property bool locked
         readonly property bool fixed: SuccubiSettings.overridden.includes(key)
 
         visible: SuccubiSettings.loaded
-        enabled: !fixed
+        enabled: !fixed && !locked
         value: (fixed ? SuccubiSettings.applied?.[key] : SuccubiSettings.saved[key]) ?? ""
-        subtext: fixed ? `Set in hosts/${SuccubiSettings.host}/variables.nix` : hint
+        subtext: fixed && !locked ? `Set in hosts/${SuccubiSettings.host}/variables.nix` : hint
+        // A field that isn't for changing looks it.
+        field.opacity: enabled ? 1 : 0.6
         errorText: problem
         // What was saved, which isn't always what was typed ("pt_BR" is
         // saved as "pt_BR.UTF-8").
@@ -243,7 +250,7 @@ PageBase {
         }
         onEditingFinished: text => {
             const typed = text.trim();
-            if (fixed || !visible)
+            if (fixed || locked || !visible)
                 return;
             if (typed === value) {
                 // Back to what's saved, after a value that was refused.

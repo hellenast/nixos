@@ -40,6 +40,8 @@
     ./desktop/audio.nix
     ./desktop/caelestia.nix
     ./desktop/thunar.nix
+    # AppImages open with a double click.
+    ./desktop/appimage.nix
     ./desktop/disks.nix
     ./desktop/system-monitor.nix
     # Needed by apps/amazfit.nix and gaming/roblox.nix (Flatpak installs).

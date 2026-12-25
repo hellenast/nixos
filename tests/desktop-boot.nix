@@ -116,6 +116,12 @@ pkgs.testers.runNixOSTest {
   testScript = { nodes, ... }: let
     user = host.specialArgs.username;
     gvfs = nodes.machine.services.gvfs.package;
+    # An AppImage to run: appimagetool, the one nixpkgs tests appimage-run
+    # with. A command-line program, so what it prints tells that it ran.
+    sampleAppImage = pkgs.fetchurl {
+      url = "https://github.com/AppImage/AppImageKit/releases/download/12/appimagetool-x86_64.AppImage";
+      sha256 = "04ws94q71bwskmhizhwmaf41ma4wabvfgjgkagr8wf3vakgv866r";
+    };
   in ''
     # Units that can't work in a VM, and why. Anything else that fails, at
     # boot or in the user's session ("user:<unit>"), fails the test.
@@ -244,6 +250,28 @@ pkgs.testers.runNixOSTest {
             assert not mounted, f"the stray gvfs mounted on ~/.gvfs: {mounted}"
             # And the home folder lists, as a file picker would.
             machine.succeed(f"su ${user} -s /bin/sh -c 'ls -a {home} > /dev/null'")
+
+        with subtest("an AppImage runs, marked as a program or not"):
+            # NixOS can't start an AppImage as it is, so a double click
+            # in Thunar did nothing (desktop/appimage.nix).
+            #
+            # Saved as a browser saves it, not marked as a program: a
+            # double click opens it with its type's default app, as `gio
+            # open` does here. That app has to be appimage-run, which
+            # unpacks the AppImage under ~/.cache before it runs it.
+            appimage = f"{home}/Sample.AppImage"
+            machine.succeed(f"install -o ${user} -m 644 ${sampleAppImage} {appimage}")
+            for mime in ["application/vnd.appimage", "application/x-iso9660-appimage"]:
+                default = machine.succeed(as_user(f"${pkgs.xdg-utils}/bin/xdg-mime query default {mime}")).strip()
+                assert default == "appimage-run.desktop", f"{mime} opens with {default}"
+            machine.succeed(as_user(f"${pkgs.glib}/bin/gio open {appimage}"))
+            machine.wait_until_succeeds(f"test -x {home}/.cache/appimage-run/*/AppRun", timeout=60)
+
+            # Marked as a program: Thunar starts it as one, and the kernel
+            # has to hand it to appimage-run (binfmt_misc).
+            machine.succeed(f"chmod +x {appimage}")
+            version = machine.succeed(as_user(f"{appimage} --version 2>&1"))
+            assert "appimagetool" in version, f"the AppImage printed: {version}"
     except Exception:
         # Where it stopped, for the run's artifacts (check.yml).
         machine.screenshot("failure")

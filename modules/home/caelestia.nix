@@ -311,6 +311,7 @@ in
           import Caelestia.State as State' \
             --replace-fail '(GameMode.enabled && ' '(State.RuntimeState.gameMode && '
 
+
           # Game mode turns Hyprland's animations off; this does the same
           # for the shell's own. Nearly all of them (500+) go through three
           # shared components, Anim, CAnim and AnchorAnim, whose duration
@@ -434,6 +435,23 @@ in
                           }
                       }
                   },'
+
+          # No fade-out for an item a list drops, in the launcher's results
+          # and the lock screen's notifications. With one, a list that
+          # changed again while an item was still fading (typing on, a
+          # second notification going) could leave that item where it was
+          # for good, drawn over the one that took its place. It goes at
+          # once now, and the others still slide into place. In the
+          # launcher the list turns its own fade-out on after the first
+          # search, which is taken out too.
+          substituteInPlace modules/launcher/AppList.qml \
+            --replace-fail 'targets: [root.add, root.remove]' 'targets: [root.add]' \
+            --replace-fail '    remove: Transition {
+                  enabled: !root.state' '    remove: Transition {
+                  enabled: false'
+          substituteInPlace modules/lock/NotifDock.qml \
+            --replace-fail 'remove: Transition {' 'remove: Transition {
+                          enabled: false'
 
           # The settings window's About page is about SuccubiOS: its logo,
           # still (the system's, in the scheme's colour, as in the bar),

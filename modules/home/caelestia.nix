@@ -224,7 +224,9 @@ in
       # without the badge at 0, `sync` while deploying, a dot when running
       # uncommitted changes). Hovering it lists the commits, or says "Up to date!", with Check now
       # and Deploy buttons; Deploy (enabled when there's something to deploy)
-      # pulls and deploys them (deploy-from-bar, with polkit's password dialog). The QML is in ./caelestia-succubi-updates. It's
+      # pulls and deploys them (deploy-from-bar, with polkit's password dialog). The settings window's
+      # Updates page says the same, with the same two buttons, the whole
+      # list and what the machine runs now. The QML is in ./caelestia-succubi-updates. It's
       # in the code, not the statusIcons list above, because shell.json is
       # only seeded once: a new entry there wouldn't reach the machines
       # that already have one.
@@ -398,6 +400,36 @@ in
           cp ${./caelestia-system-health/SystemHealth.qml} services/SystemHealth.qml
           cp ${./caelestia-system-health/SystemHealthStatus.qml} modules/bar/components/status/SystemHealthStatus.qml
           cp ${./caelestia-system-health/SystemHealthPopout.qml} modules/bar/popouts/SystemHealthPopout.qml
+
+          # The settings window's Updates page, where the shell has a
+          # "Page under construction": what the bar's popout says, with its
+          # two buttons. And no Plugins page, which is another of those, for
+          # plugins the shell doesn't have yet. The window finds a page's
+          # content by its place in the list, so both lists change alike.
+          cp ${./caelestia-succubi-updates/UpdatesPage.qml} modules/nexus/pages/UpdatesPage.qml
+          substituteInPlace modules/nexus/PageRegistry.qml \
+            --replace-fail 'description: Tr.tr("System updates"),' 'description: "Commits to deploy, running version",' \
+            --replace-fail '        {
+                      label: Tr.tr("Plugins"),
+                      icon: "extension",
+                      description: Tr.tr("Manage plugins"),
+                      category: "system"
+                  },
+          ' ""
+          substituteInPlace modules/nexus/PageCompRegistry.qml \
+            --replace-fail '        Component {
+                      PlaceholderComp {}
+                  },
+                  Component {
+                      PlaceholderComp {}
+                  },' '        Component {
+                      // Updates
+                      StackPage {
+                          Component {
+                              UpdatesPage {}
+                          }
+                      }
+                  },'
 
           # The shell's pickers (the profile picture, a wallpaper from a
           # file) open the system's file picker, the one every app opens,

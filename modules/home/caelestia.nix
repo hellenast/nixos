@@ -399,6 +399,16 @@ in
           cp ${./caelestia-system-health/SystemHealthStatus.qml} modules/bar/components/status/SystemHealthStatus.qml
           cp ${./caelestia-system-health/SystemHealthPopout.qml} modules/bar/popouts/SystemHealthPopout.qml
 
+          # The shell's pickers (the profile picture, a wallpaper from a
+          # file) open the system's file picker, the one every app opens,
+          # in place of the shell's own file browser. The file has to be
+          # there to be replaced: under another name, the shell would go
+          # back to its own without a word.
+          test -f components/filedialog/FileDialog.qml
+          cp ${./caelestia-file-dialog/FileDialog.qml} components/filedialog/FileDialog.qml
+          substituteInPlace components/filedialog/FileDialog.qml \
+            --replace-fail '@zenity@' '${pkgs.zenity}/bin/zenity'
+
           # The settings window's "This computer" page (who uses the
           # machine: name, time zone, language, SSH keys), first under
           # System. The window finds a page's content by its place in the

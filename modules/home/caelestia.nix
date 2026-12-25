@@ -311,6 +311,17 @@ in
           import Caelestia.State as State' \
             --replace-fail '(GameMode.enabled && ' '(State.RuntimeState.gameMode && '
 
+          # Where that frame is square, so is what hangs from it: the
+          # launcher, the dashboard, the bar's popouts and the other panels
+          # kept their rounded corners, and the curve they join the frame
+          # with, next to a frame without any. Square in game mode, when
+          # it turns rounding off, and wherever the frame's rounding is 0,
+          # as with lowMemory (lowMemoryCaelestiaSettings, below).
+          substituteInPlace modules/drawers/ContentWindow.qml \
+            --replace-fail '    readonly property real borderRounding: ' '    readonly property bool squared: (State.RuntimeState.gameMode && GlobalConfig.utilities.gameMode.options["decoration:rounding"] === 0) || contentItem.Config.border.rounding === 0
+              readonly property real borderRounding: ' \
+            --replace-fail 'radius: Tokens.rounding.extraLarge' 'radius: root.squared ? 0 : Tokens.rounding.extraLarge' \
+            --replace-fail 'smoothing: root.contentItem.Config.border.smoothing' 'smoothing: root.squared ? 0 : root.contentItem.Config.border.smoothing'
 
           # Game mode turns Hyprland's animations off; this does the same
           # for the shell's own. Nearly all of them (500+) go through three
@@ -682,7 +693,8 @@ in
     # - border.rounding = 0: there are no window gaps (home/hyprland.nix),
     #   so windows reach the shell's screen border and its rounded inner
     #   corners (25 px by default) cover the corners of the windows there.
-    #   Square corners instead.
+    #   Square corners instead, and with them the panels that hang from
+    #   the border (the patch to ContentWindow.qml above).
     # - appearance.anim.durations.scale = 0: the shell's animations off.
     #   Every duration is multiplied by it, so panels and popouts appear at
     #   once, and looping ones (loading spinners) stop instead of redrawing
